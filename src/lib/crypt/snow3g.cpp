@@ -8,6 +8,8 @@
 
 #include "snow3g.hpp"
 
+#include <array>
+
 static thread_local uint32_t LFSR_S0 = 0x00;
 static thread_local uint32_t LFSR_S1 = 0x00;
 static thread_local uint32_t LFSR_S2 = 0x00;
@@ -79,14 +81,37 @@ static uint8_t MULxPOW(uint8_t V, uint8_t i, uint8_t c)
 
 static uint32_t MULalpha(uint8_t c)
 {
-    return ((((uint32_t)MULxPOW(c, 23, 0xa9)) << 24) | (((uint32_t)MULxPOW(c, 245, 0xa9)) << 16) |
-            (((uint32_t)MULxPOW(c, 48, 0xa9)) << 8) | (((uint32_t)MULxPOW(c, 239, 0xa9))));
+    // The TS 33.401 definition is MULxPOW with fixed exponents; evaluating it
+    // per LFSR clock costs hundreds of dependent GF multiplies and dominated
+    // the per-PDU cost. The table is the same function, evaluated once.
+    static const std::array<uint32_t, 256> table = [] {
+        std::array<uint32_t, 256> values{};
+        for (int i = 0; i < 256; ++i)
+        {
+            const auto v = static_cast<uint8_t>(i);
+            values[i] =
+                ((((uint32_t)MULxPOW(v, 23, 0xa9)) << 24) | (((uint32_t)MULxPOW(v, 245, 0xa9)) << 16) |
+                 (((uint32_t)MULxPOW(v, 48, 0xa9)) << 8) | (((uint32_t)MULxPOW(v, 239, 0xa9))));
+        }
+        return values;
+    }();
+    return table[c];
 }
 
 static uint32_t DIValpha(uint8_t c)
 {
-    return ((((uint32_t)MULxPOW(c, 16, 0xa9)) << 24) | (((uint32_t)MULxPOW(c, 39, 0xa9)) << 16) |
-            (((uint32_t)MULxPOW(c, 6, 0xa9)) << 8) | (((uint32_t)MULxPOW(c, 64, 0xa9))));
+    static const std::array<uint32_t, 256> table = [] {
+        std::array<uint32_t, 256> values{};
+        for (int i = 0; i < 256; ++i)
+        {
+            const auto v = static_cast<uint8_t>(i);
+            values[i] =
+                ((((uint32_t)MULxPOW(v, 16, 0xa9)) << 24) | (((uint32_t)MULxPOW(v, 39, 0xa9)) << 16) |
+                 (((uint32_t)MULxPOW(v, 6, 0xa9)) << 8) | (((uint32_t)MULxPOW(v, 64, 0xa9))));
+        }
+        return values;
+    }();
+    return table[c];
 }
 
 static uint32_t S1(uint32_t w)
