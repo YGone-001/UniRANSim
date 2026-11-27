@@ -27,6 +27,7 @@
 #include <functional>
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -337,6 +338,7 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                                 Log("WARN", std::string("Dropped invalid DRB downlink packet: ") + e.what());
                             }
                         });
+                uuDrbs->EnableRlcTrace(ueId, mobility.accessGeneration);
                 for (const auto &drb : configuration.drbs)
                 {
                     if (uuDrbs->HasBearer(drb.ebi))
@@ -982,17 +984,28 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
     auto uuDrbTraceNext = std::chrono::steady_clock::now() + std::chrono::seconds(1);
     auto uuRlcTickLast = std::chrono::steady_clock::now();
     auto uuKeepaliveLast = std::chrono::steady_clock::now();
+    auto uuRecentUplinkUntil = std::chrono::steady_clock::time_point::min();
+    uint64_t uuRlcTickCalls = 0;
+    uint64_t uuRlcTickLateEvents = 0;
+    uint64_t uuRlcTickLateMaxMs = 0;
+    bool uuRlcFailedLogged = false;
     while (!shutdownRequested && (mobility.emm == EmmState::REGISTERED || std::chrono::steady_clock::now() < deadline))
     {
         const auto now = std::chrono::steady_clock::now();
 
         if (uuTransport)
         {
-            // Wait at most 1 ms on the Uu socket so an idle turn still advances
-            // the AM timers once, but a busy turn drains without sleeping. The
-            // RLC entity's timers are tick counts of one millisecond each, so
-            // they are driven on elapsed time below, never once per loop.
-            uuTransport->Pump(1);
+            // R1B: a UE with no RLC timer, no outstanding PDU, no recent TUN
+            // uplink and no pending procedure is idle. Waiting 1 ms in that
+            // state makes 512 UE processes wake half a million times a second
+            // and starves the eNB's Uu receive path. An idle turn waits 10 ms;
+            // a busy turn keeps the 1 ms bound so the AM timers stay accurate.
+            const bool rlcTimerDue = uuDrbs != nullptr &&
+                                     uuDrbs->NextDeadlineMs() != std::numeric_limits<int64_t>::max();
+            const bool uuBusy = uuTunCongested || rlcTimerDue || now < uuRecentUplinkUntil ||
+                                mobility.pending != PendingProcedure::NONE ||
+                                uuTransport->State() != rrc::RrcState::RRC_CONNECTED;
+            uuTransport->Pump(uuBusy ? 1 : 10);
             const auto tickNow = std::chrono::steady_clock::now();
             const auto elapsedTicks = static_cast<int64_t>(
                 std::chrono::duration_cast<std::chrono::milliseconds>(tickNow - uuRlcTickLast).count());
@@ -1000,11 +1013,44 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
             {
                 uuRlcTickLast += std::chrono::milliseconds(elapsedTicks);
                 const auto ticks = elapsedTicks > 20 ? 20 : elapsedTicks;
-                for (int64_t i = 0; i < ticks; ++i)
+                if (elapsedTicks > ticks)
                 {
-                    uuTransport->Tick();
-                    if (uuDrbs != nullptr)
-                        uuDrbs->Tick();
+                    ++uuRlcTickLateEvents;
+                    uuRlcTickLateMaxMs = std::max<uint64_t>(
+                        uuRlcTickLateMaxMs, static_cast<uint64_t>(elapsedTicks - ticks));
+                }
+                uuRlcTickCalls += static_cast<uint64_t>(ticks);
+                // R1B: advance the SRB and DRB RLCs on elapsed time, not once
+                // per tick. The bearer's AdvanceTo returns without ticking an
+                // idle entity; 512 idle UE processes must not do 1,000 no-op
+                // RLC ticks each second.
+                const auto tickNowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                           tickNow.time_since_epoch())
+                                           .count();
+                uuTransport->AdvanceTo(tickNowMs);
+                if (uuDrbs != nullptr)
+                    uuDrbs->AdvanceTo(tickNowMs);
+                if (uuDrbs != nullptr && !uuRlcFailedLogged)
+                {
+                    const auto *bearer = uuDrbs->Bearer(activeEbi);
+                    if (bearer != nullptr && bearer->Rlc().State() == rlc::am::AmState::FAILED)
+                    {
+                        const auto &rlc = bearer->Rlc();
+                        uuRlcFailedLogged = true;
+                        Log("ERROR", "DRB RLC FAILED: failed-sn=" + std::to_string(rlc.FailedSn()) +
+                                        " vta/vts=" + std::to_string(rlc.VtA()) + "/" +
+                                        std::to_string(rlc.VtS()) + " vrr/vrh=" + std::to_string(rlc.VrR()) +
+                                        "/" + std::to_string(rlc.VrH()) +
+                                        " outstanding=" + std::to_string(rlc.OutstandingPdus()) +
+                                        " tx/retx=" + std::to_string(rlc.Transmissions()) + "/" +
+                                        std::to_string(rlc.Retransmissions()) +
+                                        " oow=" + std::to_string(rlc.DroppedOutOfWindow()) +
+                                        " status-s/r/rej=" + std::to_string(rlc.StatusSent()) + "/" +
+                                        std::to_string(rlc.StatusReceived()) + "/" +
+                                        std::to_string(rlc.StatusRejected()) +
+                                        " ack-s/r=" + std::to_string(rlc.LastStatusSentAckSn()) + "/" +
+                                        std::to_string(rlc.LastStatusReceivedAckSn()));
+                    }
                 }
             }
             // Bounded liveness: one internal Uu frame per second while the RRC
@@ -1036,16 +1082,25 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                     {
                     const auto &rlc = bearer->Rlc();
                     Log("INFO", "DRB trace: state=" + std::string(rlc::am::ToString(rlc.State())) +
-                                    " sn(vta/vts/vrr)=" + std::to_string(rlc.VtA()) + "/" +
-                                    std::to_string(rlc.VtS()) + "/" + std::to_string(rlc.VrR()) +
+                                    " sn(vta/vts/vrr/vrh)=" + std::to_string(rlc.VtA()) + "/" +
+                                    std::to_string(rlc.VtS()) + "/" + std::to_string(rlc.VrR()) + "/" +
+                                    std::to_string(rlc.VrH()) +
                                     " outstanding=" + std::to_string(rlc.OutstandingPdus()) +
-                                    " tx/retx=" + std::to_string(rlc.Transmissions()) + "/" +
+                                    " txnew/tx/retx=" + std::to_string(rlc.TxNewPdus()) + "/" +
+                                    std::to_string(rlc.Transmissions()) + "/" +
                                     std::to_string(rlc.Retransmissions()) +
-                                    " status-s/r=" + std::to_string(rlc.StatusSent()) + "/" +
-                                    std::to_string(rlc.StatusReceived()) +
-                                    " poll-s/r=" + std::to_string(rlc.PollsSent()) + "/" +
-                                    std::to_string(rlc.PollsReceived()) +
+                                    " status-s/r/rej=" + std::to_string(rlc.StatusSent()) + "/" +
+                                    std::to_string(rlc.StatusReceived()) + "/" +
+                                    std::to_string(rlc.StatusRejected()) +
+                                    " ack-s/r=" + std::to_string(rlc.LastStatusSentAckSn()) + "/" +
+                                    std::to_string(rlc.LastStatusReceivedAckSn()) +
+                                    " nacks=" + std::to_string(rlc.StatusNacks()) +
+                                    " poll-s/r/exp=" + std::to_string(rlc.PollsSent()) + "/" +
+                                    std::to_string(rlc.PollsReceived()) + "/" +
+                                    std::to_string(rlc.PollExpiries()) +
+                                    " reorder-exp=" + std::to_string(rlc.ReorderExpiries()) +
                                     " oow=" + std::to_string(rlc.DroppedOutOfWindow()) +
+                                    " send-fail=" + std::to_string(bearer->Counters().sendFailures) +
                                     " failed-sn=" + std::to_string(rlc.FailedSn()) +
                                     " tun-ul=" + std::to_string(tunUplinkPackets) +
                                     " paused=" + (uuTunCongested ? "1" : "0"));
@@ -1614,6 +1669,8 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                 }
             }
         }
+        if (tunHadUplink)
+            uuRecentUplinkUntil = now + std::chrono::milliseconds(50);
 
         InetAddress peer;
         // With a Uu transport the legacy socket is polled only to keep its
@@ -2212,9 +2269,30 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
             Log("INFO", "UE DRB RLC: tx=" + std::to_string(rlc.Transmissions()) +
                             " retx=" + std::to_string(rlc.Retransmissions()) +
                             " out-of-window=" + std::to_string(rlc.DroppedOutOfWindow()) +
-                            " state=" + std::to_string(static_cast<int>(rlc.State())));
+                            " state=" + std::to_string(static_cast<int>(rlc.State())) +
+                            " txnew=" + std::to_string(rlc.TxNewPdus()) +
+                            " vta/vts/vrr/vrh=" + std::to_string(rlc.VtA()) + "/" +
+                            std::to_string(rlc.VtS()) + "/" + std::to_string(rlc.VrR()) + "/" +
+                            std::to_string(rlc.VrH()) +
+                            " outstanding=" + std::to_string(rlc.OutstandingPdus()) +
+                            " status-s/r/rej=" + std::to_string(rlc.StatusSent()) + "/" +
+                            std::to_string(rlc.StatusReceived()) + "/" +
+                            std::to_string(rlc.StatusRejected()) +
+                            " status-ack-advances=" + std::to_string(rlc.StatusAckAdvances()) +
+                            " nacks=" + std::to_string(rlc.StatusNacks()) +
+                            " ack-s/r=" + std::to_string(rlc.LastStatusSentAckSn()) + "/" +
+                            std::to_string(rlc.LastStatusReceivedAckSn()) +
+                            " poll-s/r/exp=" + std::to_string(rlc.PollsSent()) + "/" +
+                            std::to_string(rlc.PollsReceived()) + "/" +
+                            std::to_string(rlc.PollExpiries()) +
+                            " reorder-exp=" + std::to_string(rlc.ReorderExpiries()) +
+                            " failed-sn=" + std::to_string(rlc.FailedSn()) +
+                            " send-fail=" + std::to_string(bearer->Counters().sendFailures));
         }
     }
+    Log("INFO", "RLC tick statistics: calls=" + std::to_string(uuRlcTickCalls) +
+                    " late-events=" + std::to_string(uuRlcTickLateEvents) +
+                    " late-max-ms=" + std::to_string(uuRlcTickLateMaxMs));
     uuDrbs.reset();
     Log("INFO", "NAS security counts: UL-next=" + std::to_string(security.ulNasCount) +
                     " DL-last=" + std::to_string(security.dlNasCount));

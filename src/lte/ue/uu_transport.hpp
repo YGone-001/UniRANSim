@@ -100,6 +100,7 @@ class UuNasTransport
     // Bounded: at most one frame, and never blocks longer than timeoutMs.
     void Pump(int timeoutMs);
     void Tick();
+    void AdvanceTo(int64_t nowMs);
 
     [[nodiscard]] const rrc::UeSrb1Runtime &Runtime() const
     {

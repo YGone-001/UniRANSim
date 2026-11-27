@@ -382,7 +382,7 @@ class EnbMultiplexer
         uint32_t ticksLeft{0};
     };
     void initUuTransport();
-    void pollUu();
+    bool pollUu();
     void scheduleDrb(uint32_t association, uint8_t ebi);
   public:
     [[nodiscard]] uint64_t drbSchedulerPushes() const
@@ -395,6 +395,23 @@ class EnbMultiplexer
     }
     [[nodiscard]] uint64_t srbSchedulerPushes() const;
     [[nodiscard]] uint64_t srbSchedulerTicks() const;
+    // R1B: Uu drain and RLC deadline evidence.
+    [[nodiscard]] uint64_t uuFramesReceived() const
+    {
+        return m_uuFramesReceived;
+    }
+    [[nodiscard]] uint64_t uuPollBatches() const
+    {
+        return m_uuPollBatches;
+    }
+    [[nodiscard]] uint64_t drbDeadlineLateCount() const
+    {
+        return m_drbDeadlineLateCount;
+    }
+    [[nodiscard]] uint64_t drbDeadlineLateMaxMs() const
+    {
+        return m_drbDeadlineLateMaxMs;
+    }
   private:
     void serviceDrbTicks();
     void checkUuLiveness();
@@ -488,6 +505,10 @@ class EnbMultiplexer
     lte::rlc::RlcTickScheduler m_drbTicks;
     uint64_t m_drbSchedulerPushes{0};
     uint64_t m_drbSchedulerTicks{0};
+    uint64_t m_drbDeadlineLateCount{0};
+    uint64_t m_drbDeadlineLateMaxMs{0};
+    uint64_t m_uuFramesReceived{0};
+    uint64_t m_uuPollBatches{0};
     std::chrono::steady_clock::time_point m_lastUuLivenessCheck{};
     uint8_t m_uuDrbTransaction{0};
     size_t m_uuDrbConfigurations{0};

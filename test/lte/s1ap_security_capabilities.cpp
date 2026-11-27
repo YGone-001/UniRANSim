@@ -14,8 +14,9 @@ using namespace lte::security;
 
 TEST_CASE("lte/s1ap-capabilities/the bit string is read msb first with eea0 in bit 0")
 {
-    // Open5GS advertises EEA0/EEA1/EEA2 and EIA0/EIA1/EIA2: the first three
-    // bits of each string, which is 0xE0 in the first octet.
+    // EEA0/EEA1/EEA2 and EIA0/EIA1/EIA2 as one capability string: the first
+    // three bits are 0xE0 in the first octet. A live MME may advertise a
+    // different subset; this is the bit-order contract, not a claim about it.
     const auto open5gs = MapUeSecurityCapabilities({0xE0, 0x00}, {0xE0, 0x00});
     CHECK(open5gs.present);
     CHECK(open5gs.ciphering == 0x0007);

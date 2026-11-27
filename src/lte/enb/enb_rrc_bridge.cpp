@@ -82,9 +82,9 @@ EnbRrcBridge::EnbRrcBridge(uu::Socket &socket, Config config, IdentifiedSink sin
     });
 }
 
-void EnbRrcBridge::Pump(int timeoutMs)
+bool EnbRrcBridge::Pump(int timeoutMs)
 {
-    runtime_.Pump(timeoutMs);
+    return runtime_.Pump(timeoutMs);
 }
 
 void EnbRrcBridge::SetLivenessCallback(std::function<void(uint32_t, bool)> callback)

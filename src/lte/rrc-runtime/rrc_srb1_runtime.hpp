@@ -120,8 +120,13 @@ class UeSrb1Runtime
     UeSrb1Runtime(uu::Socket &socket, uint16_t enbPort, Config config);
 
     void StartAccess();
-    void Pump(int timeoutMs);
+    // Returns true when a frame was received, so an idle caller can stop
+    // instead of issuing a fixed number of empty non-blocking receives.
+    bool Pump(int timeoutMs);
     void Tick();
+    // R1B: activity-aware advance. An idle SRB/DRB entity is not ticked; an
+    // active one is advanced to now with the bearer's bounded catch-up.
+    void AdvanceTo(int64_t nowMs);
 
     // Encodes RRCConnectionSetupComplete, runs it through SRB1 PDCP and hands
     // the result to RLC AM. Reaches RRC_CONNECTED only when RLC acknowledges it.
@@ -201,6 +206,7 @@ class UeSrb1Runtime
     void OnRrc(const std::vector<uint8_t> &rrc);
     std::vector<uint8_t> Protect(const std::vector<uint8_t> &rrc);
     std::vector<uint8_t> Unprotect(const std::vector<uint8_t> &pdu);
+    void ProcessState();
 
     uu::Socket &socket_;
     uint16_t enbPort_{0};
@@ -265,7 +271,10 @@ class EnbSrb1Runtime
 
     EnbSrb1Runtime(uu::Socket &socket, Config config, NasCallback onNas);
 
-    void Pump(int timeoutMs);
+    // Returns true when one frame was received and dispatched. R1B uses this to
+    // tell the eNB scheduler that the Uu endpoint, not only the legacy radio or
+    // S1-U endpoint, made progress.
+    bool Pump(int timeoutMs);
     void Tick();
     // The same service with an explicit clock, so a deterministic test can
     // advance 1 ms per round without sleeping. Production uses Tick().

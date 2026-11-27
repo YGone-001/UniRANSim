@@ -64,16 +64,16 @@ void UeSrb1Runtime::StartAccess()
         throw Srb1RuntimeException(Srb1RuntimeError::ENCODE_FAILED);
 }
 
-void UeSrb1Runtime::Pump(int timeoutMs)
+bool UeSrb1Runtime::Pump(int timeoutMs)
 {
     uu::Frame frame;
     if (!socket_.Receive(frame, timeoutMs, nullptr))
-        return;
+        return false;
 
     if (frame.association != config_.association)
     {
         refused_++;
-        return;
+        return true;
     }
 
     if (frame.channel == uu::LogicalChannel::DTCH)
@@ -83,7 +83,7 @@ void UeSrb1Runtime::Pump(int timeoutMs)
             onUserPlane_(frame);
         else
             refused_++;
-        return;
+        return true;
     }
 
     if (frame.channel == uu::LogicalChannel::PCCH)
@@ -94,18 +94,18 @@ void UeSrb1Runtime::Pump(int timeoutMs)
         if (frame.direction != uu::Direction::DOWNLINK || frame.payload.empty())
         {
             refused_++;
-            return;
+            return true;
         }
         if (state_ != RrcState::RRC_IDLE)
         {
             refused_++;
-            return;
+            return true;
         }
         PagingMessage paging;
         if (!DecodePaging(frame.payload.data(), frame.payload.size(), paging))
         {
             refused_++;
-            return;
+            return true;
         }
         evidence_.pagingsReceived++;
         for (const auto &record : paging.records)
@@ -117,9 +117,9 @@ void UeSrb1Runtime::Pump(int timeoutMs)
             evidence_.pagingsMatched++;
             if (onPaging_)
                 onPaging_(record.mmec, record.mTmsi);
-            return;
+            return true;
         }
-        return;
+        return true;
     }
 
     if (frame.channel == uu::LogicalChannel::CCCH)
@@ -127,25 +127,26 @@ void UeSrb1Runtime::Pump(int timeoutMs)
         if (frame.direction != uu::Direction::DOWNLINK || frame.payload.empty())
         {
             refused_++;
-            return;
+            return true;
         }
         if (state_ == RrcState::RRC_CONNECTION_REQUEST_PENDING)
             OnAccessAnswer(frame);
         else
             refused_++;
-        return;
+        return true;
     }
 
     if (bearer_ == nullptr)
     {
         refused_++;
-        return;
+        return true;
     }
     if (!bearer_->OnFrame(frame))
     {
         refused_++;
-        return;
+        return true;
     }
+    return true;
 }
 
 void UeSrb1Runtime::OnAccessAnswer(const uu::Frame &frame)
@@ -424,7 +425,26 @@ void UeSrb1Runtime::Tick()
     }
     if (bearer_ != nullptr)
         bearer_->Tick();
+    ProcessState();
+}
 
+void UeSrb1Runtime::AdvanceTo(int64_t nowMs)
+{
+    if (releasePending_)
+    {
+        releasePending_ = false;
+        EnterIdle();
+        if (onRelease_)
+            onRelease_();
+        return;
+    }
+    if (bearer_ != nullptr)
+        bearer_->AdvanceTo(nowMs);
+    ProcessState();
+}
+
+void UeSrb1Runtime::ProcessState()
+{
     if (state_ == RrcState::RRC_CONNECTION_COMPLETE_PENDING && bearer_ != nullptr)
     {
         // The SetupComplete is acknowledged when VT(A) has passed its SN. Later
@@ -490,12 +510,12 @@ void EnbSrb1Runtime::SetLivenessCallback(LivenessCallback callback)
     onLiveness_ = std::move(callback);
 }
 
-void EnbSrb1Runtime::Pump(int timeoutMs)
+bool EnbSrb1Runtime::Pump(int timeoutMs)
 {
     uu::Frame frame;
     uint16_t sourcePort = 0;
     if (!socket_.Receive(frame, timeoutMs, nullptr, &sourcePort))
-        return;
+        return false;
 
     // Any received frame is evidence that this association's peer is alive.
     // The frame itself is still dispatched below; only KEEPALIVE stops here.
@@ -503,7 +523,7 @@ void EnbSrb1Runtime::Pump(int timeoutMs)
         onLiveness_(frame.association, frame.channel == uu::LogicalChannel::KEEPALIVE);
 
     if (frame.channel == uu::LogicalChannel::KEEPALIVE)
-        return;
+        return true;
 
     if (frame.channel == uu::LogicalChannel::CCCH)
         OnRequestFrame(frame.association, frame, sourcePort);
@@ -516,6 +536,7 @@ void EnbSrb1Runtime::Pump(int timeoutMs)
     }
     else
         OnSrb1Frame(frame.association, frame);
+    return true;
 }
 
 void EnbSrb1Runtime::OnRequestFrame(uint32_t association, const uu::Frame &frame, uint16_t sourcePort)

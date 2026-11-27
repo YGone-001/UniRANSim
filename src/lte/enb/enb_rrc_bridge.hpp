@@ -65,7 +65,7 @@ class EnbRrcBridge
     EnbRrcBridge(uu::Socket &socket, Config config, IdentifiedSink sink, IdAllocator allocator,
                  SetupHandler onSetup);
 
-    void Pump(int timeoutMs);
+    bool Pump(int timeoutMs);
     void Tick();
 
     // S1AP messages that carry NAS towards the UE, or start AS security.

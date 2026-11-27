@@ -38,6 +38,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace lte::rrc
@@ -130,6 +131,8 @@ class DrbBearer
     bool OnRlcFrame(const uu::Frame &frame);
     void Tick();
     void Release() noexcept;
+    // R1B: opt-in RLC/Uu forensics for this bearer.
+    void SetTraceIdentity(const char *role, uint32_t ueId, uint64_t generation);
 
     [[nodiscard]] uint8_t Ebi() const
     {
@@ -196,6 +199,11 @@ class DrbRuntime
         return scheduleVersion_;
     }
     void SetReadyHandler(ReadyHandler handler);
+    // R1B: install per-UE/per-bearer RLC and Uu tracing when the environment
+    // names this UE. It is applied to every existing bearer and to bearers
+    // added later.
+    void EnableRlcTrace(uint32_t ueId, uint64_t contextGeneration);
+    [[nodiscard]] std::string RlcSummary() const;
     // Uplink IP packet on one EPS bearer. False when the bearer is unknown.
     bool SubmitIp(uint8_t ebi, const uint8_t *packet, size_t size);
     // A DTCH frame from the peer. Validates channel, direction and routing, then
@@ -229,6 +237,8 @@ class DrbRuntime
 
   private:
     bool SendPayload(uint8_t kind, uint8_t drbIdentity, const std::vector<uint8_t> &body);
+    void EmitUuTrace(bool transmit, uint8_t kind, uint8_t drbIdentity, const uint8_t *data, size_t size, bool ok,
+                     const char *reason);
 
     rlc::am::EndpointRole role_{rlc::am::EndpointRole::UE};
     uint32_t association_{0};
@@ -239,6 +249,9 @@ class DrbRuntime
     std::function<void(uint8_t)> onActivity_{};
     uint64_t generation_{0};
     uint64_t scheduleVersion_{0};
+    bool traceEnabled_{false};
+    uint32_t traceUeId_{0};
+    uint64_t traceGeneration_{0};
     DrbCounters counters_{};
 };
 

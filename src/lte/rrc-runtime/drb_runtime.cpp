@@ -5,12 +5,19 @@
 
 #include "drb_runtime.hpp"
 
+#include "rlc_forensics.hpp"
+
+#include <algorithm>
 #include <atomic>
 #include <limits>
+#include <sstream>
 #include <utility>
 
 namespace lte::rrc
 {
+
+namespace forensics = lte::rlc::forensics;
+
 namespace
 {
 
@@ -32,6 +39,11 @@ rlc::am::AmConfig NormalizeAm(rlc::am::AmConfig am)
 {
     am.maxPduBytes = DrbAmMaxPduBytes;
     return am;
+}
+
+const char *RoleName(rlc::am::EndpointRole role)
+{
+    return role == rlc::am::EndpointRole::UE ? "ue" : "enb";
 }
 
 } // namespace
@@ -198,6 +210,11 @@ void DrbBearer::Release() noexcept
     rlc_.Release();
 }
 
+void DrbBearer::SetTraceIdentity(const char *role, uint32_t ueId, uint64_t generation)
+{
+    rlc_.SetTraceIdentity(role, ueId, generation, config_.ebi);
+}
+
 DrbRuntime::DrbRuntime(rlc::am::EndpointRole role, uint32_t association, Sender sender, Deliverer deliverer)
     : role_(role), association_(association), sender_(std::move(sender)), deliverer_(std::move(deliverer))
 {
@@ -237,8 +254,46 @@ bool DrbRuntime::AddBearer(const DrbBearerConfig &config)
         if (onActivity_)
             onActivity_(ebi);
     });
+    if (traceEnabled_)
+        bearer->SetTraceIdentity(RoleName(role_), traceUeId_, traceGeneration_);
     bearers_.emplace(config.ebi, std::move(bearer));
     return true;
+}
+
+void DrbRuntime::EnableRlcTrace(uint32_t ueId, uint64_t contextGeneration)
+{
+    traceUeId_ = ueId;
+    traceGeneration_ = contextGeneration;
+    traceEnabled_ = forensics::Enabled();
+    if (!traceEnabled_)
+        return;
+    for (auto &entry : bearers_)
+        entry.second->SetTraceIdentity(RoleName(role_), ueId, contextGeneration);
+}
+
+std::string DrbRuntime::RlcSummary() const
+{
+    std::ostringstream out;
+    bool first = true;
+    for (const auto &entry : bearers_)
+    {
+        if (!first)
+            out << " ";
+        first = false;
+        const auto &rlc = entry.second->Rlc();
+        out << "ebi=" << static_cast<unsigned>(entry.first) << " state=" << static_cast<int>(rlc.State())
+            << " vta=" << rlc.VtA() << " vts=" << rlc.VtS() << " vrr=" << rlc.VrR() << " vrh=" << rlc.VrH()
+            << " out=" << rlc.OutstandingPdus() << " txnew=" << rlc.TxNewPdus()
+            << " tx=" << rlc.Transmissions() << " retx=" << rlc.Retransmissions()
+            << " oow=" << rlc.DroppedOutOfWindow() << " status-s=" << rlc.StatusSent()
+            << " status-r=" << rlc.StatusReceived() << " status-rej=" << rlc.StatusRejected()
+            << " nacks=" << rlc.StatusNacks() << " ack-s=" << rlc.LastStatusSentAckSn()
+            << " ack-r=" << rlc.LastStatusReceivedAckSn() << " ack-adv=" << rlc.StatusAckAdvances()
+            << " poll-s=" << rlc.PollsSent() << " poll-r=" << rlc.PollsReceived()
+            << " poll-exp=" << rlc.PollExpiries() << " reorder-exp=" << rlc.ReorderExpiries()
+            << " failed-sn=" << rlc.FailedSn() << " send-fail=" << entry.second->Counters().sendFailures;
+    }
+    return out.str();
 }
 
 void DrbRuntime::SetActivityCallback(std::function<void(uint8_t ebi)> callback)
@@ -307,6 +362,8 @@ bool DrbRuntime::OnFrame(const uu::Frame &frame)
         frame.direction != rlc::am::ReceiveDirection(role_))
     {
         counters_.wrongFrameDrops++;
+        if (traceEnabled_)
+            EmitUuTrace(false, 0, 0, nullptr, 0, false, "frame");
         return false;
     }
     uint8_t kind = 0;
@@ -315,8 +372,12 @@ bool DrbRuntime::OnFrame(const uu::Frame &frame)
     if (!DecodeDrbRouting(frame.payload, kind, drbIdentity, offset))
     {
         counters_.malformedDrops++;
+        if (traceEnabled_)
+            EmitUuTrace(false, 0, 0, nullptr, 0, false, "routing");
         return false;
     }
+    const uint8_t *body = frame.payload.data() + offset;
+    const size_t bodySize = frame.payload.size() - offset;
     if (kind == DrbKindData)
     {
         for (const auto &entry : bearers_)
@@ -328,9 +389,13 @@ bool DrbRuntime::OnFrame(const uu::Frame &frame)
             const bool accepted = entry.second->OnRlcFrame(rlc);
             if (!accepted)
                 counters_.rlcFailures++;
+            if (traceEnabled_)
+                EmitUuTrace(false, kind, drbIdentity, body, bodySize, accepted, accepted ? nullptr : "rlc");
             return accepted;
         }
         counters_.unknownBearerDrops++;
+        if (traceEnabled_)
+            EmitUuTrace(false, kind, drbIdentity, body, bodySize, false, "unknown-bearer");
         return false;
     }
     if (kind == DrbKindReady)
@@ -338,18 +403,27 @@ bool DrbRuntime::OnFrame(const uu::Frame &frame)
         if (role_ != rlc::am::EndpointRole::ENB)
         {
             counters_.wrongFrameDrops++;
+            if (traceEnabled_)
+                EmitUuTrace(false, kind, drbIdentity, body, bodySize, false, "role");
             return false;
         }
         DrbReady ready;
-        if (!DecodeDrbReady(frame.payload.data() + offset, frame.payload.size() - offset, drbIdentity, ready))
+        if (!DecodeDrbReady(body, bodySize, drbIdentity, ready))
         {
             counters_.malformedDrops++;
+            if (traceEnabled_)
+                EmitUuTrace(false, kind, drbIdentity, body, bodySize, false, "ready-decode");
             return false;
         }
         counters_.readyReceived++;
-        return readyHandler_ ? readyHandler_(ready) : false;
+        const bool accepted = readyHandler_ ? readyHandler_(ready) : false;
+        if (traceEnabled_)
+            EmitUuTrace(false, kind, drbIdentity, body, bodySize, accepted, accepted ? nullptr : "ready");
+        return accepted;
     }
     counters_.malformedDrops++;
+    if (traceEnabled_)
+        EmitUuTrace(false, kind, drbIdentity, body, bodySize, false, "kind");
     return false;
 }
 
@@ -417,7 +491,67 @@ bool DrbRuntime::SendPayload(uint8_t kind, uint8_t drbIdentity, const std::vecto
     payload.push_back(kind);
     payload.push_back(drbIdentity);
     payload.insert(payload.end(), body.begin(), body.end());
-    return sender_(payload);
+    const bool ok = sender_(payload);
+    if (traceEnabled_)
+        EmitUuTrace(true, kind, drbIdentity, body.data(), body.size(), ok, ok ? nullptr : "send");
+    return ok;
+}
+
+void DrbRuntime::EmitUuTrace(bool transmit, uint8_t kind, uint8_t drbIdentity, const uint8_t *data, size_t size,
+                             bool ok, const char *reason)
+{
+    if (!traceEnabled_ || !forensics::Targeted(RoleName(role_), traceUeId_, drbIdentity))
+        return;
+    forensics::Record record;
+    record.role = RoleName(role_);
+    record.ueId = traceUeId_;
+    record.generation = traceGeneration_;
+    record.bearerId = drbIdentity;
+    record.direction = transmit ? static_cast<uint8_t>(rlc::am::TransmitDirection(role_))
+                                : static_cast<uint8_t>(rlc::am::ReceiveDirection(role_));
+    record.event = transmit ? (ok ? "uu_tx" : "uu_tx_fail") : (ok ? "uu_rx" : "uu_rx_bad");
+    record.reason = reason == nullptr ? "" : reason;
+    record.detail = kind == DrbKindData ? "data" : "ready";
+    if (kind == DrbKindData && data != nullptr && size != 0)
+    {
+        if ((data[0] & 0x80U) != 0)
+        {
+            rlc::am::AmdPdu amd;
+            std::string why;
+            if (rlc::am::DecodeAmd(data, size, amd, &why))
+            {
+                record.sn = amd.sn;
+                record.soStart = amd.segment ? amd.so : 0;
+                record.soEnd = amd.segment ? amd.so : 0;
+                if (amd.segment && amd.lsf)
+                    record.soEnd = rlc::am::SoMax;
+                else if (!amd.data.empty())
+                    record.soEnd = static_cast<uint16_t>(amd.so + amd.data.size() - 1);
+                record.flags = amd.poll ? 1U : 0U;
+                record.detail = "amd";
+            }
+            else
+            {
+                record.detail = "rlc-bad:" + why;
+            }
+        }
+        else
+        {
+            rlc::am::StatusPdu status;
+            std::string why;
+            if (rlc::am::DecodeStatus(data, size, status, &why))
+            {
+                record.ackSn = status.ackSn;
+                record.nackCount = static_cast<uint16_t>(std::min<size_t>(status.nacks.size(), 0xFFFFU));
+                record.detail = "status";
+            }
+            else
+            {
+                record.detail = "rlc-bad:" + why;
+            }
+        }
+    }
+    forensics::Emit(record);
 }
 
 } // namespace lte::rrc

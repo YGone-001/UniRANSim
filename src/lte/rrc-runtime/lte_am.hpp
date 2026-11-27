@@ -17,6 +17,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace lte::rlc::am
@@ -30,6 +31,34 @@ enum class AmState : uint8_t
 };
 
 const char *ToString(AmState state);
+
+// R1B: one observable RLC event. The entity fills the protocol fields; the
+// bearer adds the UE/bearer identity and direction. The structure is only
+// populated when a tracer is installed, so the ordinary path stays unchanged.
+struct TraceRecord
+{
+    bool transmit{true};
+    const char *event{""};
+    const char *reason{""};
+    uint16_t sn{0};
+    uint16_t ackSn{0};
+    uint16_t soStart{0};
+    uint16_t soEnd{0};
+    uint16_t nackCount{0};
+    uint16_t vtA{0};
+    uint16_t vtS{0};
+    uint16_t vrR{0};
+    uint16_t vrH{0};
+    uint16_t outstanding{0};
+    uint64_t transmissions{0};
+    uint64_t retransmissions{0};
+    uint64_t statusSent{0};
+    uint64_t statusReceived{0};
+    uint64_t statusRejected{0};
+    uint64_t statusNacks{0};
+    uint8_t flags{0};
+    std::string detail{};
+};
 
 struct AmConfig
 {
@@ -66,6 +95,7 @@ class LteAmEntity
   public:
     using Sender = std::function<void(std::vector<uint8_t>)>;
     using Deliverer = std::function<void(std::vector<uint8_t>)>;
+    using Tracer = std::function<void(const TraceRecord &)>;
 
     LteAmEntity() = default;
     LteAmEntity(AmConfig config, Sender sender, Deliverer deliverer);
@@ -87,6 +117,8 @@ class LteAmEntity
     void Tick(uint32_t ticks);
     // Called after every received or submitted event that may create work.
     void SetActivityCallback(std::function<void()> callback);
+    // R1B: opt-in event tap. Absence means no extra work and no allocation.
+    void SetTracer(Tracer tracer);
 
     [[nodiscard]] AmState State() const noexcept
     {
@@ -140,6 +172,42 @@ class LteAmEntity
     {
         return pollsReceived_;
     }
+    [[nodiscard]] size_t StatusRejected() const noexcept
+    {
+        return statusRejected_;
+    }
+    [[nodiscard]] size_t StatusAckAdvances() const noexcept
+    {
+        return statusAckAdvances_;
+    }
+    [[nodiscard]] size_t StatusNacks() const noexcept
+    {
+        return statusNacks_;
+    }
+    [[nodiscard]] uint16_t LastStatusSentAckSn() const noexcept
+    {
+        return lastStatusSentAckSn_;
+    }
+    [[nodiscard]] uint16_t LastStatusReceivedAckSn() const noexcept
+    {
+        return lastStatusReceivedAckSn_;
+    }
+    [[nodiscard]] size_t PollExpiries() const noexcept
+    {
+        return pollExpiries_;
+    }
+    [[nodiscard]] size_t ReorderExpiries() const noexcept
+    {
+        return reorderExpiries_;
+    }
+    [[nodiscard]] size_t TxNewPdus() const noexcept
+    {
+        return txNewPdus_;
+    }
+    [[nodiscard]] uint16_t Outstanding() const noexcept
+    {
+        return static_cast<uint16_t>((static_cast<uint32_t>(vtS_) + SnModulus - vtA_) % SnModulus);
+    }
     // The SN whose retransmissions exhausted maxRetx, or 0xFFFF if the entity
     // did not fail that way. Only meaningful when State() is FAILED.
     [[nodiscard]] uint16_t FailedSn() const noexcept
@@ -172,10 +240,11 @@ class LteAmEntity
     bool CountNewData(size_t bytes);
     void SendPdu(uint16_t sn, bool poll, FramingInfo fi, const std::vector<uint8_t> &data,
                  std::optional<std::pair<uint16_t, uint16_t>> soRange, const std::vector<uint16_t> &li = {});
-    void TransmitStored(StoredSdu &stored, bool poll);
+    void TransmitStored(StoredSdu &stored, bool poll, const char *reason = "poll");
     void TryDeliverInOrder();
     void SendStatus();
     void Fail(uint16_t sn);
+    void EmitTrace(TraceRecord record) const;
 
     static int Distance(uint16_t from, uint16_t to);
 
@@ -191,6 +260,7 @@ class LteAmEntity
     uint16_t vrX_{0};
 
     std::function<void()> onActivity_{};
+    Tracer tracer_{};
     uint32_t pollTimer_{0};
     uint32_t reorderTimer_{0};
     uint32_t prohibitTimer_{0};
@@ -213,6 +283,14 @@ class LteAmEntity
     size_t statusReceived_{0};
     size_t pollsSent_{0};
     size_t pollsReceived_{0};
+    size_t txNewPdus_{0};
+    size_t statusRejected_{0};
+    size_t statusAckAdvances_{0};
+    size_t statusNacks_{0};
+    uint16_t lastStatusSentAckSn_{0};
+    uint16_t lastStatusReceivedAckSn_{0};
+    size_t pollExpiries_{0};
+    size_t reorderExpiries_{0};
     uint16_t failedSn_{0xFFFF};
 };
 

@@ -6,7 +6,9 @@
 #include "lte_am.hpp"
 
 #include <algorithm>
+#include <sstream>
 #include <stdexcept>
+#include <string>
 
 namespace lte::rlc::am
 {
@@ -29,6 +31,28 @@ namespace
 {
 
 constexpr uint16_t Window = AmWindow;
+// A STATUS can name more missing PDUs than the shared Uu socket can carry in
+// one burst. Retransmit a bounded prefix per report; the peer's next STATUS
+// names the rest. This paces transport work only: the TX window, timers and
+// maxRetx are unchanged.
+constexpr size_t MaxRetxPerStatus = 2;
+
+std::string DescribeNacks(const std::vector<StatusNack> &nacks, size_t limit = 64)
+{
+    std::ostringstream out;
+    const size_t shown = std::min(limit, nacks.size());
+    for (size_t i = 0; i < shown; ++i)
+    {
+        if (i != 0)
+            out << ",";
+        out << nacks[i].sn;
+        if (nacks[i].soRange)
+            out << ":" << nacks[i].soRange->first << "-" << nacks[i].soRange->second;
+    }
+    if (nacks.size() > shown)
+        out << ",+" << (nacks.size() - shown);
+    return out.str();
+}
 
 } // namespace
 
@@ -67,9 +91,46 @@ void LteAmEntity::Release() noexcept
 
 void LteAmEntity::Fail(uint16_t sn)
 {
+    TraceRecord trace;
+    trace.transmit = true;
+    trace.event = "rlc_failed";
+    trace.reason = "max-retx";
+    trace.sn = sn;
+    trace.flags = 2;
+    EmitTrace(std::move(trace));
     state_ = AmState::FAILED;
     failedSn_ = sn;
     transmissions_.clear();
+}
+
+void LteAmEntity::SetTracer(Tracer tracer)
+{
+    tracer_ = std::move(tracer);
+}
+
+void LteAmEntity::EmitTrace(TraceRecord record) const
+{
+    if (!tracer_)
+        return;
+    record.vtA = vtA_;
+    record.vtS = vtS_;
+    record.vrR = vrR_;
+    record.vrH = vrH_;
+    record.outstanding = Outstanding();
+    record.transmissions = transmissionsCount_;
+    record.retransmissions = retransmissions_;
+    record.statusSent = statusSent_;
+    record.statusReceived = statusReceived_;
+    record.statusRejected = statusRejected_;
+    record.statusNacks = statusNacks_;
+    try
+    {
+        tracer_(record);
+    }
+    catch (...)
+    {
+        // Forensics must never change protocol behaviour.
+    }
 }
 
 void LteAmEntity::SendPdu(uint16_t sn, bool poll, FramingInfo fi, const std::vector<uint8_t> &data,
@@ -125,14 +186,23 @@ void LteAmEntity::SubmitSdu(const std::vector<uint8_t> &sdu)
             fi = FramingInfo::LAST_SEGMENT;
 
         StoredSdu stored;
-        stored.sn = vtS_;
+        const uint16_t sn = vtS_;
+        stored.sn = sn;
         stored.fi = fi;
         stored.data.assign(sdu.begin() + static_cast<long>(offset), sdu.begin() + static_cast<long>(offset + chunk));
         stored.transmissions = 1;
-        transmissions_[vtS_] = stored;
+        transmissions_[sn] = stored;
 
-        SendPdu(vtS_, CountNewData(chunk), fi, stored.data, std::nullopt);
+        const bool poll = CountNewData(chunk);
+        SendPdu(sn, poll, fi, stored.data, std::nullopt);
         vtS_ = static_cast<uint16_t>((vtS_ + 1) % SnModulus);
+        ++txNewPdus_;
+        TraceRecord trace;
+        trace.transmit = true;
+        trace.event = "tx_new";
+        trace.sn = sn;
+        trace.flags = poll ? 1U : 0U;
+        EmitTrace(std::move(trace));
         offset += chunk;
     }
 }
@@ -173,14 +243,23 @@ void LteAmEntity::SubmitSdus(const std::vector<std::vector<uint8_t>> &sdus)
         throw std::logic_error("transmission window is full");
 
     StoredSdu stored;
-    stored.sn = vtS_;
+    const uint16_t sn = vtS_;
+    stored.sn = sn;
     stored.fi = FramingInfo::COMPLETE;
     stored.data = data;
     stored.li = li;
     stored.transmissions = 1;
-    transmissions_[vtS_] = stored;
-    SendPdu(vtS_, CountNewData(total), FramingInfo::COMPLETE, data, std::nullopt, li);
+    transmissions_[sn] = stored;
+    const bool poll = CountNewData(total);
+    SendPdu(sn, poll, FramingInfo::COMPLETE, data, std::nullopt, li);
     vtS_ = static_cast<uint16_t>((vtS_ + 1) % SnModulus);
+    ++txNewPdus_;
+    TraceRecord trace;
+    trace.transmit = true;
+    trace.event = "tx_new";
+    trace.sn = sn;
+    trace.flags = poll ? 1U : 0U;
+    EmitTrace(std::move(trace));
 }
 
 bool LteAmEntity::CountNewData(size_t bytes)
@@ -204,7 +283,7 @@ bool LteAmEntity::CountNewData(size_t bytes)
     return poll;
 }
 
-void LteAmEntity::TransmitStored(StoredSdu &stored, bool poll)
+void LteAmEntity::TransmitStored(StoredSdu &stored, bool poll, const char *reason)
 {
     if (stored.transmissions >= config_.maxRetx)
     {
@@ -214,6 +293,13 @@ void LteAmEntity::TransmitStored(StoredSdu &stored, bool poll)
     stored.transmissions++;
     retransmissions_++;
     SendPdu(stored.sn, poll, stored.fi, stored.data, std::nullopt, stored.li);
+    TraceRecord trace;
+    trace.transmit = true;
+    trace.event = "tx_retx";
+    trace.reason = reason == nullptr ? "retx" : reason;
+    trace.sn = stored.sn;
+    trace.flags = 2U | (poll ? 1U : 0U);
+    EmitTrace(std::move(trace));
 }
 
 void LteAmEntity::OnStatusPdu(const std::vector<uint8_t> &pdu)
@@ -225,23 +311,63 @@ void LteAmEntity::OnStatusPdu(const std::vector<uint8_t> &pdu)
     StatusPdu status;
     std::string why;
     if (!DecodeStatus(pdu.data(), pdu.size(), status, &why))
+    {
+        ++statusRejected_;
+        TraceRecord trace;
+        trace.transmit = false;
+        trace.event = "rx_status_bad";
+        trace.reason = "decode";
+        trace.detail = why;
+        EmitTrace(std::move(trace));
         return;
+    }
     statusReceived_++;
+    lastStatusReceivedAckSn_ = status.ackSn;
+    statusNacks_ += status.nacks.size();
+    {
+        TraceRecord trace;
+        trace.transmit = false;
+        trace.event = "rx_status";
+        trace.ackSn = status.ackSn;
+        trace.nackCount = static_cast<uint16_t>(std::min<size_t>(status.nacks.size(), 0xFFFFU));
+        if (tracer_)
+            trace.detail = DescribeNacks(status.nacks);
+        EmitTrace(std::move(trace));
+    }
 
+    const uint16_t oldVtA = vtA_;
+    size_t advanced = 0;
     while (vtA_ != status.ackSn && Distance(vtA_, status.ackSn) < Window)
     {
         transmissions_.erase(vtA_);
         vtA_ = static_cast<uint16_t>((vtA_ + 1) % SnModulus);
+        ++advanced;
+    }
+    if (advanced != 0)
+    {
+        statusAckAdvances_ += advanced;
+        TraceRecord trace;
+        trace.transmit = false;
+        trace.event = "tx_window_advance";
+        trace.reason = "ack";
+        trace.ackSn = status.ackSn;
+        if (tracer_)
+            trace.detail = std::to_string(oldVtA) + "->" + std::to_string(vtA_);
+        EmitTrace(std::move(trace));
     }
 
+    size_t retransmitted = 0;
     for (const auto &nack : status.nacks)
     {
+        if (retransmitted >= MaxRetxPerStatus)
+            break;
         const auto it = transmissions_.find(nack.sn);
         if (it == transmissions_.end())
             continue;
         if (!nack.soRange)
         {
-            TransmitStored(it->second, false);
+            TransmitStored(it->second, false, "nack");
+            ++retransmitted;
             if (state_ != AmState::ACTIVE)
                 return;
             continue;
@@ -277,6 +403,16 @@ void LteAmEntity::OnStatusPdu(const std::vector<uint8_t> &pdu)
         }
         SendPdu(stored.sn, false, stored.fi, piece,
                 std::make_pair(start, coversEnd ? SoMax : static_cast<uint16_t>(last)), replacementLi);
+        ++retransmitted;
+        TraceRecord trace;
+        trace.transmit = true;
+        trace.event = "tx_retx";
+        trace.reason = "nack-segment";
+        trace.sn = stored.sn;
+        trace.soStart = start;
+        trace.soEnd = coversEnd ? SoMax : static_cast<uint16_t>(last);
+        trace.flags = 2U;
+        EmitTrace(std::move(trace));
     }
 }
 
@@ -289,7 +425,15 @@ void LteAmEntity::OnPdu(const std::vector<uint8_t> &pdu)
     AmdPdu decoded;
     std::string why;
     if (!DecodeAmd(pdu.data(), pdu.size(), decoded, &why))
+    {
+        TraceRecord trace;
+        trace.transmit = false;
+        trace.event = "rx_bad";
+        trace.reason = "decode";
+        trace.detail = why;
+        EmitTrace(std::move(trace));
         return;
+    }
     if (decoded.poll)
         pollsReceived_++;
 
@@ -297,6 +441,13 @@ void LteAmEntity::OnPdu(const std::vector<uint8_t> &pdu)
     {
         droppedOutOfWindow_++;
         statusPending_ = true;
+        TraceRecord trace;
+        trace.transmit = false;
+        trace.event = "rx_oow";
+        trace.reason = "window";
+        trace.sn = decoded.sn;
+        trace.flags = 4U | (decoded.poll ? 1U : 0U);
+        EmitTrace(std::move(trace));
         return;
     }
 
@@ -401,6 +552,18 @@ void LteAmEntity::OnPdu(const std::vector<uint8_t> &pdu)
             vrH_ = static_cast<uint16_t>((vrR_ + Distance(vrR_, decoded.sn)) % SnModulus);
         statusPending_ = true;
     }
+    TraceRecord trace;
+    trace.transmit = false;
+    trace.event = "rx_amd";
+    trace.sn = decoded.sn;
+    trace.soStart = decoded.segment ? decoded.so : 0;
+    trace.soEnd = decoded.segment ? decoded.so : 0;
+    if (decoded.segment && decoded.lsf)
+        trace.soEnd = SoMax;
+    else if (!decoded.data.empty())
+        trace.soEnd = static_cast<uint16_t>(decoded.so + decoded.data.size() - 1);
+    trace.flags = decoded.poll ? 1U : 0U;
+    EmitTrace(std::move(trace));
 }
 
 void LteAmEntity::TryDeliverInOrder()
@@ -544,9 +707,18 @@ void LteAmEntity::SendStatus()
     }
 
     statusSent_++;
+    lastStatusSentAckSn_ = status.ackSn;
     sender_(EncodeStatus(status));
     statusPending_ = false;
     prohibitTimer_ = config_.prohibitTicks;
+    TraceRecord trace;
+    trace.transmit = true;
+    trace.event = "status_sent";
+    trace.ackSn = status.ackSn;
+    trace.nackCount = static_cast<uint16_t>(std::min<size_t>(status.nacks.size(), 0xFFFFU));
+    if (tracer_)
+        trace.detail = DescribeNacks(status.nacks);
+    EmitTrace(std::move(trace));
 }
 
 uint32_t LteAmEntity::NextTickIn() const noexcept
@@ -604,6 +776,12 @@ void LteAmEntity::OnTick()
             vrX_ = vrH_;
             reordering_ = false;
             statusPending_ = true;
+            ++reorderExpiries_;
+            TraceRecord trace;
+            trace.transmit = false;
+            trace.event = "reorder_expiry";
+            trace.reason = "timer";
+            EmitTrace(std::move(trace));
         }
     }
 
@@ -612,8 +790,16 @@ void LteAmEntity::OnTick()
         if (++pollTimer_ >= config_.pollTicks)
         {
             pollTimer_ = 0;
+            ++pollExpiries_;
+            TraceRecord trace;
+            trace.transmit = true;
+            trace.event = "poll_expiry";
+            trace.reason = "timer";
+            trace.sn = transmissions_.begin()->first;
+            trace.flags = 1U;
+            EmitTrace(std::move(trace));
             auto oldest = transmissions_.begin();
-            TransmitStored(oldest->second, true);
+            TransmitStored(oldest->second, true, "poll");
         }
     }
     else

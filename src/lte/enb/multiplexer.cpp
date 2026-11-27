@@ -361,13 +361,15 @@ bool EnbMultiplexer::poll(int radioBudget, int s1uBudget)
 {
     // The Uu endpoint, when configured, is serviced on every poll: its bridge
     // receives what the SRB1 peers sent and commits any Initial Context Setup
-    // transaction whose AS security has completed.
-    pollUu();
+    // transaction whose AS security has completed. A Uu-only turn is work:
+    // if it is not counted, DrainUserPlane stops after one 64-frame batch and
+    // the next wait leaves a retransmission burst in the socket. The drain
+    // stays bounded by DrainUserPlane's batch limit.
+    bool handled = pollUu();
 
     const bool counting = m_perf.enabled.load(std::memory_order_relaxed);
     if (counting)
         m_perf.pollIterations.fetch_add(1, std::memory_order_relaxed);
-    bool handled = false;
     uint8_t buffer[lte::ue::link::MaxDataPduSize + lte::ue::link::HeaderSize];
     for (int budget = radioBudget; budget > 0; --budget)
     {
@@ -869,6 +871,28 @@ void EnbMultiplexer::onInitialContextSetupRequest(const uint8_t *data, size_t si
             rollbackReservations();
             fail("radioNetwork", 33);
             return;
+        }
+        // Diagnostic, one per process: the actual AS selection is otherwise
+        // invisible, and the operator allowlist cannot be checked against the
+        // MME's capability bytes without it. Algorithm identities are not
+        // secret; no key material is printed.
+        static bool loggedAsSelection = false;
+        if (!loggedAsSelection)
+        {
+            if (const auto *context = m_bridge->SecurityContextOf(entry->radioUeId))
+            {
+                const auto selected = context->Algorithms();
+                const uint32_t enc = (static_cast<uint32_t>(request.encryptionAlgorithms[0]) << 8) |
+                                     request.encryptionAlgorithms[1];
+                const uint32_t integ = (static_cast<uint32_t>(request.integrityAlgorithms[0]) << 8) |
+                                       request.integrityAlgorithms[1];
+                loggedAsSelection = true;
+                Log("INFO", "AS security selection (first UE): capabilities enc=" + Hex(enc, 4) +
+                                " int=" + Hex(integ, 4) + " selected integrity=" +
+                                std::to_string(selected.rrcIntegrity) + " ciphering=" +
+                                std::to_string(selected.rrcCiphering) + " up-ciphering=" +
+                                std::to_string(selected.upCiphering));
+            }
         }
         PendingIcs pending;
         pending.enbUeS1apId = entry->enbUeS1apId;
@@ -1787,17 +1811,24 @@ void EnbMultiplexer::initUuTransport()
     });
 }
 
-void EnbMultiplexer::pollUu()
+bool EnbMultiplexer::pollUu()
 {
     if (m_bridge == nullptr)
-        return;
+        return false;
     // The Uu socket is the production user-plane carrier now. A single frame
     // per turn let a TCP burst overflow the loopback UDP receive queue, and a
     // lost RLC PDU was never recovered because the DRB entities were not
     // ticked. Drain a bounded batch, then tick the SRB and every DRB entity so
     // STATUS and retransmission timers advance.
+    ++m_uuPollBatches;
+    bool received = false;
     for (int i = 0; i < 64; ++i)
-        m_bridge->Pump(0);
+    {
+        if (!m_bridge->Pump(0))
+            break;
+        received = true;
+        ++m_uuFramesReceived;
+    }
     m_bridge->Tick();
     serviceDrbTicks();
     commitPendingIcs();
@@ -1809,9 +1840,10 @@ void EnbMultiplexer::pollUu()
     {
         pollfd readable{m_uuSocket->Fd(), POLLIN, 0};
         if (::poll(&readable, 1, 0) > 0)
-            return;
+            return received;
     }
     checkUuLiveness();
+    return received;
 }
 
 uint64_t EnbMultiplexer::srbSchedulerPushes() const
@@ -1854,6 +1886,12 @@ void EnbMultiplexer::serviceDrbTicks()
             continue;
         if (it->second->ScheduleVersion() != entry.version)
             continue;
+        const int64_t late = now - entry.deadlineMs;
+        if (late > 0)
+        {
+            ++m_drbDeadlineLateCount;
+            m_drbDeadlineLateMaxMs = std::max<uint64_t>(m_drbDeadlineLateMaxMs, static_cast<uint64_t>(late));
+        }
         ++m_drbSchedulerTicks;
         it->second->AdvanceTo(now);
         const int64_t deadline = it->second->NextDeadlineMs();
@@ -2073,6 +2111,7 @@ bool EnbMultiplexer::establishUuDrbs(EnbUeEntry &entry, const std::vector<uint8_
     }
 
     m_drbs[association] = std::move(runtime);
+    m_drbs[association]->EnableRlcTrace(association, entry.accessGeneration);
     m_drbs[association]->SetActivityCallback(
         [this, association](uint8_t ebi) { scheduleDrb(association, ebi); });
     m_drbConfigs[association] = configuration;
@@ -2089,6 +2128,13 @@ bool EnbMultiplexer::establishUuDrbs(EnbUeEntry &entry, const std::vector<uint8_
 
 void EnbMultiplexer::releaseUuDrbs(uint32_t radioUeId)
 {
+    const auto it = m_drbs.find(radioUeId);
+    if (it != m_drbs.end())
+    {
+        const std::string summary = it->second->RlcSummary();
+        if (!summary.empty())
+            Log("INFO", "RLC state for LTE UE " + std::to_string(radioUeId) + ": " + summary);
+    }
     m_drbs.erase(radioUeId);
     m_drbConfigs.erase(radioUeId);
 }
@@ -2516,6 +2562,9 @@ void EnbMultiplexer::shutdown()
                             std::to_string(counters.pdcpFailures) + "/" + std::to_string(counters.rlcFailures) + "/" +
                             std::to_string(counters.unknownBearerDrops) +
                             " send-failures=" + std::to_string(counters.sendFailures));
+            const std::string summary = runtime->second->RlcSummary();
+            if (!summary.empty())
+                Log("INFO", "RLC state for LTE UE " + std::to_string(entry->radioUeId) + ": " + summary);
         }
         Log("INFO", "User-plane statistics for LTE UE " + std::to_string(entry->radioUeId) +
                         ": radio-ul=" + std::to_string(entry->counters.simulatedUplinkPackets) + "/" +
@@ -2533,6 +2582,14 @@ void EnbMultiplexer::shutdown()
                         " send-drops=" + std::to_string(entry->counters.s1uSendDrops));
         m_registry.releaseS1(*entry);
     }
+    if (m_uuSocket != nullptr)
+        Log("INFO", "Uu endpoint statistics: sent=" + std::to_string(m_uuSocket->Sent()) +
+                        " malformed=" + std::to_string(m_uuSocket->Malformed()) +
+                        " held=" + std::to_string(m_uuSocket->Held()) +
+                        " released=" + std::to_string(m_uuSocket->Released()) +
+                        " pending-dropped=" + std::to_string(m_uuSocket->PendingDropped()) +
+                        " frames-received=" + std::to_string(m_uuFramesReceived) +
+                        " poll-batches=" + std::to_string(m_uuPollBatches));
     m_drbs.clear();
     m_drbConfigs.clear();
     Log("INFO", "Shared S1-U endpoint statistics: echo=" + std::to_string(m_s1u.counters().echoRequests) +

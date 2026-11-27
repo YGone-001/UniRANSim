@@ -5,8 +5,12 @@
 
 #include "lte_am_bearer.hpp"
 
+#include "rlc_forensics.hpp"
+
 namespace lte::rlc::am
 {
+
+namespace forensics = lte::rlc::forensics;
 
 const char *ToString(EndpointRole role)
 {
@@ -174,6 +178,43 @@ void LteAmBearer::SetActivityCallback(std::function<void()> callback)
     });
 }
 
+void LteAmBearer::SetTraceIdentity(const char *role, uint32_t ueId, uint64_t generation, uint8_t bearerId)
+{
+    if (role == nullptr || !forensics::Targeted(role, ueId, bearerId))
+        return;
+    const std::string roleName(role);
+    entity_.SetTracer([this, roleName, ueId, generation, bearerId](const TraceRecord &record) {
+        forensics::Record out;
+        out.role = roleName.c_str();
+        out.ueId = ueId;
+        out.generation = generation;
+        out.bearerId = bearerId;
+        out.direction = record.transmit ? static_cast<uint8_t>(TransmitDirection(role_))
+                                        : static_cast<uint8_t>(ReceiveDirection(role_));
+        out.event = record.event;
+        out.reason = record.reason;
+        out.sn = record.sn;
+        out.ackSn = record.ackSn;
+        out.soStart = record.soStart;
+        out.soEnd = record.soEnd;
+        out.nackCount = record.nackCount;
+        out.vtA = record.vtA;
+        out.vtS = record.vtS;
+        out.vrR = record.vrR;
+        out.vrH = record.vrH;
+        out.outstanding = record.outstanding;
+        out.transmissions = record.transmissions;
+        out.retransmissions = record.retransmissions;
+        out.statusSent = record.statusSent;
+        out.statusReceived = record.statusReceived;
+        out.statusRejected = record.statusRejected;
+        out.statusNacks = record.statusNacks;
+        out.flags = record.flags;
+        out.detail = record.detail;
+        forensics::Emit(out);
+    });
+}
+
 void LteAmBearer::AdvanceTo(int64_t nowMs)
 {
     if (lastKnownNext_ == LteAmEntity::NeverTick)
@@ -218,6 +259,11 @@ uint16_t LteAmBearer::VtS() const
 uint16_t LteAmBearer::VrR() const
 {
     return entity_.VrR();
+}
+
+uint16_t LteAmBearer::VrH() const
+{
+    return entity_.VrH();
 }
 
 uint16_t LteAmBearer::OutstandingPdus() const

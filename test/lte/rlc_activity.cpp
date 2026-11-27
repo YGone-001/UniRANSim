@@ -141,3 +141,69 @@ TEST_CASE("lte/rlc/activity: a stale version is rejected before the entity is ti
     CHECK(entry.id == 3);
     CHECK(entry.subId == 4);
 }
+
+TEST_CASE("lte/rlc/forensics: tx, status, ack progress and out-of-window are observable")
+{
+    AmConfig config = SmallConfig();
+    std::vector<std::vector<uint8_t>> txOut;
+    std::vector<std::vector<uint8_t>> rxOut;
+    LteAmEntity tx(config, [&txOut](std::vector<uint8_t> pdu) { txOut.push_back(std::move(pdu)); },
+                   [](std::vector<uint8_t>) {});
+    LteAmEntity rx(config, [&rxOut](std::vector<uint8_t> pdu) { rxOut.push_back(std::move(pdu)); },
+                   [](std::vector<uint8_t>) {});
+    std::vector<TraceRecord> txEvents;
+    std::vector<TraceRecord> rxEvents;
+    tx.SetTracer([&txEvents](const TraceRecord &event) { txEvents.push_back(event); });
+    rx.SetTracer([&rxEvents](const TraceRecord &event) { rxEvents.push_back(event); });
+
+    tx.SubmitSdu(std::vector<uint8_t>(32, 0x33));
+    REQUIRE(txOut.size() == 1);
+    rx.OnPdu(txOut.back());
+    rx.Tick(config.prohibitTicks);
+    REQUIRE(rxOut.size() == 1);
+    tx.OnStatusPdu(rxOut.back());
+
+    auto find = [](const std::vector<TraceRecord> &events, const char *name) -> const TraceRecord * {
+        for (const auto &event : events)
+            if (std::string(event.event) == name)
+                return &event;
+        return nullptr;
+    };
+
+    const auto *newPdu = find(txEvents, "tx_new");
+    REQUIRE(newPdu != nullptr);
+    CHECK(newPdu->transmit);
+    CHECK(newPdu->sn == 0);
+
+    const auto *received = find(rxEvents, "rx_amd");
+    REQUIRE(received != nullptr);
+    CHECK_FALSE(received->transmit);
+    CHECK(received->sn == 0);
+
+    const auto *status = find(rxEvents, "status_sent");
+    REQUIRE(status != nullptr);
+    CHECK(status->ackSn == 1);
+    CHECK(status->nackCount == 0);
+
+    const auto *statusRx = find(txEvents, "rx_status");
+    REQUIRE(statusRx != nullptr);
+    CHECK(statusRx->ackSn == 1);
+    CHECK(tx.VtA() == 1);
+    CHECK(tx.StatusAckAdvances() == 1);
+    CHECK(tx.LastStatusReceivedAckSn() == 1);
+    CHECK(find(txEvents, "tx_window_advance") != nullptr);
+
+    AmdPdu outOfWindow;
+    outOfWindow.sn = 600;
+    outOfWindow.fi = FramingInfo::COMPLETE;
+    outOfWindow.data = {0x01, 0x02};
+    rx.OnPdu(EncodeAmd(outOfWindow));
+    CHECK(rx.DroppedOutOfWindow() == 1);
+    const auto *oow = find(rxEvents, "rx_oow");
+    REQUIRE(oow != nullptr);
+    CHECK(oow->sn == 600);
+    CHECK((oow->flags & 4U) != 0);
+
+    tx.Release();
+    rx.Release();
+}

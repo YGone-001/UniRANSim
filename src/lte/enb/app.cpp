@@ -415,7 +415,11 @@ int Run(const EnbConfig &config, const std::atomic_bool &shutdownRequested)
                         std::to_string(multiplexer.drbSchedulerPushes()) +
                         " drb-ticks=" + std::to_string(multiplexer.drbSchedulerTicks()) +
                         " srb-schedules=" + std::to_string(multiplexer.srbSchedulerPushes()) +
-                        " srb-ticks=" + std::to_string(multiplexer.srbSchedulerTicks()));
+                        " srb-ticks=" + std::to_string(multiplexer.srbSchedulerTicks()) +
+                        " drb-deadline-late=" + std::to_string(multiplexer.drbDeadlineLateCount()) +
+                        " drb-deadline-late-max-ms=" + std::to_string(multiplexer.drbDeadlineLateMaxMs()) +
+                        " uu-frames-received=" + std::to_string(multiplexer.uuFramesReceived()) +
+                        " uu-poll-batches=" + std::to_string(multiplexer.uuPollBatches()));
         return 0;
     }
     Log("ERROR", "S1 Setup did not complete after " + std::to_string(config.retry.maxAttempts) + " attempts");

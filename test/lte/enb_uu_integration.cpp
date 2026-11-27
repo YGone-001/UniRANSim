@@ -776,3 +776,40 @@ TEST_CASE("lte/enb-uu/a ue context release sends the rrc release and drops the d
     CHECK(a.runtime->State() == RrcState::RRC_IDLE);
     CHECK(mux.bridgeAssociationCount() == 0);
 }
+
+TEST_CASE("lte/enb-uu/uu-only progress keeps the production drain turning")
+{
+    // R1B: a Uu frame is user-plane work. The production loop must not treat a
+    // turn that dispatched only Uu frames as idle, or DrainUserPlane stops
+    // after one 64-frame batch and the socket backlog is left for a later turn.
+    uint16_t uuPort = 0;
+    {
+        auto probe = uu::Socket::BindLoopback(0, nullptr);
+        REQUIRE(probe.has_value());
+        uuPort = probe->Port();
+    }
+    EnbConfig config = MakeConfig(uuPort);
+    Sender sender;
+    EnbMultiplexer multiplexer{config, sender};
+    auto client = uu::Socket::BindLoopback(0, nullptr);
+    REQUIRE(client.has_value());
+
+    auto keepalive = [&](size_t count) {
+        for (size_t i = 0; i < count; ++i)
+        {
+            uu::Frame frame;
+            frame.association = 1;
+            frame.direction = uu::Direction::UPLINK;
+            frame.channel = uu::LogicalChannel::KEEPALIVE;
+            REQUIRE(client->Send(uuPort, frame, nullptr));
+        }
+    };
+
+    keepalive(1);
+    CHECK(multiplexer.poll(0, 0));
+    CHECK(multiplexer.uuFramesReceived() == 1);
+
+    keepalive(128);
+    CHECK(DrainUserPlane(multiplexer) >= 2);
+    CHECK(multiplexer.uuFramesReceived() == 129);
+}

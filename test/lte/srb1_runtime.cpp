@@ -480,6 +480,25 @@ bool ReachSetupPending(Session &session)
 
 } // namespace
 
+TEST_CASE("lte/srb1/e2e/an empty uu receive reports no frame so an idle caller stops draining")
+{
+    Session session;
+    REQUIRE(session.Build(Assoc, false));
+
+    CHECK_FALSE(session.ue->Pump(0));
+
+    auto probe = uu::Socket::BindLoopback(0, nullptr);
+    REQUIRE(probe);
+    uu::Frame frame;
+    frame.association = Assoc;
+    frame.direction = uu::Direction::DOWNLINK;
+    frame.channel = uu::LogicalChannel::KEEPALIVE;
+    REQUIRE(probe->Send(session.ueSocket->Port(), frame, nullptr));
+
+    CHECK(session.ue->Pump(50));
+    CHECK_FALSE(session.ue->Pump(0));
+}
+
 TEST_CASE("lte/srb1/e2e/setupcomplete crosses the uu on srb1 and the enb decodes it")
 {
     Session session;

@@ -131,12 +131,17 @@ void UuNasTransport::Pump(int timeoutMs)
 {
     if (released_ || runtime_ == nullptr)
         return;
-    // The first call may wait for the caller's timeout; the following bounded
-    // calls drain a burst without sleeping. A single frame per turn let a TCP
-    // burst overflow the Uu UDP receive queue.
-    runtime_->Pump(timeoutMs);
+    // The first call may wait for the caller's timeout. Only when a frame
+    // actually arrived does the bounded drain continue without sleeping; an
+    // idle UE must not issue 64 empty non-blocking receives every turn, which
+    // would cost about 12,800 syscalls per second per process at scale.
+    if (!runtime_->Pump(timeoutMs))
+        return;
     for (int i = 0; i < 63; ++i)
-        runtime_->Pump(0);
+    {
+        if (!runtime_->Pump(0))
+            break;
+    }
 }
 
 void UuNasTransport::Tick()
@@ -144,6 +149,13 @@ void UuNasTransport::Tick()
     if (released_ || runtime_ == nullptr)
         return;
     runtime_->Tick();
+}
+
+void UuNasTransport::AdvanceTo(int64_t nowMs)
+{
+    if (released_ || runtime_ == nullptr)
+        return;
+    runtime_->AdvanceTo(nowMs);
 }
 
 void UuNasTransport::PrepareAsSecurity(const security::Key256 &kasme, uint32_t ulNasCount, uint64_t nasGeneration)

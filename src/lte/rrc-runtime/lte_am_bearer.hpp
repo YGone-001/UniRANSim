@@ -91,6 +91,10 @@ class LteAmBearer
     // tick base so an idle period is not applied to work created afterwards.
     void AdvanceTo(int64_t nowMs);
     void SetActivityCallback(std::function<void()> callback);
+    // R1B: install the opt-in forensics tap for this association and bearer.
+    // The role is "ue" or "enb"; when the environment does not target this UE
+    // or bearer, the entity keeps no tracer at all.
+    void SetTraceIdentity(const char *role, uint32_t ueId, uint64_t generation, uint8_t bearerId);
     [[nodiscard]] int64_t LastTickMs() const
     {
         return lastTickMs_;
@@ -116,6 +120,7 @@ class LteAmBearer
     [[nodiscard]] uint16_t VtA() const;
     [[nodiscard]] uint16_t VtS() const;
     [[nodiscard]] uint16_t VrR() const;
+    [[nodiscard]] uint16_t VrH() const;
     // Phase 18-F-B6-D8: PDUs transmitted but not yet acknowledged. The AM
     // window itself stays the standard 512; this is the value a user-plane
     // backpressure policy watches.
@@ -154,6 +159,38 @@ class LteAmBearer
     [[nodiscard]] size_t PollsReceived() const
     {
         return entity_.PollsReceived();
+    }
+    [[nodiscard]] size_t StatusRejected() const
+    {
+        return entity_.StatusRejected();
+    }
+    [[nodiscard]] size_t StatusAckAdvances() const
+    {
+        return entity_.StatusAckAdvances();
+    }
+    [[nodiscard]] size_t StatusNacks() const
+    {
+        return entity_.StatusNacks();
+    }
+    [[nodiscard]] uint16_t LastStatusSentAckSn() const
+    {
+        return entity_.LastStatusSentAckSn();
+    }
+    [[nodiscard]] uint16_t LastStatusReceivedAckSn() const
+    {
+        return entity_.LastStatusReceivedAckSn();
+    }
+    [[nodiscard]] size_t PollExpiries() const
+    {
+        return entity_.PollExpiries();
+    }
+    [[nodiscard]] size_t ReorderExpiries() const
+    {
+        return entity_.ReorderExpiries();
+    }
+    [[nodiscard]] size_t TxNewPdus() const
+    {
+        return entity_.TxNewPdus();
     }
     [[nodiscard]] uint16_t FailedSn() const
     {
