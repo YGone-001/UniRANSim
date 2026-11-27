@@ -164,3 +164,44 @@ and their TUN readers stayed paused, while the eNB reported 132 of 196 uplink
 packets and 128/256/384/512 single probes succeeded. The eNB-wide all-context
 tick is gone; the remaining failure is in the per-UE RLC/queue and host path
 under 512 UE processes, and it is the R1A final report's open item.
+
+## 9. R1B Uu drain and idle-runtime fix
+
+The R1B traces show the Uu socket, not the RLC state machine, as the first
+measured loss point: the 512 UE processes' 1 ms idle waits saturated the host,
+the eNB was scheduled for only ~0.7% of a core, and its shared Uu socket
+dropped 5,496 datagrams (`RcvbufErrors` +5,487) in the first seconds of the
+paced window. STATUS/ACK loss then exhausted the eNB downlink RLC's `maxRetx`;
+the shared entity state stopped uplink RX, and the UE's D8 backpressure never
+resumed.
+
+- An idle UE (no running RLC timer, no outstanding PDU, no congestion, no
+  recent TUN uplink, no pending procedure) waits 10 ms on Uu. A busy UE keeps
+  the 1 ms bound. This is a wakeup budget, not a protocol timer.
+- The UE advances its SRB and DRB RLCs through `AdvanceTo(nowMs)`, not a
+  per-millisecond `Tick()` loop. An idle entity is not ticked; 512 idle UE
+  processes no longer execute a no-op RLC tick 1,000 times a second each.
+- `EnbMultiplexer::poll` counts Uu-dispatched frames as handled, so the bounded
+  `DrainUserPlane` drains up to eight 64-frame batches instead of stopping at
+  one.
+- `UuNasTransport::Pump` continues its 64-receive drain only when the first
+  receive delivered a frame (`UeSrb1Runtime::Pump` returns whether it did). The
+  previous unconditional drain made every idle UE issue 64 empty non-blocking
+  receives per turn, about 12,800 syscalls per second per process; at 512
+  processes that was still a host-scale load after the 10 ms wait and the
+  activity-aware RLC tick.
+- A received STATUS retransmits at most two PDUs immediately; the peer's next
+  STATUS repeats the remaining NACKs. This paces a large retransmission report
+  over the existing 5 ms STATUS cadence instead of putting it on the shared Uu
+  socket as one burst. Windows, timers, `maxRetx` and backpressure are
+  unchanged.
+- The AS cipher is part of the per-frame budget. The MME forwards
+  EEA1/EIA1 (`enc=0x4000`) in the Initial Context Setup, so the eNB's
+  `{EEA2, EEA1, EEA0}` allowlist selects EEA1/EIA1 even though the UE's Attach
+  advertises EEA2. `perf` attributed 75.5% of eNB cycles to SNOW 3G's
+  `MULxPOW`; `MULalpha`/`DIValpha` are now 256-entry tables evaluated once
+  (TS 33.401 output identical, reference vector passes). At the 8-UE paced load
+  the eNB CPU fell from 62% to 14%, and the 8-UE 8×60 s gate stayed lossless.
+- The D8 64-PDU pause/resume, RLC windows, STATUS/poll timers and all protocol
+  parameters are unchanged. The per-UE trace is opt-in and described in
+  `docs/lte-rlc-am-forensics.md`.

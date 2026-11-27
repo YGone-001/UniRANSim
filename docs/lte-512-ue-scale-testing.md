@@ -163,3 +163,45 @@ saw 132 of 196 uplink packets and later UEs' single probes passed. The 512
 attach, retention, recovery, Detach and PCAP passed. The open item is the
 per-UE RLC/queue and host path; the details are in
 `reports/PHASE-18-F-B6-D10-512-R1A-FINAL-REPORT.md`.
+
+### R1B Uu drain and idle-runtime forensics (2026-11-27)
+
+The R1A open item was reproduced with per-UE RLC/Uu tracing. The 512 UE
+processes each waited 1 ms on the Uu socket even when idle, about 512,000
+wakeups/s. CPU PSI was 99%; the eNB received about 0.7% of a core and spent
+about 43% of the paced window in runqueue wait. Its shared 212,992-byte Uu
+socket held 193,152 bytes at the first paced sample and dropped 5,496 datagrams
+before draining; `Udp: RcvbufErrors` rose by 5,487. The dropped frames carried
+UE STATUS/ACKs. The eNB's downlink RLC retransmitted its last unacknowledged SN
+36–44 times and failed; the shared ACTIVE/FAILED state then stopped uplink RX,
+the UE's TX window could not advance, and the D8 backpressure never resumed.
+The Uu loss existed at low rate during the 512 attach stage probes as well.
+
+The minimal fix is application-level: an idle UE waits 10 ms (active 1 ms),
+`UuNasTransport`/`UeSrb1Runtime`/`DrbRuntime` advance the RLCs through
+`AdvanceTo` so an idle entity is not ticked, `EnbMultiplexer::poll` counts
+Uu-only progress so `DrainUserPlane` drains its bounded batch count, and a
+received STATUS retransmits at most two PDUs before the peer's next STATUS
+carries the rest. The first final 512 run still failed at 16/32/64
+(38,157/48,000; 22,264/96,000) with 160,806 eNB Uu drops while every idle UE
+issued 64 empty receives per turn; `UuNasTransport::Pump` now stops the drain
+when the first receive delivered nothing, cutting an idle process from about
+5,500–28,700 `poll` calls per second to one per idle wait. No RLC window, SN,
+poll, STATUS, retransmission, backpressure or memory parameter changed; the
+NACK pacing is a transport-scheduling choice, not a protocol relaxation. The
+8-UE live regression passed TCP 64 KB–4 MB, paced 1/2/4/8, 8×60 s lossless
+(24,000/24,000) and three kill/release/reattach rounds. A further 512 run
+still failed at 16/32/64 with the eNB at 86–94% of a core; `perf` showed
+75.5% of its cycles in SNOW 3G's `MULxPOW`, because the MME forwards
+EEA1/EIA1 (`enc=0x4000`) and the allowlist selects EEA1. `MULalpha` and
+`DIValpha` are now table-driven with identical TS 33.401 output (reference
+vector passes), cutting the eNB CPU at the 8-UE paced load from 62% to 14%.
+The 512 final gates are in the R1B final report; `LTE_512_UE_SCALE_ACCEPTED`
+follows that report. The final run with all four changes passed the 512
+attach/600 s stability (1024/1024 probes), all seven single-UE gates, all six
+rotating sets, TCP, PCAP, recovery and the 512-shot Detach. The paced levels
+were 8: 24,000/24,000; 16: 47,914/48,000; 32: 96,000/96,000; 64:
+191,805/192,000. Because 16 and 64 still lose a few packets uniformly across
+their senders (and level 16 has no eNB Uu socket drop at all), the gate is
+**PARTIAL** and `LTE_512_UE_SCALE_ACCEPTED` stays false. The capacity sweep is
+NOT_EXECUTED by the existing policy.

@@ -109,3 +109,14 @@ the R1 final report.
   the fresh-process READY baselines.
 - `reports/evidence/phase-18-f-b6-d10-512-r1/` holds the 8-UE rounds and the
   512-UE recovery evidence.
+
+## 7. R1B per-UE RLC failure root cause
+
+The R1A 512 failure was not a UE-identity defect. Under 512 processes each
+waking every 1 ms, CPU PSI reached 99% and the eNB's shared Uu socket dropped
+5,496 frames; the per-UE trace shows the eNB's downlink RLC exhausting
+`maxRetx` after a missing ACK and its shared state stopping uplink RX. UEs
+64/128/256/384/512 passed their five-packet probes, and the same UEs 1–8 passed
+8×60 s at 50 pps when only eight UE processes were online. The minimal fix is
+the idle UE wait backoff and Uu drain accounting recorded in
+`docs/lte-multi-ue-user-plane.md`; no window or backpressure change was made.
