@@ -1021,3 +1021,40 @@ reported zero kernel capture drops.
   `SO_RCVBUFFORCE` was used.
 - These are 10 s diagnostics against an isolated EPC. They do not change the
   60 s `PERF-P1` result, which remains `PERF_P1_SUSTAINED_BELOW_TARGET`.
+
+## 18. Isolated-path TCP RTT attribution (19-F-I-C)
+
+The isolated EPC pair (fresh `icue`/`icepc`, one production UE, fresh attach per
+run) reproduced the 30-36 ms client SRTT: **34.49 / 35.01 / 35.63 ms mean** over
+three UL4 repetitions (4 x 225 M, `-t 10 -O 2`). The inner TCP headers are in
+clear at the UE TUN, inside GTP-U at the eNB S1-U, and at the PDN TUN, so each
+uplink segment was matched by 5-tuple/seq/len/ack across those captures.
+
+| Hop | Median |
+|---|---:|
+| UE TUN -> eNB S1-U | 31.25-32.08 ms (min 1.45 ms) |
+| eNB S1-U -> PDN TUN | 0.017-0.044 ms |
+| server turnaround | 0.041-0.070 ms |
+| PDN TUN -> eNB S1-U (ACK) | 0.018-0.025 ms |
+| eNB S1-U -> UE TUN (ACK) | 2.65-2.70 ms |
+| **sum vs measured RTT** | closes within **1.2-2.5 %** |
+
+- **The EPC and the server are not the cause** (<0.15 ms together). The ACK
+  return hop is 2.7 ms, so no RLC AM STATUS mechanism can explain 30 ms.
+- The 31 ms TUN->S1-U leg splits into an eNB batch turnaround of ~4 ms
+  (per-millisecond series lag, r = 0.90; 64-frame batches at ~4.8 ms turns) and
+  a **~26 ms standing queue in front of the UE TUN reader**. The read policy is
+  16 packets per ~1.19 ms turn = 13.4k pps = **150 Mbit/s at 1400 B**, exactly
+  the measured plateau; the single-stream control reaches the same ceiling.
+- Captures and 250 ms TCP sampling cost nothing measurable; **any enabled RLC
+  forensics costs ~37 % of throughput** (full 92.3, anomaly 94.6 vs 150.6
+  control), so measured runs keep it off.
+- Host co-tenancy is a measured variable: a foreign agent at 27-42 % of a core
+  moved the same workload from 150 to 99 Mbit/s and the RTT from 35 to 47 ms by
+  stretching the same queue.
+
+The candidate fix (raise the UE TUN read budget 16 -> 64, bounded) is proposed
+but unproven: its A/B ran entirely inside the co-tenancy window and showed no
+effect. It needs a quiet-host interleaved A/B before it can be kept. These are
+10 s isolated diagnostics, distinct from the 662.9 Mbit/s and 947.24 Mbit/s
+real-EPC results; `PERF-P1` remains below target.
