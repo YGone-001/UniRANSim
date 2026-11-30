@@ -23,9 +23,11 @@
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -38,6 +40,9 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <unistd.h>
 
 namespace
@@ -109,6 +114,78 @@ void WriteAtomically(const std::string &path, const std::string &text)
 bool StopFileSeen(const std::string &path)
 {
     return !path.empty() && std::ifstream(path).good();
+}
+
+#ifndef SO_RXQ_OVFL
+#define SO_RXQ_OVFL 40
+#endif
+
+uint64_t MonotonicNs()
+{
+    return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                     Clock::now().time_since_epoch())
+                                     .count());
+}
+
+uint64_t SocketInode(int fd)
+{
+    struct stat info{};
+    if (::fstat(fd, &info) != 0)
+        return 0;
+    return static_cast<uint64_t>(info.st_ino);
+}
+
+uint64_t ProcUdpDrops(uint64_t inode)
+{
+    if (inode == 0)
+        return 0;
+    std::ifstream table("/proc/net/udp");
+    std::string line;
+    std::getline(table, line); // header
+    while (std::getline(table, line))
+    {
+        std::istringstream row(line);
+        std::string slot, local, remote, state, queues, timer, retrnsmt, uid, timeout, inodeText;
+        if (!(row >> slot >> local >> remote >> state >> queues >> timer >> retrnsmt >> uid >> timeout >> inodeText))
+            continue;
+        try
+        {
+            if (static_cast<uint64_t>(std::stoull(inodeText)) != inode)
+                continue;
+        }
+        catch (const std::exception &)
+        {
+            continue;
+        }
+        std::string dropsText;
+        if (row >> dropsText)
+        {
+            try
+            {
+                return static_cast<uint64_t>(std::stoull(dropsText));
+            }
+            catch (const std::exception &)
+            {
+                return 0;
+            }
+        }
+        return 0;
+    }
+    return 0;
+}
+
+int ReceiveQueueDepth(int fd)
+{
+    int queued = 0;
+    if (::ioctl(fd, FIONREAD, &queued) != 0)
+        return 0;
+    return queued < 0 ? 0 : queued;
+}
+
+uint32_t ReadBigEndian(const uint8_t *data)
+{
+    return (static_cast<uint32_t>(data[0]) << 24) | (static_cast<uint32_t>(data[1]) << 16) |
+           (static_cast<uint32_t>(data[2]) << 8) | static_cast<uint32_t>(data[3]);
 }
 
 struct UdpClientResult
@@ -384,6 +461,8 @@ int UdpEchoServer(const std::array<uint8_t, 4> &bindAddress, uint16_t port, cons
         WriteResult(resultPath, "result=FAILED\nfailure=socket() failed\n");
         return 1;
     }
+    int ovfl = 1;
+    const bool rxqOvfl = ::setsockopt(fd, SOL_SOCKET, SO_RXQ_OVFL, &ovfl, sizeof(ovfl)) == 0;
     const auto local = ToSockaddr(bindAddress, port);
     if (::bind(fd, reinterpret_cast<const sockaddr *>(&local), sizeof(local)) != 0)
     {
@@ -393,43 +472,191 @@ int UdpEchoServer(const std::array<uint8_t, 4> &bindAddress, uint16_t port, cons
     }
     if (!readyPath.empty())
         WriteResult(readyPath, "ready\n");
+    const uint64_t inode = SocketInode(fd);
+    const long pid = static_cast<long>(::getpid());
+    int rcvbuf = 0;
+    int sndbuf = 0;
+    socklen_t optionLength = sizeof(rcvbuf);
+    ::getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvbuf, &optionLength);
+    optionLength = sizeof(sndbuf);
+    ::getsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sndbuf, &optionLength);
+    const char *seqTraceEnv = std::getenv("UNIRANSIM_PROBE_SEQ_TRACE");
+    const bool seqTrace = seqTraceEnv != nullptr && std::string(seqTraceEnv) != "0" && std::string(seqTraceEnv) != "";
+    const char *socketTraceEnv = std::getenv("UNIRANSIM_PROBE_SOCKET_TRACE");
+    const bool socketTrace =
+        socketTraceEnv != nullptr && std::string(socketTraceEnv) != "0" && std::string(socketTraceEnv) != "";
+    std::map<uint32_t, std::vector<uint8_t>> sequences;
+    std::ofstream socketLog;
+    if (socketTrace)
+        socketLog.open(resultPath + ".sock.jsonl", std::ios::out | std::ios::trunc);
+
     uint64_t received = 0;
     uint64_t bytes = 0;
     uint64_t malformed = 0;
+    uint64_t sentPackets = 0;
+    uint64_t sendErrors = 0;
+    uint64_t recvErrors = 0;
+    uint64_t rxqOvflDrops = 0;
+    uint64_t queuePeak = 0;
+    uint64_t firstRecvNs = 0;
+    uint64_t lastRecvNs = 0;
     auto last = Clock::now();
+    auto lastLog = Clock::now();
+    auto writeStats = [&](bool final) {
+        std::ostringstream out;
+        out << "received=" << received << "\nbytes=" << bytes << "\nmalformed=" << malformed << "\n"
+            << "sent=" << sentPackets << "\nsend_errors=" << sendErrors << "\nrecv_errors=" << recvErrors << "\n"
+            << "rxq_ovfl=" << (rxqOvfl ? 1 : 0) << "\nrxq_ovfl_drops=" << rxqOvflDrops << "\n"
+            << "queue_peak=" << queuePeak << "\nrcvbuf=" << rcvbuf << "\nsndbuf=" << sndbuf << "\n"
+            << "inode=" << inode << "\npid=" << pid << "\n"
+            << "first_recv_ns=" << firstRecvNs << "\nlast_recv_ns=" << lastRecvNs << "\n"
+            << "proc_drops=" << ProcUdpDrops(inode) << "\n";
+        if (final)
+            WriteResult(resultPath, out.str());
+        else
+            WriteAtomically(resultPath, out.str());
+    };
     while (!g_stop && !StopFileSeen(stopPath))
     {
         pollfd entry{fd, POLLIN, 0};
-        if (::poll(&entry, 1, 100) <= 0)
-            continue;
-        std::array<uint8_t, 4096> buffer{};
-        sockaddr_in peer{};
-        socklen_t peerLength = sizeof(peer);
-        const ssize_t length =
-            ::recvfrom(fd, buffer.data(), buffer.size(), 0, reinterpret_cast<sockaddr *>(&peer), &peerLength);
-        if (length <= 0)
-            continue;
-        if (static_cast<size_t>(length) < 8)
-        {
-            ++malformed;
-            continue;
-        }
-        ++received;
-        bytes += static_cast<uint64_t>(length);
-        ::sendto(fd, buffer.data(), static_cast<size_t>(length), 0, reinterpret_cast<const sockaddr *>(&peer),
-                 peerLength);
+        const int ready = ::poll(&entry, 1, 100);
         const auto now = Clock::now();
-        if (now - last >= std::chrono::milliseconds(100))
+        if (ready > 0)
         {
-            last = now;
-            std::ostringstream out;
-            out << "received=" << received << "\nbytes=" << bytes << "\nmalformed=" << malformed << "\n";
-            WriteAtomically(resultPath, out.str());
+            // Drain the socket in bounded batches. One recv per poll left the
+            // 212 KiB queue exposed to any scheduling or file-I/O stall in
+            // this loop; at 50 pps/UE the first loss was the echo socket's
+            // own receive queue (SO_RXQ_OVFL matched the missing sequences).
+            for (int batch = 0; batch < 64; ++batch)
+            {
+                std::array<uint8_t, 4096> buffer{};
+                sockaddr_in peer{};
+                std::array<char, CMSG_SPACE(sizeof(uint32_t))> control{};
+                iovec iov{buffer.data(), buffer.size()};
+                msghdr message{};
+                message.msg_name = &peer;
+                message.msg_namelen = sizeof(peer);
+                message.msg_iov = &iov;
+                message.msg_iovlen = 1;
+                message.msg_control = control.data();
+                message.msg_controllen = control.size();
+                const ssize_t length = ::recvmsg(fd, &message, MSG_DONTWAIT);
+                if (length < 0)
+                {
+                    if (errno != EAGAIN && errno != EWOULDBLOCK)
+                        ++recvErrors;
+                    break;
+                }
+                if (length == 0)
+                    break;
+                for (cmsghdr *item = CMSG_FIRSTHDR(&message); item != nullptr; item = CMSG_NXTHDR(&message, item))
+                {
+                    if (item->cmsg_level == SOL_SOCKET && item->cmsg_type == SO_RXQ_OVFL &&
+                        item->cmsg_len >= CMSG_LEN(sizeof(uint32_t)))
+                    {
+                        uint32_t drops = 0;
+                        std::memcpy(&drops, CMSG_DATA(item), sizeof(drops));
+                        rxqOvflDrops = std::max(rxqOvflDrops, static_cast<uint64_t>(drops));
+                    }
+                }
+                if (static_cast<size_t>(length) < 8)
+                {
+                    ++malformed;
+                    continue;
+                }
+                ++received;
+                bytes += static_cast<uint64_t>(length);
+                const uint64_t ns = MonotonicNs();
+                if (firstRecvNs == 0)
+                    firstRecvNs = ns;
+                lastRecvNs = ns;
+                if (seqTrace)
+                {
+                    const auto *data = buffer.data();
+                    const uint32_t seq = ReadBigEndian(data);
+                    const uint32_t tag = ReadBigEndian(data + 8);
+                    if (seq < 2000000U && tag < 128U)
+                    {
+                        auto &seen = sequences[tag];
+                        if (seen.size() <= seq)
+                            seen.resize(static_cast<size_t>(seq) + 1, 0);
+                        seen[seq] = 1;
+                    }
+                }
+                const ssize_t echoed = ::sendto(fd, buffer.data(), static_cast<size_t>(length), 0,
+                                                reinterpret_cast<const sockaddr *>(&peer), message.msg_namelen);
+                if (echoed != length)
+                    ++sendErrors;
+                else
+                    ++sentPackets;
+            }
+            const int queued = ReceiveQueueDepth(fd);
+            if (queued > 0)
+                queuePeak = std::max(queuePeak, static_cast<uint64_t>(queued));
+            if (now - last >= std::chrono::seconds(1))
+            {
+                last = now;
+                writeStats(false);
+            }
+        }
+        if (socketTrace && now - lastLog >= std::chrono::seconds(1))
+        {
+            lastLog = now;
+            if (socketLog)
+            {
+                socketLog << "{\"ts_ns\":" << MonotonicNs() << ",\"received\":" << received
+                          << ",\"sent\":" << sentPackets << ",\"rxq_ovfl_drops\":" << rxqOvflDrops
+                          << ",\"proc_drops\":" << ProcUdpDrops(inode) << ",\"queue\":" << ReceiveQueueDepth(fd)
+                          << ",\"rcvbuf\":" << rcvbuf << ",\"sndbuf\":" << sndbuf << "}\n";
+                socketLog.flush();
+            }
         }
     }
-    std::ostringstream out;
-    out << "received=" << received << "\nbytes=" << bytes << "\nmalformed=" << malformed << "\n";
-    WriteResult(resultPath, out.str());
+    writeStats(true);
+    if (seqTrace)
+    {
+        std::ostringstream out;
+        out << "{\n \"mode\": \"udp-echo-server\",\n \"pid\": " << pid << ",\n \"inode\": " << inode
+            << ",\n \"seq_trace\": true,\n \"tags\": [";
+        bool firstTag = true;
+        for (const auto &entry : sequences)
+        {
+            uint64_t count = 0;
+            uint32_t maxSeq = 0;
+            for (uint32_t i = 0; i < entry.second.size(); ++i)
+            {
+                if (entry.second[i])
+                {
+                    ++count;
+                    maxSeq = i;
+                }
+            }
+            std::vector<std::pair<uint32_t, uint32_t>> missing;
+            for (uint32_t i = 0; i < entry.second.size(); ++i)
+            {
+                if (entry.second[i])
+                    continue;
+                if (!missing.empty() && missing.back().second + 1 == i)
+                    missing.back().second = i;
+                else
+                    missing.push_back({i, i});
+            }
+            if (!firstTag)
+                out << ",";
+            firstTag = false;
+            out << "\n  {\"tag\": " << entry.first << ", \"received\": " << count << ", \"max_seq\": " << maxSeq
+                << ", \"missing\": [";
+            for (size_t i = 0; i < missing.size(); ++i)
+            {
+                if (i != 0)
+                    out << ",";
+                out << "[" << missing[i].first << "," << missing[i].second << "]";
+            }
+            out << "]}";
+        }
+        out << "\n ]\n}\n";
+        WriteResult(resultPath + ".seqs.json", out.str());
+    }
     ::close(fd);
     return malformed == 0 ? 0 : 1;
 }

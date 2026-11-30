@@ -25,6 +25,29 @@ import time
 PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_PROBE = os.path.join(PROJ, "cmake-build-release/lte-uu-traffic-probe")
 HEADER = 12
+# Linux SOL_SOCKET/SO_RXQ_OVFL. Python may not expose the constant.
+SO_RXQ_OVFL = getattr(socket, "SO_RXQ_OVFL", 40)
+
+
+def socket_table_entry(port):
+    """(inode, drops) for the UDP socket bound to a local port, or (None, None)."""
+    try:
+        for line in open("/proc/net/udp").read().splitlines()[1:]:
+            parts = line.split()
+            if len(parts) < 10:
+                continue
+            try:
+                local_port = int(parts[1].split(":")[1], 16)
+            except (ValueError, IndexError):
+                continue
+            if local_port != port:
+                continue
+            inode = int(parts[9])
+            drops = int(parts[12]) if len(parts) >= 13 else None
+            return inode, drops
+    except OSError:
+        pass
+    return None, None
 
 
 def fnv1a(data):
@@ -45,6 +68,43 @@ def payload_for(tag, seq, size):
         buf[i] = (i * 31 + seq) & 0xFF
     struct.pack_into(">I", buf, 4, fnv1a(bytes(buf[8:])))
     return bytes(buf)
+
+
+def payload_tables(tag, size):
+    """The 256 pattern and hash templates payload_for produces per seq mod 256.
+
+    The pattern is (i*31 + seq) & 0xff and depends only on seq mod 256; the
+    hash covers tag and pattern. Building the templates once produces the same
+    bytes as payload_for and keeps the sender's per-packet Python work at a
+    struct pack plus a slice.
+    """
+    size = max(size, HEADER)
+    patterns = []
+    hashes = []
+    tag_bytes = struct.pack(">I", tag & 0xFFFFFFFF)
+    for mod in range(256):
+        pattern = bytes(((i * 31 + mod) & 0xFF) for i in range(HEADER, size))
+        patterns.append(pattern)
+        hashes.append(fnv1a(tag_bytes + pattern))
+    return patterns, hashes
+
+
+def payload_from_tables(tag, seq, patterns, hashes):
+    mod = seq & 0xFF
+    return struct.pack(">III", seq & 0xFFFFFFFF, hashes[mod], tag & 0xFFFFFFFF) + patterns[mod]
+
+
+def verify_payload(packet, tag, size, patterns, hashes):
+    """The parsed (seq, tag) if the bytes equal the expected template, else None."""
+    if len(packet) != max(size, HEADER) or len(packet) < HEADER:
+        return None
+    seq, digest, seen_tag = struct.unpack(">III", packet[:HEADER])
+    if seen_tag != (tag & 0xFFFFFFFF):
+        return None
+    mod = seq & 0xFF
+    if digest != hashes[mod] or packet[HEADER:] != patterns[mod]:
+        return None
+    return seq, seen_tag
 
 
 def parse_payload(packet):
@@ -121,7 +181,21 @@ def send_mode(args):
     sock.bind((args.bind, 0))
     sock.connect((args.to, args.port))
     sock.setblocking(False)
+    # R1C per-socket evidence. The payload, rate and pacing are untouched.
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, SO_RXQ_OVFL, 1)
+        rxq_ovfl_enabled = True
+    except OSError:
+        rxq_ovfl_enabled = False
+    local_port = sock.getsockname()[1]
+    inode_at_start, _ = socket_table_entry(local_port)
+    rcvbuf = sock.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF)
+    sndbuf = sock.getsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF)
+    send_errors = send_eagain = recv_errors = 0
+    last_errno = None
+    rxq_ovfl_drops = 0
     size = max(args.size, HEADER)
+    patterns, hashes = payload_tables(args.tag, size)
     warmup, measured, total = plan_counts(args.pps, args.warmup_ms, args.duration_ms)
     offsets = schedule_offsets_ns(args.pps, total)
     start = time.monotonic_ns()
@@ -134,17 +208,31 @@ def send_mode(args):
     drift_max_ms = 0.0
     catch_up_skipped = 0
     failure = ""
+    first_response_ns = None
+    last_response_ns = None
+    send_complete_ns = None
+    drain_start_ns = None
 
     def drain(now_ns):
         nonlocal duplicate, out_of_order, corrupt, highest
+        nonlocal recv_errors, last_errno, rxq_ovfl_drops, first_response_ns, last_response_ns
         while True:
             try:
-                packet = sock.recv(65535)
+                packet, ancillary, _flags, _addr = sock.recvmsg(
+                    65535, socket.CMSG_SPACE(4 * 4))
             except BlockingIOError:
                 return
-            except OSError:
+            except OSError as error:
+                recv_errors += 1
+                last_errno = error.errno
                 return
-            parsed = parse_payload(packet)
+            for level, kind, data in ancillary:
+                if level == socket.SOL_SOCKET and kind == SO_RXQ_OVFL and len(data) >= 4:
+                    value = struct.unpack("I", data[:4])[0]
+                    # The kernel reports the socket's cumulative drop counter;
+                    # keep the maximum and the /proc value as a cross-check.
+                    rxq_ovfl_drops = max(rxq_ovfl_drops, value)
+            parsed = verify_payload(packet, args.tag, size, patterns, hashes)
             if parsed is None:
                 corrupt += 1
                 continue
@@ -167,6 +255,9 @@ def send_mode(args):
                 out_of_order += 1
             highest = max(highest, seq)
             rtts.append((now_ns - sent_at) // 1000)
+            if first_response_ns is None:
+                first_response_ns = now_ns
+            last_response_ns = now_ns
 
     for index in range(total):
         target = start + offsets[index]
@@ -180,25 +271,47 @@ def send_mode(args):
                 catch_up_skipped += 1
         drain(time.monotonic_ns())
         if index < warmup:
-            sock.send(payload_for(args.tag, index, size))
+            try:
+                sock.send(payload_from_tables(args.tag, index, patterns, hashes))
+            except OSError as error:
+                send_errors += 1
+                last_errno = error.errno
+                if error.errno in (11, 10035):
+                    send_eagain += 1
             continue
         sent += 1
-        packet = payload_for(args.tag, index, size)
+        packet = payload_from_tables(args.tag, index, patterns, hashes)
         try:
             sock.send(packet)
             pending[index] = time.monotonic_ns()
-        except OSError:
+        except OSError as error:
+            send_errors += 1
+            last_errno = error.errno
+            if error.errno in (11, 10035):
+                send_eagain += 1
             failure = "send failed"
             break
+    send_complete_ns = time.monotonic_ns()
 
-    drain_deadline = time.monotonic_ns() + int(args.drain_ms * 1_000_000)
+    drain_start_ns = time.monotonic_ns()
+    drain_deadline = drain_start_ns + int(args.drain_ms * 1_000_000)
     while pending and time.monotonic_ns() < drain_deadline:
         time.sleep(0.002)
         drain(time.monotonic_ns())
     drain(time.monotonic_ns())
+    drain_complete_ns = time.monotonic_ns()
+    _, proc_drops_at_end = socket_table_entry(local_port)
 
     received = len(seen)
     loss = sent - received
+    lost_seqs = [seq for seq in range(warmup, warmup + measured) if seq not in seen]
+    missing_ranges = []
+    for seq in lost_seqs:
+        if missing_ranges and missing_ranges[-1][1] + 1 == seq:
+            missing_ranges[-1][1] = seq
+        else:
+            missing_ranges.append([seq, seq])
+    first_missing = lost_seqs[0] if lost_seqs else None
     result = "COMPLETE" if (not failure and loss == 0 and corrupt == 0 and duplicate == 0) else "DEGRADED"
     document = {
         "mode": "send",
@@ -225,6 +338,35 @@ def send_mode(args):
         "schedule_drift_max_ms": round(drift_max_ms, 3),
         "catch_up_skipped": catch_up_skipped,
         "duration_ms": args.duration_ms,
+        "sock": {
+            "local": f"{args.bind}:{local_port}",
+            "peer": f"{args.to}:{args.port}",
+            "inode": inode_at_start,
+            "rcvbuf": rcvbuf,
+            "sndbuf": sndbuf,
+            "rxq_ovfl": rxq_ovfl_enabled,
+            "rxq_ovfl_drops": rxq_ovfl_drops,
+            "proc_drops": proc_drops_at_end,
+            "send_errors": send_errors,
+            "send_eagain": send_eagain,
+            "recv_errors": recv_errors,
+            "last_errno": last_errno,
+        },
+        "timeline": {
+            "start_ns": start,
+            "send_complete_ns": send_complete_ns,
+            "drain_start_ns": drain_start_ns,
+            "drain_complete_ns": drain_complete_ns,
+            "first_response_ns": first_response_ns,
+            "last_response_ns": last_response_ns,
+        },
+        "missing": {
+            "count": len(lost_seqs),
+            "first_seq": first_missing,
+            "first_scheduled_ns": (start + offsets[first_missing]) if first_missing is not None else None,
+            "ranges": missing_ranges[:64],
+            "ranges_truncated": len(missing_ranges) > 64,
+        },
     }
     with open(args.result, "w") as handle:
         json.dump(document, handle, indent=1)
@@ -457,7 +599,7 @@ def capacity_mode(args):
 
 def main():
     parser = argparse.ArgumentParser()
-    sub = parser.add_subparsers(dest="mode", required=True)
+    sub = parser.add_subparsers(dest="command", required=True)
     sender = sub.add_parser("send")
     sender.add_argument("--bind", required=True)
     sender.add_argument("--to", required=True)
@@ -494,9 +636,9 @@ def main():
             orchestrated.add_argument("--capacity-level", type=int, default=8)
             orchestrated.set_defaults(duration_ms=20000)
     args = parser.parse_args()
-    if args.mode == "send":
+    if args.command == "send":
         return send_mode(args)
-    if args.mode == "capacity":
+    if args.command == "capacity":
         return capacity_mode(args)
     return run_mode(args)
 

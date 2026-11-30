@@ -359,13 +359,16 @@ void EnbMultiplexer::setOutboundStreams(int outboundStreams)
 
 bool EnbMultiplexer::poll(int radioBudget, int s1uBudget)
 {
-    // The Uu endpoint, when configured, is serviced on every poll: its bridge
-    // receives what the SRB1 peers sent and commits any Initial Context Setup
-    // transaction whose AS security has completed. A Uu-only turn is work:
-    // if it is not counted, DrainUserPlane stops after one 64-frame batch and
-    // the next wait leaves a retransmission burst in the socket. The drain
-    // stays bounded by DrainUserPlane's batch limit.
-    bool handled = pollUu();
+    // Downlink S1-U is serviced before the Uu batch. The shared GTP-U socket
+    // cannot grow past rmem_max, and a Uu burst at the start of a 64-UE level
+    // otherwise starves the S1-U receive queue; the queue then drops whole
+    // PDCP PDUs that no RLC retransmission can recover. Uu-only progress is
+    // still counted as handled so DrainUserPlane keeps its bounded batches.
+    bool handled = false;
+    if (m_s1u.poll(s1uBudget))
+        handled = true;
+    if (pollUu())
+        handled = true;
 
     const bool counting = m_perf.enabled.load(std::memory_order_relaxed);
     if (counting)
@@ -385,8 +388,6 @@ bool EnbMultiplexer::poll(int radioBudget, int s1uBudget)
         if (m_radioObserver)
             m_radioObserver(peer, buffer, static_cast<size_t>(length), receivedAt, std::chrono::steady_clock::now());
     }
-    if (m_s1u.poll(s1uBudget))
-        handled = true;
     return handled;
 }
 
@@ -395,7 +396,11 @@ int DrainUserPlane(EnbMultiplexer &multiplexer, int batchLimit)
     int drained = 0;
     for (int i = 0; i < batchLimit; ++i)
     {
-        if (!multiplexer.poll(16, 16))
+        // The S1-U budget is larger than the legacy radio budget because the
+        // GTP-U socket is the only path for downlink PDCP PDUs: a packet it
+        // drops is lost above RLC. The batch stays bounded and the socket
+        // buffer is untouched.
+        if (!multiplexer.poll(16, 64))
             break;
         ++drained;
     }

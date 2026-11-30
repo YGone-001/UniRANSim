@@ -57,6 +57,26 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(paced.fnv1a(b""), 2166136261)
         self.assertEqual(paced.fnv1a(b"a"), 0xE40C292C)
 
+    def test_templates_match_the_reference_payload_byte_for_byte(self):
+        for size in (64, 1372):
+            patterns, hashes = paced.payload_tables(9, size)
+            for seq in (0, 1, 42, 255, 256, 257, 3249):
+                self.assertEqual(
+                    paced.payload_from_tables(9, seq, patterns, hashes),
+                    paced.payload_for(9, seq, size))
+                self.assertEqual(
+                    paced.verify_payload(paced.payload_for(9, seq, size), 9, size, patterns, hashes),
+                    (seq, 9))
+
+    def test_fast_verify_refuses_corruption_and_wrong_tag(self):
+        patterns, hashes = paced.payload_tables(7, 64)
+        wire = bytearray(paced.payload_for(7, 42, 64))
+        wire[20] ^= 0xFF
+        self.assertIsNone(paced.verify_payload(bytes(wire), 7, 64, patterns, hashes))
+        clean = paced.payload_for(7, 42, 64)
+        self.assertIsNone(paced.verify_payload(clean, 8, 64, patterns, hashes))
+        self.assertIsNone(paced.verify_payload(clean[:-1], 7, 64, patterns, hashes))
+
 
 class MetricTests(unittest.TestCase):
     def test_nearest_rank_percentiles(self):
