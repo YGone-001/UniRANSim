@@ -1250,7 +1250,10 @@ Records: `docs/lte-multi-ue-user-plane.md`,
   the tag. Loss, duplicate, out-of-order, corruption and RTT are separate.
 - D8 backpressure stays: pause at 64 unacknowledged DRB PDUs; no queue
   enlargement or removed backpressure to pass. The paced gate is below the
-  pause-entering rate.
+  pause-entering rate. The watermark is a stability constraint, not a
+  conservative cap: doubling it to 128/32 halved the pause events while UL
+  goodput stayed identical and RLC NACKs and out-of-window events appeared
+  where 64/16 had none, so 64/16 is not raised to chase throughput.
 - The echo counter is not UL goodput: subtract warmup; DL goodput comes from
   senders. Queue evidence names its observation point (`ip -s link`, UE DRB
   counters, eNB per-UE stats); they are not interchangeable.

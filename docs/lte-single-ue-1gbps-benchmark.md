@@ -982,3 +982,42 @@ Two conclusions follow, and neither is a statement about what the EPC did:
 
 The isolated result is not EPC evidence: it shows which burst and stall patterns
 are *sufficient*, not which one occurred.
+
+## 17. Isolated single-UE bottleneck A/B (19-F-I-B)
+
+A fresh isolated Open5GS pair (`ibepc`/`ibue`, own mongod and subscribers) ran
+one production UE through a real TUN, simulated Uu and GTP-U, with the A-3
+profile (`-P 4 -b 225M -t 10 -O 2`). Every run restarted the UE, so each arm is
+a fresh attach; captures on the UE TUN, Uu loopback, S1-U veth and UPF TUN
+reported zero kernel capture drops.
+
+| Arm | UL goodput (3 reps) | DL goodput (3 reps) |
+|---|---|---|
+| production 64/16 watermark, 64-packet S1-U batch | 151.53 / 150.41 / 150.78 | 154.78 / 147.95 / 154.46 |
+| watermark 128/32 | 148.67 / 149.37 / 149.60 | — |
+| S1-U batch 192 | — | 152.99 / 153.83 / 154.56 |
+
+- **The 64/16 watermark is a stability constraint, not a conservative cap.**
+  Doubling it halved the pause events (239/243/239 -> 120/115/121) and left
+  UL goodput unchanged (-1.1 Mbps, inside the 6.8 Mbps baseline spread), but
+  introduced RLC NACKs (0 -> 2,032-2,188) and out-of-window events (0 -> 29-41)
+  that the production watermark does not produce. It was reverted.
+- **The uplink is TCP-cwnd-limited by a ~30-36 ms client srtt**, not by the
+  watermark, CPU (eNB 74-76 %, UE 70-72 % of one core) or socket queues (peak
+  9-32 KB). Reducing the ACK-path latency is the open question.
+- **The downlink first-loss point is the eNB S1-U socket, and a deeper batch
+  does not move it.** The socket drops reproduce at ~1.2 % every run
+  (+1,556 to +2,081 per 173k downlink frames; queue peaks 11-177 KB of the
+  212,992-byte budget). Raising the per-batch S1-U budget from 64 to 192, so one
+  batch can empty a full default-budget queue, left drops (1,831-1,969) and
+  goodput (152.99-154.56) unchanged; reverted. The overflow is a scheduling
+  stall, not a batch-size problem.
+- **A larger receive buffer could not be tested here.** Writing
+  `net.core.rmem_max` inside the isolated namespace is denied on this sandbox
+  (`Permission denied`, even with full `CapEff`), so the host and shared values
+  were left at 212,992. The existing `s1u.receiveBufferBytes` correctly refused
+  a 4 MiB request (`effective 425,984, usable 212,992 means rmem_max is lower
+  than the request`), which is the designed fail-closed behaviour; no
+  `SO_RCVBUFFORCE` was used.
+- These are 10 s diagnostics against an isolated EPC. They do not change the
+  60 s `PERF-P1` result, which remains `PERF_P1_SUSTAINED_BELOW_TARGET`.
