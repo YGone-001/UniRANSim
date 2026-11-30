@@ -104,3 +104,17 @@ The trace does not contain the kernel drop counter; the drop evidence is the
 `/proc/net/udp`/`/proc/net/snmp`/`ss` sample in `host/`. The final 512 gates and
 the capability result are in the R1B final report. The D8 backpressure, RLC
 windows, retransmission limits and the 512 MB memory floor are unchanged.
+
+## R1C residual-loss boundary
+
+The R1B residual loss was outside the RLC state machine. Per-sequence sender
+and echo traces classify a sequence missing at the echo server as uplink
+before the echo point, and one the echo received but the sender never saw as
+downlink after it. At 16 UEs the loss was the echo server's receive queue
+(`SO_RXQ_OVFL` matched 64/122); at 64 UEs it was the eNB S1-U receive queue
+(574 dropped PDUs, 727 downlink sequences), while the echo received all
+208,000. The RLC windows, retransmission limits, Uu drops (3,330 at the 64-UE
+start) and backpressure are unchanged and the Uu drops stayed RLC-recovered.
+The fixes are a batched echo receive loop with a once-per-second result write
+and an S1-U-first eNB poll with a 64-packet budget; the record is
+`reports/PHASE-18-F-B6-D10-512-R1C-FIRST-LOSS-ANALYSIS.md`.

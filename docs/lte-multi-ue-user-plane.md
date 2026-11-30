@@ -205,3 +205,23 @@ resumed.
 - The D8 64-PDU pause/resume, RLC windows, STATUS/poll timers and all protocol
   parameters are unchanged. The per-UE trace is opt-in and described in
   `docs/lte-rlc-am-forensics.md`.
+
+## 10. R1C receive-path first loss
+
+Per-sequence and per-socket evidence moved the residual loss out of RLC and
+onto two receive queues. At 16 UEs the echo server dropped uplink datagrams
+in its own receive queue because its single loop did one `recvfrom` per poll
+and wrote the result file every 100 ms; `SO_RXQ_OVFL` matched the missing
+sequences (64/122). The loop now drains up to 64 datagrams per poll and
+writes the result once per second. At 64 UEs the eNB's S1-U receive queue
+dropped 574 PDUs during the Uu start burst (16 packets drained per poll) and
+the application lost 727 sequences, all downlink, while the echo received
+all 208,000. `EnbMultiplexer::poll` now services S1-U before Uu and drains 64
+packets per poll. The 64-UE level became 192,000/192,000 three times with
+`s1u_drops=0`; the socket buffers, `rmem_max`, payload, rate, warmup, drain
+and windows are unchanged. The 512 fleet then passed three consecutive
+8/16/32/64 lossless sequences (12/12 levels, zero loss) with the echo and S1-U
+drops at zero, plus TCP, PCAP, recovery, 512 Detach and cleanup; capacity was
+lossless through 35.1 Mbps and reached the boundary at 70.2 Mbps. Record:
+`reports/PHASE-18-F-B6-D10-512-R1C-FIRST-LOSS-ANALYSIS.md` and
+`reports/PHASE-18-F-B6-D10-512-R1C-FINAL-REPORT.md`.

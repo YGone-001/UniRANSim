@@ -697,8 +697,9 @@ the record.
 PERF-P1 (single UE, 1 Gbps over real EPC) reached 929–941 Mbps TCP uplink (best
 1 s: 999.71 Mbps) and 663 Mbps downlink, so 1 Gbps is unachieved; one PGW-U
 thread at 89.8% of a core is the uplink plateau. PERF-P2's 512-subscriber
-registration campaign is accepted, but `LTE_512_UE_SCALE_ACCEPTED` stays false
-pending the paced gate. Record: `docs/lte-single-ue-1gbps-benchmark.md`.
+registration campaign is accepted; the R1C paced gate now passes and
+`LTE_512_UE_SCALE_ACCEPTED` is true (R1C section). One Gbps remains
+unachieved. Record: `docs/lte-single-ue-1gbps-benchmark.md`.
 
 The UE downlink receive path sustains 245,000–287,000 frames/s on one core
 against 62,000 offered, so it is not the limit; remaining candidates are
@@ -949,10 +950,16 @@ Current truth: true — `LTE_EPS_ATTACH_OVER_SRB1_READY`,
 `LTE_PRODUCTION_UE_PAGING_PCCH_READY`,
 `LTE_ECM_IDLE_ACCESS_RESTORATION_READY`, `LTE_PRODUCTION_UE_DRB_READY`,
 `LTE_PRODUCTION_UE_BIDIRECTIONAL_USER_PLANE_READY`,
-`LTE_OPEN5GS_ATTACH_ACCEPTED`. False — `LTE_DEFAULT_BEARER_OVER_SRB1_READY`
-(historical, misnamed), `LTE_512_UE_SCALE_ACCEPTED`,
-`LTE_SINGLE_UE_1GBPS_ACCEPTED`, and all live-handover, AS-SMC, UP-integrity and
-live-radio-execution flags.
+`LTE_OPEN5GS_ATTACH_ACCEPTED`, `LTE_512_UE_ATTACH_ACCEPTED`,
+`LTE_512_UE_BEARER_ACCEPTED`, `LTE_512_UE_DRB_ACCEPTED`,
+`LTE_512_UE_BIDIRECTIONAL_SMOKE_ACCEPTED`,
+`LTE_512_UE_FAILURE_ISOLATION_ACCEPTED`,
+`LTE_512_UE_SAME_ENB_REATTACH_ACCEPTED`,
+`LTE_512_UE_PACED_LOSSLESS_ACCEPTED`,
+`LTE_512_UE_CONCURRENT_TRAFFIC_ACCEPTED`,
+`LTE_512_UE_SCALE_ACCEPTED`. False — `LTE_DEFAULT_BEARER_OVER_SRB1_READY`
+(historical, misnamed), `LTE_SINGLE_UE_1GBPS_ACCEPTED`, and all
+live-handover, AS-SMC, UP-integrity and live-radio-execution flags.
 
 ## LTE production UE SRB1 Attach (B6-D3)
 
@@ -1363,3 +1370,41 @@ weaken.
 - The R1B final report records the 512 single/rotation/lossless/TCP/PCAP/
   recovery/stability/Detach gates and the capability result. Until that report
   passes every gate, `LTE_512_UE_SCALE_ACCEPTED` stays false.
+
+## LTE multi-UE R1C: residual loss attribution and receive-path fixes
+
+`reports/PHASE-18-F-B6-D10-512-R1C-FIRST-LOSS-ANALYSIS.md` is the record.
+
+- **A first loss is a boundary, not a counter delta.** Sender and echo traces
+  carry per-sequence sets; `tools/lte-r1c-first-loss.py` classifies a
+  sequence missing at the echo as uplink before the echo, and one the echo
+  received but the sender did not as downlink after it. Kernel counters
+  (`SO_RXQ_OVFL`, `/proc/net/udp`) are cross-checks and are never subtracted
+  from sequence counts or treated as application loss.
+- **An echo socket drop is a measurement boundary.** The echo server drains
+  up to 64 datagrams per poll and writes its result file once per second. The
+  old one-recv-per-poll loop plus a 100 ms synchronous write dropped 64–122
+  sequences at 16 UEs (`SO_RXQ_OVFL` matched exactly) and 588 at 64 UEs with
+  capture. Do not restore the one-recv loop or the per-100 ms write.
+- **The eNB services S1-U before Uu each poll, with a 64-packet budget.** At
+  64 UEs the Uu burst starved the GTP-U receive socket at 16 packets/poll;
+  the 212,992-byte S1-U queue dropped 574 PDUs, which no RLC retransmission
+  can recover, and the application lost 727 sequences, all downlink. With the
+  priority and budget the 64-UE level is lossless three times
+  (192,000/192,000) and `s1u_drops=0`; Uu drops stay RLC-recovered. The socket
+  buffer and `rmem_max` are unchanged.
+- **The startup burst does not justify delaying the profile.** All senders
+  start together and the receive queues are ~47 ms deep at 3,200 pps. Fix the
+  receiver scheduling/batching; do not lower 50 pps/UE, the UE count, the
+  payload, warmup, duration or drain to make a gate pass.
+- **Evidence boundaries.** The 16-UE pre-fix samples are from the 512 fleet;
+  the 64-UE fix iteration used a 64-UE fleet with the same eNB/EPC. S1-U PCAP
+  exposes TEIDs and inner IPs; the Uu leg is ciphered. The final gate is the
+  512 fleet with three consecutive 8/16/32/64 lossless sequences.
+- The R1C final acceptance (2026-11-30) passed: 512 attach with 1024/1024
+  probes and 600 s stability, 7/7 single-UE gates, 6/6 rotating sets, three
+  consecutive 8/16/32/64 sequences (12/12 levels zero loss), capacity lossless
+  through 35.1 Mbps and 70.2 Mbps at the boundary (15/128,000 in one sweep,
+  0/128,000 in the sampled rerun), TCP, PCAP, recovery, 512 Detach and
+  cleanup. `LTE_512_UE_SCALE_ACCEPTED` is true; single-UE 1 Gbps remains Phase
+  19.

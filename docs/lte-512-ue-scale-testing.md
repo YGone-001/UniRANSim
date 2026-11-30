@@ -205,3 +205,29 @@ were 8: 24,000/24,000; 16: 47,914/48,000; 32: 96,000/96,000; 64:
 their senders (and level 16 has no eNB Uu socket drop at all), the gate is
 **PARTIAL** and `LTE_512_UE_SCALE_ACCEPTED` stays false. The capacity sweep is
 NOT_EXECUTED by the existing policy.
+
+### R1C residual loss attribution (2026-11-30)
+
+`reports/PHASE-18-F-B6-D10-512-R1C-FIRST-LOSS-ANALYSIS.md` is the record.
+Per-sequence sender/echo traces and per-socket counters placed the residual
+loss at two receive queues, not at the RLC:
+
+- 16 UE: the echo server's receive queue. Its single thread did one `recvfrom`
+  per poll and a synchronous result write every 100 ms; `SO_RXQ_OVFL` matched
+  the 64/122 uplink missing sequences exactly. Draining up to 64 datagrams per
+  poll and writing the result once per second made three consecutive 16-UE
+  runs 48,000/48,000.
+- 64 UE: the eNB S1-U receive queue. The Uu burst starved the GTP-U socket at
+  16 packets per poll; 574 PDUs were dropped and the application lost 727
+  sequences, all downlink, while the echo received all 208,000. Servicing
+  S1-U before Uu each poll and draining 64 packets per poll made three
+  consecutive 64-UE runs 192,000/192,000 with `s1u_drops=0`.
+  The socket buffers and `rmem_max` are unchanged; 50 pps/UE, 60 s, warmup,
+  drain, payload and UE counts are unchanged. The R1C final acceptance passed the 512 attach with 1024/1024 probes and
+  600 s stability, 7/7 single-UE gates, 6/6 rotating sets, three consecutive
+  8/16/32/64 sequences (12/12 levels zero loss), TCP, PCAP, recovery, 512
+  Detach and cleanup. Capacity was lossless through 8 x 400 pps (35.1 Mbps)
+  and reached the boundary at 8 x 800 pps (70.2 Mbps; 15/128,000 in one sweep,
+  0/128,000 in the sampled rerun). `LTE_512_UE_SCALE_ACCEPTED` is true;
+  single-UE 1 Gbps remains Phase 19. The final report is
+  `reports/PHASE-18-F-B6-D10-512-R1C-FINAL-REPORT.md`.
