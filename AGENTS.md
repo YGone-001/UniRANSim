@@ -748,6 +748,12 @@ only with `-DBUILD_EXPERIMENTS=ON` and never joins CI.
   moves among eNB S1-U, UE radio and SGW-U sockets, so one buffer fix relocates
   loss. Quote goodput with loss; never call a flow receive-window-limited from
   `rcv_space` alone; check `rwnd_limited` and window vs measured BDP.
+- An uplink gap can be lost at the UE TUN before the radio. When the UE process
+  cannot drain the TUN, the kernel counts `TX … dropped` on `ip -s link` while
+  the radio link carries every packet it was given; that is
+  `UE_TUN_PACKET_LOSS`, upstream of the simulated radio, and it must be checked
+  before any uplink loss is attributed to the radio path. The UE and eNB
+  counters then still agree to the packet (`tun-ul == radio-ul == s1u-ul`).
 - One simulated-radio receive per turn is production behaviour (about 30% of a
   core at DL4, ≥4× headroom). A bounded drain is a per-turn saving, not a
   throughput fix: bounded, arrival order, zero timeout after the first frame,
