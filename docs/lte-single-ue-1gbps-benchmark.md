@@ -1058,3 +1058,40 @@ but unproven: its A/B ran entirely inside the co-tenancy window and showed no
 effect. It needs a quiet-host interleaved A/B before it can be kept. These are
 10 s isolated diagnostics, distinct from the 662.9 Mbit/s and 947.24 Mbit/s
 real-EPC results; `PERF-P1` remains below target.
+
+## 19. Backpressure-aware TUN scheduling candidate (19-F-I-D)
+
+19-F-I-C localised the isolated-path SRTT to a standing UE TUN queue. The
+candidate implemented there was built, unit-tested and measured, then **reverted
+because its A/B could not establish the required effect**:
+
+- Readiness-aware Uu pump: when the TUN is readable and the UE is not already
+  backpressured, the pump polls with a 0 ms timeout instead of the 1 ms busy
+  wait; otherwise the 1 ms/10 ms policy and the R1B idle backoff are unchanged.
+- TUN read budget 64 per turn (was 16), with **exact per-packet admission**:
+  `outstanding + 1 <= 64` is checked before every read. One production SDU is
+  one RLC PDU (`MaxDrbSduBytes` 1600 + a 2-octet PDCP header is below
+  `maxPduBytes - 2`), so the overshoot is zero and no read packet is ever
+  dropped for admission. The 64/16 watermark, RLC window and every protocol
+  rule are unchanged.
+- Deterministic tests: admission boundary 0-64, one-SDU-one-PDU invariant,
+  bounded batch, and a real `DrbRuntime` check that 64 submissions reach the
+  watermark exactly and that admission reopens after the peer acknowledges.
+
+Host co-tenancy blocked the runtime gate. A 30 s preflight passed (CPU PSI 0,
+MemAvailable 4.1 GB, foreign CPU 16.5 % + 2.6 %), but a newly active foreign
+agent (14-58 % of a core) kept the run in a ~100 Mbit/s regime instead of the
+150 Mbit/s quiet ceiling. An idle-host gate refused six attempts; a restated
+pairwise-comparability gate (declared before the second campaign: within-pair
+foreign CPU within 10 points, no transition, PSI < 5) produced **one valid pair
+of three**: baseline 98.50 vs candidate 101.78 Mbit/s (+3.3 %, below the 10 %
+gate and inside the pair's own spread); the other two pairs were invalidated by
+a foreign-CPU transition (13.7 -> 34.7 and 43.7 -> 57.7). Neither the equal-load
+latency control nor the UL1/DL4 regressions were triggered because the primary
+gain was not demonstrated.
+
+Outcome: `BLOCKED_HOST_CO_TENANCY` for the runtime gate, no retained production
+change, and the prepared patch kept locally for a quiet-host repetition. The
+limiter of the 150 Mbit/s quiet plateau is still the UE TUN service cadence; the
+662.9 Mbit/s and 947.24 Mbit/s real-EPC results and the ~150 Mbit/s isolated
+diagnostic remain distinct, and `PERF-P1` remains below target.

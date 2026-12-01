@@ -755,6 +755,23 @@ only with `-DBUILD_EXPERIMENTS=ON` and never joins CI.
   same segment across those boundaries; never assume the EPC or the cwnd is the
   cause from the SRTT alone. Any enabled RLC forensics costs about 37 % of
   throughput, so measured runs keep it off.
+- A larger UE TUN read budget is safe only if DRB admission is re-checked
+  inside the batch, not merely because the 64/16 watermark constants are
+  unchanged: the turn-start check alone lets a larger batch submit more PDUs
+  between checks. One production SDU is one RLC PDU (`MaxDrbSduBytes` 1600 + a
+  2-octet PDCP header is below `maxPduBytes - 2`), so the exact admission is
+  `outstanding + 1 <= 64` before each read and the overshoot is zero.
+- Performance A/B pairs need comparable host conditions. A newly started
+  foreign agent, a material CPU/PSI change or a regime transition invalidates
+  the comparison: keep the invalidated runs as evidence and report
+  `BLOCKED_HOST_CO_TENANCY` rather than mixing regimes or stopping foreign
+  processes.
+- Full and anomaly-mode RLC forensics cost about 37 % of isolated single-UE
+  throughput; primary acceptance runs keep them disabled unless the overhead is
+  separately accounted for.
+- An aggregate per-millisecond series lag is not a per-packet residence time,
+  and a TCP ACK measurement is not an RLC AM STATUS measurement; keep the two
+  protocol models and the two measurement classes separate.
 - An uplink gap can be lost at the UE TUN before the radio. When the UE process
   cannot drain the TUN, the kernel counts `TX … dropped` on `ip -s link` while
   the radio link carries every packet it was given; that is
