@@ -928,6 +928,12 @@ demonstrated inconsistency.
   string constants that code or CI matches verbatim (for example the
   `UNIRANSIM-PHASE18D-*` privileged-test sentinels) and local, unfetched run
   directories quoted as evidence paths.
+- An archived report is a **snapshot, not a living document**. While a phase is
+  still open, CI results and other bookkeeping go only into the local `reports/`
+  original; never re-sync the archived copy on every update, because a tracked
+  copy turns each bookkeeping edit into a commit, a new exact-SHA CI run and
+  another update. Refresh `docs/history/` **once**, when the phase is genuinely
+  closed, and record that snapshot as final.
 - Never commit raw packet captures, experiment binaries, subscriber records or
   authentication material, or generated acceptance evidence. `reports/` and
   `artifacts/` are local-only and git-excluded; the committed archive holds
