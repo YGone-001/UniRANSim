@@ -1,6 +1,6 @@
 # LTE SRB1 PDCP runtime
 
-Phase 18-F-B6-B2. `src/lte/rrc-runtime/srb1_pdcp.{hpp,cpp}`,
+the SRB1 PDCP runtime work. `src/lte/common/rrc-runtime/srb1_pdcp.{hpp,cpp}`,
 `srb1_rlc_config.{hpp,cpp}` and `rrc_srb1_runtime.{hpp,cpp}`.
 
 This is the first carrier for an RRC message that is neither SRB0 nor a test
@@ -42,11 +42,11 @@ refused rather than delivered twice.
 
 ## Why the security entity is not used here
 
-`lte::security::PdcpSecurityEntity` (B5/B5-R1) composes COUNT, bearer,
+`lte::security::PdcpSecurityEntity` (the initial AS security mode work) composes COUNT, bearer,
 direction, MAC-I and ciphering for a *configured* security context. Its inputs are
 algorithm identifiers and keys, and calling it before SecurityModeCommand would
 invent a protected PDU that the peer cannot verify. The runtime therefore uses
-the pre-security entity above and leaves the security component untouched; B6-C
+the pre-security entity above and leaves the security component untouched; the NAS over SRB1 work
 is where an activated entity replaces it on this bearer. No key material is
 present in this path at all.
 

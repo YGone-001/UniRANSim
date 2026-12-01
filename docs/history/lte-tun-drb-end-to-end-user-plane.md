@@ -1,4 +1,4 @@
-# the TUN end-to-end work — Production UE TUN-Backed DRB End-to-End User Plane
+# Production UE TUN-backed DRB end-to-end user plane
 
 ## 1. Final conclusion
 
@@ -195,7 +195,7 @@ ECM-IDLE/restoration log lines.
 | Restoration failure | Timeout/failed READY keeps the bearer inactive (code path); not injected at process level |
 | Cross-UE/TEID/UAF/double-free | No cross-UE path exists in the single-UE acceptance; the multi-UE the default-bearer work tests cover isolation |
 
-The production-process failure injections are honestly PARTIAL; the the default-bearer work protocol
+The production-process failure injections are honestly PARTIAL; the default-bearer work protocol
 refusals are exercised.
 
 ## 10. GitHub CI
@@ -205,7 +205,7 @@ blocking)`. It installs `iproute2`, `tcpdump` and `iperf3`, builds the productio
 UE, the three tools and the tests, runs the skipped case with `--no-skip` inside
 `unshare --net --mount --pid --fork --mount-proc`, and requires both sentinels,
 the pass line, `traffic-summary.json`, the restored generation and retirement
-markers, and no leftover process/namespace. The the default-bearer work component job
+markers, and no leftover process/namespace. The default-bearer work component job
 `Production DRB GTP-U User Plane (deterministic, blocking)` remains.
 
 Local results on the final tree: GCC Release 1020/1020, Clang 1020/1020,
@@ -233,14 +233,14 @@ Exact-SHA GitHub Actions run (the acceptance bar):
 | Production UE DRB TUN End-to-End User Plane (multi-process, blocking) | success |
 | Privileged LTE Mobility TUN Integration | success |
 
-The the TUN end-to-end work job really ran the skipped multi-process acceptance: its
+The TUN end-to-end work job really ran the skipped multi-process acceptance: its
 `Run the multi-process TUN user-plane acceptance` step is success, and the job's
 `Upload evidence` step archived the evidence. All 8 jobs are blocking and all
 succeeded on the exact pushed commit.
 
 ## 11. Capability matrix
 
-Promoted to true on the the TUN end-to-end work acceptance:
+Promoted to true on the TUN end-to-end work acceptance:
 
 - `LTE_PRODUCTION_UE_DRB_READY`
 - `LTE_PRODUCTION_UE_BIDIRECTIONAL_USER_PLANE_READY`
@@ -284,37 +284,37 @@ take on real Open5GS user-plane integration and the 512-UE/1 Gbps milestones.
 
 | Gate | Status | Basis |
 |---|---|---|
-| the TUN end-to-end work-G1 precise Git baseline | PASS | HEAD/origin/develop `b83b36c`, master `4f45e18`, clean |
-| the TUN end-to-end work-G2 the default-bearer work user-plane audit | PASS | `docs/history/lte-tun-drb-end-to-end-baseline-audit.md` |
-| the TUN end-to-end work-G3 production UE TUN integration | PASS | `lte-ue` creates and owns its TUN; privileged three-process acceptance |
-| the TUN end-to-end work-G4 UE IP/bearer association | PASS | PDN address from the Attach Accept, same TUN address and SGW UE IP |
-| the TUN end-to-end work-G5 Default EPS bearer | PASS | ESM activation + DRB user plane |
-| the TUN end-to-end work-G6 E-RAB/DRB mapping | PASS | explicit EBI/E-RAB/DRB mapping; same EBI across restoration |
-| the TUN end-to-end work-G7 UE PDCP production call | PASS | DRB12/EEA2 exercised by the production process |
-| the TUN end-to-end work-G8 UE RLC AM production call | PASS | AM with normalized PDU bound; STATUS/retransmission driven by ticks |
-| the TUN end-to-end work-G9 eNB DRB production call | PASS | `EnbMultiplexer` DRBs and counters |
-| the TUN end-to-end work-G10 Uu DTCH bidirectional | PASS | real UDP sockets, both directions |
-| the TUN end-to-end work-G11 independent SGW-U/PGW-U | PASS | `lte-uu-sgw-peer`, real GTP-U and Core TUN |
-| the TUN end-to-end work-G12 UL GTP-U | PASS | 8,880 G-PDUs in the final run |
-| the TUN end-to-end work-G13 DL GTP-U | PASS | 5,274 G-PDUs in the final run |
-| the TUN end-to-end work-G14 Core-side TUN | PASS | real `d7core0`, real kernel IP stack |
-| the TUN end-to-end work-G15 UE TUN UL | PASS | ICMP/UDP/TCP payloads reach the Core TUN |
-| the TUN end-to-end work-G16 UE TUN DL | PASS | Core TUN packets reach the UE TUN |
-| the TUN end-to-end work-G17 bidirectional IP integrity | PASS | payload hashes and counters |
-| the TUN end-to-end work-G18 ICMP both directions | PASS | 0% loss, 56 and 1400-byte payloads |
-| the TUN end-to-end work-G19 UDP both directions | PASS | sequence/hash/length, no loss/dup/order/corrupt |
-| the TUN end-to-end work-G20 TCP both directions | PASS | 256 KiB each way, hash equality |
-| the TUN end-to-end work-G21 iperf3 baseline | **PARTIAL** | UL first-interval peak; sustained flow stalled; DL not established; no fabricated number |
-| the TUN end-to-end work-G22 ECM-IDLE bearer release | PASS | RRC release, access DRB destroyed, EPS context retained |
-| the TUN end-to-end work-G23 Service Request bearer restore | PASS | compact SR, fresh TEIDs/keys, same EBI |
-| the TUN end-to-end work-G24 post-restoration UL/DL | PASS | ICMP/UDP resumed |
-| the TUN end-to-end work-G25 failure scenarios | **PARTIAL** | the default-bearer work protocol refusals covered; production-process injections not all run |
-| the TUN end-to-end work-G26 three/multi-process acceptance | PASS | 3 processes, 2 namespaces, 3 exit statuses 0 |
-| the TUN end-to-end work-G27 the SRB1 attach work/the detach work/the ECM-IDLE work/the default-bearer work regression | PASS | the ECM-IDLE work two-process 14/14, the default-bearer work suites |
-| the TUN end-to-end work-G28 LTE/NR full regression | PASS | Release/Clang/ASan/Coverage 1020/1020 |
-| the TUN end-to-end work-G29 GCC/Clang/Sanitizer/Coverage | PASS | GCC, Clang, ASan+UBSan and Coverage all 1020/1020 locally |
-| the TUN end-to-end work-G30 GitHub user-plane blocking CI | PASS | the TUN end-to-end work job and the default-bearer work job both success in run 45526572637 |
-| the TUN end-to-end work-G31 AGENTS.md and docs | PASS | `AGENTS.md`, `docs/user-plane/lte-production-ue-tun-user-plane.md` |
-| the TUN end-to-end work-G32 Capability matrix | PASS | two promotions on this acceptance; false flags retained |
-| the TUN end-to-end work-G33 exact-SHA GitHub CI | PASS | run 45526572637 on `81e34a3`, 8/8 jobs success |
-| the TUN end-to-end work-G34 final report | PASS | this file |
+| G1 precise Git baseline | PASS | HEAD/origin/develop `b83b36c`, master `4f45e18`, clean |
+| G2 the default-bearer work user-plane audit | PASS | `docs/history/lte-tun-drb-end-to-end-baseline-audit.md` |
+| G3 production UE TUN integration | PASS | `lte-ue` creates and owns its TUN; privileged three-process acceptance |
+| G4 UE IP/bearer association | PASS | PDN address from the Attach Accept, same TUN address and SGW UE IP |
+| G5 Default EPS bearer | PASS | ESM activation + DRB user plane |
+| G6 E-RAB/DRB mapping | PASS | explicit EBI/E-RAB/DRB mapping; same EBI across restoration |
+| G7 UE PDCP production call | PASS | DRB12/EEA2 exercised by the production process |
+| G8 UE RLC AM production call | PASS | AM with normalized PDU bound; STATUS/retransmission driven by ticks |
+| G9 eNB DRB production call | PASS | `EnbMultiplexer` DRBs and counters |
+| G10 Uu DTCH bidirectional | PASS | real UDP sockets, both directions |
+| G11 independent SGW-U/PGW-U | PASS | `lte-uu-sgw-peer`, real GTP-U and Core TUN |
+| G12 UL GTP-U | PASS | 8,880 G-PDUs in the final run |
+| G13 DL GTP-U | PASS | 5,274 G-PDUs in the final run |
+| G14 Core-side TUN | PASS | real `d7core0`, real kernel IP stack |
+| G15 UE TUN UL | PASS | ICMP/UDP/TCP payloads reach the Core TUN |
+| G16 UE TUN DL | PASS | Core TUN packets reach the UE TUN |
+| G17 bidirectional IP integrity | PASS | payload hashes and counters |
+| G18 ICMP both directions | PASS | 0% loss, 56 and 1400-byte payloads |
+| G19 UDP both directions | PASS | sequence/hash/length, no loss/dup/order/corrupt |
+| G20 TCP both directions | PASS | 256 KiB each way, hash equality |
+| G21 iperf3 baseline | **PARTIAL** | UL first-interval peak; sustained flow stalled; DL not established; no fabricated number |
+| G22 ECM-IDLE bearer release | PASS | RRC release, access DRB destroyed, EPS context retained |
+| G23 Service Request bearer restore | PASS | compact SR, fresh TEIDs/keys, same EBI |
+| G24 post-restoration UL/DL | PASS | ICMP/UDP resumed |
+| G25 failure scenarios | **PARTIAL** | the default-bearer work protocol refusals covered; production-process injections not all run |
+| G26 three/multi-process acceptance | PASS | 3 processes, 2 namespaces, 3 exit statuses 0 |
+| G27 the SRB1 attach work/the detach work/the ECM-IDLE work/the default-bearer work regression | PASS | the ECM-IDLE work two-process 14/14, the default-bearer work suites |
+| G28 LTE/NR full regression | PASS | Release/Clang/ASan/Coverage 1020/1020 |
+| G29 GCC/Clang/Sanitizer/Coverage | PASS | GCC, Clang, ASan+UBSan and Coverage all 1020/1020 locally |
+| G30 GitHub user-plane blocking CI | PASS | the TUN end-to-end work job and the default-bearer work job both success in run 45526572637 |
+| G31 AGENTS.md and docs | PASS | `AGENTS.md`, `docs/user-plane/lte-production-ue-tun-user-plane.md` |
+| G32 Capability matrix | PASS | two promotions on this acceptance; false flags retained |
+| G33 exact-SHA GitHub CI | PASS | run 45526572637 on `81e34a3`, 8/8 jobs success |
+| G34 final report | PASS | this file |

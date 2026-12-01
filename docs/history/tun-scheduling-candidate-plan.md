@@ -1,4 +1,4 @@
-# the scheduling candidate investigation — Development plan
+# UE TUN scheduling candidate — plan
 
 Backpressure-aware UE TUN service scheduling and controlled A/B validation.
 Baseline `4f97124` (CI #99, 9/9, local suite 1031/1031). Implementation plus
@@ -30,7 +30,7 @@ largest per-bearer AM transmit-window occupancy.
 
 1. **Readiness-aware pump:** when the TUN is readable and the UE is not already
    backpressured, the Uu pump waits 0 ms instead of 1 ms; otherwise the existing
-   1 ms busy / 10 ms idle policy and the the drain and idle-backoff work idle backoff are unchanged.
+   1 ms busy / 10 ms idle policy and the drain and idle-backoff work idle backoff are unchanged.
 2. **Bounded budget 64** per turn (was 16).
 3. **Intra-batch admission:** before every TUN read, read `MaxOutstandingPdus()`
    and stop when `outstanding + 1 > 64`. The check runs before the read, so no

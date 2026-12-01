@@ -1,6 +1,6 @@
 # LTE RLC AM forensics
 
-This record describes the bounded per-UE RLC and Uu tracing added for R1B. It is
+This record describes the bounded per-UE RLC and Uu tracing added for the Uu-drain investigation. It is
 opt-in, carries no subscriber secret and never changes protocol behaviour when
 it is off.
 
@@ -41,7 +41,7 @@ The ring is bounded and is written to a separate `<file>.failure.jsonl`
 context file when the entity records `rlc_failed`; it is never a second copy of
 the main stream. The writer flushes every 256 lines; a process that is killed
 still leaves the lines already written. A file that reaches its cap writes one
-`trace_truncated` marker and stops growing; the ring remains bounded. The R1B
+`trace_truncated` marker and stops growing; the ring remains bounded. The Uu-drain
 reproduction traces predate this separate-file correction; the analyzer
 suppresses their duplicate sequences, and the current code writes the context
 file only.
@@ -72,7 +72,7 @@ UDP drops are not visible in the JSONL stream; they come from `/proc/net/udp`,
 `/proc/net/snmp`, `/proc/net/softnet_stat` and `ss -uanm` collected alongside
 the trace.
 
-## R1B observations
+## Uu drain and idle-runtime observations
 
 The forensic baseline and the STATUS/ACK analysis are
 `docs/history/lte-512-ue-rlc-forensic-baseline.md` and
@@ -85,7 +85,7 @@ received only about 0.7% CPU and spent about 43% of the window in runqueue
 wait. The reproduced per-UE losses are consistent with those drops: the eNB's
 downlink RLC exhausted `maxRetx` on SN 100–130 after missing a UE ACK, and its
 shared ACTIVE/FAILED state then stopped uplink RX; the UE's TX window could not
-advance and the D8 backpressure never resumed. No ACK_SN, NACK, poll or window
+advance and the 64-PDU backpressure never resumed. No ACK_SN, NACK, poll or window
 arithmetic inconsistency was found.
 
 The production changes are:
@@ -102,12 +102,12 @@ The production changes are:
 
 The trace does not contain the kernel drop counter; the drop evidence is the
 `/proc/net/udp`/`/proc/net/snmp`/`ss` sample in `host/`. The final 512 gates and
-the capability result are in the R1B final report. The D8 backpressure, RLC
+the capability result are in the Uu-drain final report. The 64-PDU backpressure, RLC
 windows, retransmission limits and the 512 MB memory floor are unchanged.
 
-## R1C residual-loss boundary
+## Residual-loss boundary
 
-The R1B residual loss was outside the RLC state machine. Per-sequence sender
+The Uu-drain residual loss was outside the RLC state machine. Per-sequence sender
 and echo traces classify a sequence missing at the echo server as uplink
 before the echo point, and one the echo received but the sender never saw as
 downlink after it. At 16 UEs the loss was the echo server's receive queue

@@ -250,10 +250,10 @@ round (`0x1E`/`0x1F`/`0x20` for the default and `0x24`/`0x25`/`0x26` for the
 dedicated), but those values are **authored by the test** in the E-RAB items.
 They are not a measurement of a real SGW and say nothing about what one does.
 
-Phase 15's live campaign observed a **constant** SGW-TEID `0x0000AF88` across
+An earlier live campaign observed a **constant** SGW-TEID `0x0000AF88` across
 three restorations of a default bearer.
 
-Phase 17-B then measured it directly against live Open5GS, with a dedicated
+A later live measurement it directly against live Open5GS, with a dedicated
 bearer present, across three Paging-triggered restorations after a single
 registration. The SGW-side S1-U TEID was **constant** for the whole session:
 
@@ -515,14 +515,14 @@ chain is unbroken across the session.
   described as proof of SGW peer authenticity.
 * **`S1uEndpointCounters::retiredTeidDrops` has no runtime reporting surface**
   — **this finding is historical and is now resolved.** At the time of the
-  Phase 17-C campaign the counter was declared in `s1u_endpoint.hpp`, incremented
+  the dedicated-bearer campaign the counter was declared in `s1u_endpoint.hpp`, incremented
   on the retired branch of `handleGPdu`, and asserted in-process by the
   deterministic tests — but the shared S1-U statistics line printed `malformed`
   and `unknown-teid` only. The drop was logged with its own distinct message, so
   the classification was observable live; the numeric counter delta required to
   prove the counter moved was not. That was an observability gap in the
   reporting surface, not a functional defect, and it did not affect the
-  acceptance of Phase 16 or 17. **Retired-TEID runtime observability
+  acceptance of the tunnel-lifecycle or dedicated-bearer work. **Retired-TEID runtime observability
   prerequisite resolved; live active rejection remains
   `BLOCKED_AUTHORIZATION`.** The counter now has two surfaces reading one field —
   `retired-total=N` appended to the retired-drop warning and

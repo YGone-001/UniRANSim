@@ -72,7 +72,7 @@ number receive an Echo Response; control messages never enter the UE TUN.
 ## LTE data-link framing
 
 The version-1 frame header contains message type, UE identity, and exact payload
-length. `NAS_UPLINK`/`NAS_DOWNLINK` retain Phase 2 signaling. `DATA_UPLINK` and
+length. `NAS_UPLINK`/`NAS_DOWNLINK` retain the legacy signalling work signaling. `DATA_UPLINK` and
 `DATA_DOWNLINK` carry one unchanged IPv4 packet. `BEARER_READY` conveys the
 accepted EBI and assigned IPv4 address after TUN setup, allowing the eNB to bind
 the encrypted NAS result to the E-RAB. `S1_CONTEXT_RELEASE_REQUEST`,
@@ -127,11 +127,11 @@ separately report ECM-IDLE and restoration. Keep one UE/eNB pair per run.
 `paging` shares that release sequence but deliberately stops there: after
 ECM-IDLE the UE sends **no** Service Request on its own and only responds to a
 verified network paging indication. This is the scenario for network-triggered
-service restoration; see the Phase 6 section below.
+service restoration; see the network-triggered paging work section below.
 
-## Network-triggered paging (Phase 6)
+## Network-triggered paging (the network-triggered paging work)
 
-Phase 6 adds network-initiated service restoration: a real downlink IPv4 packet
+the network-triggered paging work adds network-initiated service restoration: a real downlink IPv4 packet
 addressed to an ECM-IDLE UE makes the EPC page that UE, and only the matching UE
 answers with an authenticated Service Request.
 
@@ -319,7 +319,7 @@ tun:
 `tun.required` defaults to `true`. Setting it to `false` permits control-plane
 diagnostics on a host without `CAP_NET_ADMIN`; the UE then deliberately remains
 at `BEARER_SIGNALING_ESTABLISHED`, never emits `BEARER_READY`, and never forwards
-IP packets. Such a run is not user-plane or Phase 4 continuity evidence.
+IP packets. Such a run is not user-plane or the user-plane continuity work continuity evidence.
 
 ## Build and run
 
@@ -437,7 +437,7 @@ new identifiers while UE B continues. Per-UE cleanup removes only the exiting
 UE's TUN, address, and routes; the shared eNB sockets and the other UE's
 bearer remain until their own shutdown.
 
-## Phase 3-A runtime acceptance record
+## the user-plane runtime acceptance runtime acceptance record
 
 The 2026-10-24 acceptance run used Ubuntu 24.04.5 LTS, CMake 3.28.3, GCC 13.3.0,
 Clang 18.1.3, Open5GS on `192.168.64.128`, and an eNB S1-U endpoint at
@@ -469,7 +469,7 @@ radio-link socket. Zero-timeout UDP receive is now a genuine non-blocking poll,
 covered by a focused regression test. The complete local suite contains 146
 tests after that addition.
 
-## Phase 6 runtime acceptance record
+## the network-triggered paging work runtime acceptance record
 
 The 2026-10-26 acceptance run used Ubuntu 24.04 (kernel 6.17.0-35-generic) with
 Open5GS 2.8 running natively on the same host, serving PLMN 460/02, TAC 1, MME

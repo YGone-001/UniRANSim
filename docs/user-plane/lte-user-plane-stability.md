@@ -1,6 +1,6 @@
-# LTE production UE user-plane stability (D8)
+# LTE production UE user-plane stability
 
-Phase 18-F-B6-D8 took the accepted D7 three-process user plane (real TUNs,
+the user-plane stability work took the accepted three-process user plane (real TUNs,
 real Uu UDP, real GTP-U) and asked why a sustained UL TCP/iperf3 flow stopped
 after its first second. This record states the measured root causes, the fixes
 and the remaining boundaries. It does not claim a live EPC path, a 1 Gbps run
@@ -8,8 +8,8 @@ or a failure-recovery capability that was not implemented.
 
 ## What was reproduced
 
-The D7 evidence recorded 76.5-82.8 Mbps in the first one-second interval and
-then zero. The D8 baseline reproduction used the production `lte-ue`, the
+The end-to-end evidence recorded 76.5-82.8 Mbps in the first one-second interval and
+then zero. The stability baseline reproduction used the production `lte-ue`, the
 production `EnbMultiplexer` with a deterministic MME peer and a deterministic
 SGW-U/PGW-U in two network namespaces, a real UE TUN and a real Core TUN. With
 `UNIRANSIM_DRB_TRACE=1` each second printed the DRB AM state, VT(A)/VT(S)/VR(R),
@@ -51,14 +51,13 @@ socket queue to the RLC timers.
    `RRC_CONNECTED`, so a timing race could lose the only configuration the eNB
    would send.
 
-4. **The DRB RLC configuration asked for a poll on almost every PDU.** The D8
-   pre-fix setting was `t-PollRetransmit ms15`, `pollPDU p32`, `pollByte kB125`
+4. **The DRB RLC configuration asked for a poll on almost every PDU.** The pre-fix setting was `t-PollRetransmit ms15`, `pollPDU p32`, `pollByte kB125`
    and `maxRetxThreshold t8`. `PollByteCount` stores the kB enumerator's
    *number* and the entity compares it with a byte count, so index 4 was 125
    bytes, not 125 KiB: every ~1500-byte PDU carried a poll. Each poll invited a
-   STATUS, and the periodic poll timer retransmitted the oldest PDU. The D7
+   STATUS, and the periodic poll timer retransmitted the oldest PDU. The end-to-end
    setting used `pollByte` index 14 (kBinfinity) and `pollPDU` index 7
-   (p128); the D8 change to a finite `pollPDU` was correct, the `pollByte`
+   (p128); the stability change to a finite `pollPDU` was correct, the `pollByte`
    change was not.
 
 5. **The receive drains were too shallow for a user-plane burst.** The eNB's
@@ -69,17 +68,17 @@ socket queue to the RLC timers.
    socket and 1062-1643 on the SGW GTP-U socket. The eNB's S1-U receive
    dropped 514-878 (the UL runs' DL ACK path) and 92-138 in the DL runs.
 
-6. **The TUN/PDCP/RLC interface had no application backpressure.** The D7 UE
+6. **The TUN/PDCP/RLC interface had no application backpressure.** The end-to-end UE
    read its TUN in a 16-packet batch and submitted every packet to the RLC,
    whose only limit is the standard 512-PDU AM window. A TCP burst filled the
    Uu socket queue before the window could apply backpressure. The congested
    path also used a zero legacy-receive timeout, producing a busy spin (tens of
-   millions of turns in the first D8 attempt).
+   millions of turns in the first stability attempt).
 
 7. **PollByte units remain a known table inconsistency.** `PollByteCount` in
    `srb1_rlc_config.cpp` is documented as kB25..kB3000 but stores 25..3000 and
    the mapper uses it as bytes. The unit tests assert the historical value
-   (`srb1_runtime.cpp`: `am.pollByte == 50` for kB50). D8 does not change that
+   (`srb1_runtime.cpp`: `am.pollByte == 50` for kB50). The stability work does not change that
    contract: the DRB and SRB configurations both use kBinfinity, so the field
    is not an active poll trigger, and `pollPDU` is the finite trigger. A later
    change that uses a finite pollByte must correct the table and its test
@@ -95,12 +94,12 @@ socket queue to the RLC timers.
 - `src/lte/enb/multiplexer.cpp`: `pollUu` drains up to 64 Uu frames and ticks
   the DRBs on elapsed milliseconds with the same 20-tick bound. The SRB tick
   stays per poll because the deterministic SRB1 tests rely on that cadence.
-- `src/lte/rrc-runtime/rrc_srb1_runtime.cpp`: the connection completes when
+- `src/lte/common/rrc-runtime/rrc_srb1_runtime.cpp`: the connection completes when
   VT(A) has passed the SetupComplete SN (a nonzero distance inside the AM
   window); a reconfiguration received while pending is held and delivered by
   `Tick` after the transition. The application's existing deferral until the
   TUN exists is unchanged.
-- `src/lte/rrc-runtime/rrc_drb_config.cpp` and the eNB's local mapper:
+- `src/lte/common/rrc-runtime/rrc_drb_config.cpp` and the eNB's local mapper:
   `t-PollRetransmit ms40`, `pollPDU p32`, `pollByte kBinfinity`,
   `maxRetxThreshold t32`, `t-Reordering ms5`, `t-StatusProhibit ms5`. The AM
   window remains 512.
@@ -109,7 +108,7 @@ socket queue to the RLC timers.
 - `tools/lte-uu-sgw-peer.cpp`: up to 32 GTP-U receives per loop (first with a
   2 ms wait, the rest non-blocking) before its Core-TUN batch.
 - `tools/lte-uu-user-plane-peer.cpp`: the production `poll(16, 16)` budget.
-- `src/lte/rrc-runtime/lte_am.hpp/.cpp`, `lte_am_bearer.*`, `drb_runtime.*`:
+- `src/lte/common/rrc-runtime/lte_am.hpp/.cpp`, `lte_am_bearer.*`, `drb_runtime.*`:
   STATUS sent/received, poll sent/received, the failure SN and Uu send failures
   are observable. No counter carries an IMSI or key material.
 - `src/lte/enb/s1u_endpoint.cpp` and `ue_registry.hpp`: an S1-U `TrySend`
@@ -121,7 +120,7 @@ socket queue to the RLC timers.
 
 ## Measured baseline
 
-Local, root, two network namespaces, real TUNs, with the D8 fixes. Values
+Local, root, two network namespaces, real TUNs, with the stability fixes. Values
 are iperf3 application goodput; the S1-U GTP-U wire rate is not the same
 number. RLC state 0 means ACTIVE at the end of the run.
 
@@ -196,6 +195,6 @@ Bearer-restoration failure injection was not executed; it remains
   enlarged by default.
 - The `PollByteCount` unit table is not changed; a future finite pollByte use
   must fix the table and its test together.
-- The D7 privileged acceptance (three processes, real TUNs) passes 78/78 under
+- The end-to-end privileged acceptance (three processes, real TUNs) passes 78/78 under
   these changes, and its new `rlc_state == 0` assertion makes a regression a
   blocking CI failure.

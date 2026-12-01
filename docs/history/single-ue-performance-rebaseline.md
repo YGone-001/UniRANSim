@@ -1,4 +1,4 @@
-# the performance rebaseline — Final report
+# Single-UE performance rebaseline
 
 Post-the first-loss work single-UE performance rebaseline and radio-path loss attribution.
 Host `morun` (6 vCPU, 7.7 GiB RAM, 4 GiB swap, kernel 6.17.0-35), 2026-11-30.
@@ -39,7 +39,7 @@ were rebuilt from the verified source with an incremental
 `build/`, and the worktree is still clean. No historical `53d23ff` hash was
 reused.
 
-## 2. Stage B — instrumentation audit
+## 2. Instrumentation audit
 
 `evidence/stage-b-instrument-audit.md`. Summary:
 
@@ -59,7 +59,7 @@ only**; no repository code changed. They add: per-socket drops/`rb`/queue,
 per-interface RX/TX/dropped, per-thread CPU + schedstat, TCP counters, all in one
 timestamped JSONL record.
 
-## 3. Stage C — S0 revalidation and the new post-the first-loss work fingerprint
+## 3. S0 revalidation and the new post-rebaseline fingerprint
 
 Full key/value file: `evidence/baseline_s0_post_r1c.txt`. Re-check after the
 experiment: `evidence/after_stage_d.txt`.
@@ -100,9 +100,9 @@ experiment: `evidence/after_stage_d.txt`.
 
 **Verdict:** alive, error-free, OCS reserve intact, but under active owner
 reconfiguration and with a 20× smaller SGW-U budget than A-3. A shared-EPC load
-run is unauthorised and inadvisable; Stage D used the isolated EPC only.
+run is unauthorised and inadvisable; That stage used the isolated EPC only.
 
-## 4. Stage D — topology and path proof
+## 4. Topology and path proof
 
 ```text
 iperf3 client (d10ue ns, bind 10.80.0.2)
@@ -289,7 +289,7 @@ the radio link. A-3's own caveat applies: its run reached ~707 Mbit/s, and this
 phase likewise never sustained the 900 Mbit/s offer, so the *rate* condition of
 the historical event was not re-created either.
 
-### 10.1 Did the the first-loss work changes move throughput, retransmissions or loss?
+### 10.1 Did the first-loss work changes move throughput, retransmissions or loss?
 
 `NOT_ESTABLISHED`. The isolated path is not comparable to A-3: different EPC
 processes and config, 212,992-byte socket budgets (A-3 had 4 MiB at the SGW-U),

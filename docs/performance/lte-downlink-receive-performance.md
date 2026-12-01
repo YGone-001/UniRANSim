@@ -3,10 +3,10 @@
 This is the design and measurement record for the LTE UE's downlink receive
 path: what it costs, what it can carry, and why the one-frame-per-turn
 structure is not the cause of the single-UE downlink plateau. It closes the
-open question that the 19-F-A root-cause diagnostic left behind.
+open question that the earlier receive-path diagnostic left behind.
 
 - Scope: the real UE receive loop in `src/lte/ue/app.cpp`, the radio codec in
-  `src/lte/ue/radio_link.cpp`, the TUN writer in `src/lte/ue/tun.cpp`, and the
+  `src/lte/common/radio-link/radio_link.cpp`, the TUN writer in `src/lte/ue/tun.cpp`, and the
   eNB downlink forwarder in `src/lte/enb/`.
 - Not in scope: Open5GS or any EPC component, the OCS, the kernel's global
   networking settings, and the 512-UE registration campaign.
@@ -18,7 +18,7 @@ open question that the 19-F-A root-cause diagnostic left behind.
 
 ## 1. Where this starts
 
-Phase 19-E-R accepted four 60 s TCP profiles. Phase 19-F-A reproduced them and
+The real-EPC profile work accepted four 60 s TCP profiles. The receive-path rebaseline reproduced them and
 profiled the path:
 
 | Profile | Receiver goodput | Peak 1 s | Per-thread CPU at the plateau |
@@ -69,9 +69,9 @@ The cost of one frame is therefore:
 | Stage | Location | Measured |
 |---|---|---:|
 | receive syscalls (`select` + `recvfrom`) | `src/lib/udp/server.cpp` | ~2.5 us |
-| `link::Decode` (one payload vector) | `src/lte/ue/radio_link.cpp` | 0.13-0.18 us |
+| `link::Decode` (one payload vector) | `src/lte/common/radio-link/radio_link.cpp` | 0.13-0.18 us |
 | direction, identity, peer checks | `src/lte/ue/app.cpp` | < 0.05 us |
-| `ip::Validate` | `src/lte/ip_packet.cpp` | 0.03-0.04 us |
+| `ip::Validate` | `src/lte/common/user-plane/ip_packet.cpp` | 0.03-0.04 us |
 | `TunDevice::writePacket` | `src/lte/ue/tun.cpp` | 1.5-1.8 us |
 | turn prologue and loop | `src/lte/ue/app.cpp` | remainder |
 
@@ -276,7 +276,7 @@ Two findings remain visible and neither was repaired.
 `total 274877906944, used 32625365792, available 237957573856` while the
 campaign session `;102` recorded `used_total 36920333088`. `used` was exactly
 2^32 below the session record; `available` equalled `total - session usage`.
-After the 19-F-A diagnostic the balance read
+After the earlier diagnostic the balance read
 `used 51958377335, available 218624562313`, which is `total - used - 2^32`: the
 quantum had moved into `available` while `used` had become the exact sum of the
 post-provisioning sessions. The current record reads
@@ -289,7 +289,7 @@ credit and not a permanent offset in one field. `data_total`, `data_used` and
 do satisfy it at others. The external OCS code is outside this repository;
 nothing here repaired it, and no balance was written.
 
-**The diagnostic usage delta.** The 19-F-A report stated the later diagnostic
+**The diagnostic usage delta.** The earlier diagnostic report stated the later diagnostic
 consumed 19,070,850,679 bytes while the ledger moved by 19,333,011,543 and the
 work order derives a residual of 262,160,864. The retained records do not
 reproduce the first number:
@@ -343,7 +343,7 @@ own authorization. In order of expected value:
 The tool originally reported one "latency" that was, in fact, the interval from
 the sender's embedded timestamp to the moment `UdpServer::Receive` returned
 the frame. It was never a receive-to-TUN-write time, and a later reader could
-easily take it for one. Phase 19-F-C corrected that without changing any
+easily take it for one. The downlink attribution corrected that without changing any
 previously recorded raw data:
 
 - five intervals are now measured at their own boundaries and named for them:
@@ -370,10 +370,10 @@ TUN, receiver pinned to CPU 2 and sender to CPU 4 (both verified):
 
 The frame's own processing is therefore about 1.6 us of a 117 us end-to-end
 figure; almost all of it is time spent before the receiver is handed the
-datagram. That is consistent with the 19-F-B conclusion and it sharpens it: the
+datagram. That is consistent with the earlier receive-path conclusion and it sharpens it: the
 loop is not where the time goes, and it is not where the loss is either.
 
-The earlier 19-F-B runs were all real-TUN runs: every recorded line carried
+The earlier receive-path runs were all real-TUN runs: every recorded line carried
 `sink=tun` and no run printed the tool's TUN-unavailable fallback. The
 `REAL_TUN_MEASUREMENT` classification is retrospective only in the sense that the
 label did not exist then; the sink did.

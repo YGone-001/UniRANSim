@@ -1,4 +1,4 @@
-# the default-bearer DRB work — Baseline User-Plane Audit
+# Default-bearer user-plane baseline audit
 
 Starting baseline: `e1708fa80ad184891af094f202e6ca66377a7227` on `develop`
 (origin/develop identical, origin/master `4f45e18` frozen, worktree clean).

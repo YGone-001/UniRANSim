@@ -1,8 +1,8 @@
-# the 512-UE activity-aware scheduling investigation — Final Report
+# 512-UE activity-aware scheduling
 
 Date: 2026-11-26
 Starting SHA: `75bc80a2a3a5164ca19cb7853b215bed0d54c8ea`
-Branch: `develop`. The production Uu/DRB tree starts at `363544b` plus R1;
+Branch: `develop`. The production Uu/DRB tree starts at `363544b` plus the paced-concurrency work;
 the activity-aware scheduling work adds the activity-aware RLC scheduler and its tests.
 Host: 6 cores, 7.7 GiB, 4 GiB swap. All evidence is local and git-ignored under
 `docs/history/evidence/512-ue-scheduling/`.
@@ -16,7 +16,7 @@ Host: 6 cores, 7.7 GiB, 4 GiB swap. All evidence is local and git-ignored under
 | SRB activity scheduling | PASS — idle SRB contexts are not enqueued |
 | Timer deadline scheduling | PASS — existing poll/reordering/prohibit timers only |
 | STATUS/ACK processing | PASS in the 8-UE live run; the 512-UE sustained run fails per-UE (below) |
-| Backpressure | The the user-plane reliability work 64-PDU pause is preserved; it resumes in the 8-UE run |
+| Backpressure | The user-plane reliability work 64-PDU pause is preserved; it resumes in the 8-UE run |
 | Idle entity skip | PASS — unit tests + 8-UE live |
 | All-active scheduling | PASS — 512-entity fairness/order unit tests |
 | Scheduler fairness | PASS — deadline order and equal-deadline insertion order |
@@ -48,12 +48,12 @@ Host: 6 cores, 7.7 GiB, 4 GiB swap. All evidence is local and git-ignored under
     Plane (deterministic, blocking), Production UE DRB TUN End-to-End User
     Plane (multi-process, blocking);
   - Harness resource and memory model tests.
-- C++ tests at the the activity-aware scheduling work code: 1028 cases / 145,312 assertions, SUCCESS locally
+- C++ tests at the activity-aware scheduling work code: 1028 cases / 145,312 assertions, SUCCESS locally
   and in the CI matrix.
 
 ## 3. Scheduler audit and implementation
 
-The R1 call chain and the per-`OnTick` work are in the audit record. In short,
+The first paced implementation call chain and the per-`OnTick` work are in the audit record. In short,
 the eNB ran `OnTick` on 512 DRB runtimes and 512 SRB contexts per elapsed
 millisecond; an idle entity's tick decrements zero timers. the activity-aware scheduling work adds:
 
@@ -74,7 +74,7 @@ The deterministic SRB tests use `EnbSrb1Runtime::Tick(nowMs)` with a synthetic
 1 ms-per-round clock; production `Tick()` passes the monotonic clock, and the
 activity callback uses the most recent Tick clock, so the two cannot disagree.
 
-R1 at 512 UEs: about 1,024,000 full entity ticks/s regardless of activity. the activity-aware scheduling work
+The first paced implementation at 512 UEs: about 1,024,000 full entity ticks/s regardless of activity. the activity-aware scheduling work
 at 512 UEs: only the active entities hold deadlines; the idle 504 DRB and the
 idle SRB contexts are absent from the queue. The test suite proves the
 skip/fairness/lifetime behaviour; the 8-UE live run proves the data path.
@@ -128,7 +128,7 @@ TCP: all four sizes failed with connect timeouts on the stalled UEs; this is
 the same per-UE stall, not a tool regression (the tool passed locally and in
 the 8-UE run).
 
-PCAP (new evidence directory; the R1 captures are retained):
+PCAP (new evidence directory; the earlier captures are retained):
 
 | File | Bytes | Packets |
 |---|---:|---:|

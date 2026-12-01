@@ -1,6 +1,6 @@
 # LTE RLC AM state machine
 
-Phase 18-F-B6-B1-R2-C3. The observable states, the sequence variables they are
+the LTE RLC AM engine work. The observable states, the sequence variables they are
 computed from, and the transitions the runtime tests exercise.
 
 ## Entity states

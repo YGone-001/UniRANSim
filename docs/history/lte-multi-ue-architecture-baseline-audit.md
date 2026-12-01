@@ -1,4 +1,4 @@
-# the multi-UE scale programme baseline multi-UE architecture audit
+# Multi-UE architecture baseline audit
 
 - Date: 2026-11-25
 - Branch: `develop`
@@ -11,7 +11,7 @@
 
 | Layer | Current mechanism | Multi-UE status |
 |---|---|---|
-| UE process | One `lte-ue` process per UE (`src/lte/ue/app.cpp`), one Uu socket, one TUN, one NAS/ESM context | Independent by construction; 512 fleet already measured in Phase 19 |
+| UE process | One `lte-ue` process per UE (`src/lte/ue/app.cpp`), one Uu socket, one TUN, one NAS/ESM context | Independent by construction; 512 fleet already measured in the LTE performance and scalability work |
 | eNB registry | `UeRegistry` keyed by radio UE id; maps by eNB-UE-S1AP-ID, MME-UE-S1AP-ID, peer, local TEID; `maxUes` bound 1..512 | Multi-UE capable |
 | eNB S1AP | One SCTP association, 10/10 streams, `EnbMultiplexer::handleS1ap` routes by UE IDs | Multi-UE capable; one association is shared |
 | eNB Uu | One Uu UDP socket; frame carries association, direction and channel; `EnbRrcBridge`/`EnbSrb1Runtime` context per association; peer address is `uu.address` + source port | Multi-UE capable on loopback with unique UE source ports; no per-UE namespace |
@@ -19,7 +19,7 @@
 | S1-U | One shared `S1uEndpoint` socket; bearer lookup by local TEID; peer validated per bearer | Shared socket, per-bearer state |
 | UE TUN | One TUN per UE process; name from `tun.namePrefix`; address adopted from Attach Accept; routes from a static per-UE list | No per-UE routing isolation when many UEs share one namespace |
 | 512 fleet | `ProcessFleet` starts real `lte-ue` children; `registration_campaign` verifies inventory, manifests and protected configs | Attach-only, legacy `enbLink`, no production Uu/DRB/data |
-| Open5GS | the real-EPC work used the shared xCloud EPC at 10.10.0.139; historical Phase 19 512 campaign used the same shared EPC attach-only | the multi-UE programme requires an isolated EPC and 512 independent test subscribers |
+| Open5GS | the real-EPC work used the shared xCloud EPC at 10.10.0.139; the earlier 512 campaign used the same shared EPC attach-only | the multi-UE programme requires an isolated EPC and 512 independent test subscribers |
 
 ## 2. A1 answers
 
@@ -51,7 +51,7 @@
 
 ## 3. Historical capability reuse
 
-- Phase 19's `REAL_512_UE_ACCEPTED` proves 512 real Open5GS Attach, AKA, default bearer, unique IP and TUN registration with the production binaries and the shared EPC. It used the legacy radio link and did not exercise the production Uu/DRB data plane.
+- The earlier `REAL_512_UE_ACCEPTED` result proves 512 real Open5GS Attach, AKA, default bearer, unique IP and TUN registration with the production binaries and the shared EPC. It used the legacy radio link and did not exercise the production Uu/DRB data plane.
 - `registration_campaign` and `process_fleet` are reusable for inventory, manifest, protected configs, start/stop, memory/FD observation, staged starts and cleanup.
 - the TUN end-to-end work's `DrbRuntime`/`EnbMultiplexer` Uu integration is the production user-plane path; it is per UE but has only been accepted at single-UE scale.
 - the real-EPC work's real EPC integration supplies the isolated-EPC requirements, subscriber/secrets rules and the live acceptance pattern.
@@ -62,9 +62,9 @@
 2. **Abnormal SRB reset.** `EnbSrb1Runtime::OnRequestFrame` returns the Setup answer for an existing association without recreating the SRB context. A new RRC connection after an abnormal UE exit reuses the old RLC state and the new Attach times out. A fresh context is needed on a genuinely new RRC request.
 3. **GUTI Reallocation.** The production UE ignores EMM message type 97. A real MME sends it after Attach; the UE context/S-TMSI can become stale for paging/TAU.
 4. **Uu endpoint is loopback-only.** The eNB binds `127.0.0.1` and uses `uu.address` as the peer address; the test eNB/UEs must share one namespace.
-5. **Live 512 isolation.** The shared Open5GS EPC may not be stressed with 512; an isolated instance with its own configs/DB/addresses/pool and 512 dedicated subscribers is required. This host has 6 CPU cores and 7 GiB RAM (3 GiB available at audit); the Phase 19 attach-only fleet used 2.7 GiB RSS, and production DRB/TUN/data adds memory. A 512 DRB/data/stability run may exceed the host budget; resource limits must be measured, not assumed.
+5. **Live 512 isolation.** The shared Open5GS EPC may not be stressed with 512; an isolated instance with its own configs/DB/addresses/pool and 512 dedicated subscribers is required. This host has 6 CPU cores and 7 GiB RAM (3 GiB available at audit); the earlier attach-only fleet used 2.7 GiB RSS, and production DRB/TUN/data adds memory. A 512 DRB/data/stability run may exceed the host budget; resource limits must be measured, not assumed.
 6. **No multi-UE production CI.** The deterministic matrix and the TUN end-to-end work single-UE jobs exist; a multi-UE production smoke (2/4/8/16) and the 512 isolated live run are new.
-7. **The eNB SRB tick cadence** remains per poll; the the user-plane reliability work elapsed-ms fix covers DRBs and the UE SRB. Under a fast eNB loop the eNB SRB timer may still be wrong; multi-UE should gate it too.
+7. **The eNB SRB tick cadence** remains per poll; the user-plane reliability work elapsed-ms fix covers DRBs and the UE SRB. Under a fast eNB loop the eNB SRB timer may still be wrong; multi-UE should gate it too.
 
 ## 5. Implementation plan
 
@@ -80,7 +80,7 @@
 
 | Item | Estimate |
 |---|---|
-| UE process (attach-only) | ~5.3 MiB RSS (Phase 19) |
+| UE process (attach-only) | ~5.3 MiB RSS (the LTE performance and scalability work) |
 | UE process with DRB/TUN | to be measured; add PDCP/RLC/TUN buffers |
 | eNB with 512 contexts/DRBs | to be measured; registry + per-UE DRB/RLC |
 | Isolated Open5GS 6 daemons | to be measured; ~100-300 MiB |

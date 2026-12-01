@@ -1,6 +1,6 @@
 # LTE eNB S1 Setup
 
-`lte-enb` implements the Phase 0 LTE control-plane vertical slice: an SCTP association to an MME followed by a
+`lte-enb` implements the initial LTE control-plane slice LTE control-plane vertical slice: an SCTP association to an MME followed by a
 non-UE-associated S1AP S1 Setup Request on stream 0. It accepts the connection only after decoding and validating an
 S1 Setup Response, and reports S1 Setup Failure causes and TimeToWait.
 

@@ -1,4 +1,4 @@
-# the bottleneck isolation — Final report
+# Single-UE bottleneck isolation
 
 Isolated single-UE data-path bottleneck isolation and targeted optimisation.
 Baseline `2f96137` (code identical to `5fe0334`; last commit is AGENTS.md only).
@@ -49,7 +49,7 @@ unbound lookup → `via 10.99.0.1` (dead end); ping 0 % loss through radio, S1-U
 and UPF. Every run restarted the UE, so each arm is a fresh EPS attach (the eNB
 releases a silent peer after 10 s, which the restart helper waits for).
 
-## 3. Stage B — UE TUN receive path (source audit)
+## 3. UE TUN receive path (source audit)
 
 `src/lte/ue/app.cpp`:
 
@@ -67,10 +67,10 @@ releases a silent peer after 10 s, which the restart helper waits for).
 
 Measured consequences: at the 720 Mbit/s UDP offer the kernel dropped 694,774
 datagrams **on the TUN queue** while the radio carried everything it received
-(19-F-I-A); at TCP rates the TUN dropped only 142 of 161,471, so the TUN was not
+(the bottleneck isolation work); at TCP rates the TUN dropped only 142 of 161,471, so the TUN was not
 the TCP limiter. No queue was enlarged and no buffering was added.
 
-## 4. Stage C — backpressure and RLC AM
+## 4. Backpressure and RLC AM
 
 Source: `DrbRuntime::MaxOutstandingPdus` is `max` over bearers of
 `Rlc().OutstandingPdus()`; `DrbBearer::OutstandingPdus` is the AM transmit
@@ -96,12 +96,12 @@ solved in this phase.
 
 RLC AM correctness under the production watermark: UL `txnew` 169,681,
 `retx` 300 (0.18 %), `nacks` 0, `oow` 0, `failed-sn` 65535, state ACTIVE.
-The 24.7 % byte-identical *downlink* Uu frames measured in 19-F-I-A are not
+The 24.7 % byte-identical *downlink* Uu frames measured in the bottleneck isolation work are not
 proof of radio loss: a byte-identical RLC STATUS report is a legitimate repeat,
 and the eNB Uu socket recorded zero drops; they are recorded as
 `RLC_AM_RETRANSMISSION_ATTRIBUTION = IN_FLIGHT_CAP_PROTECTS_RLC`, not as loss.
 
-## 5. Stage D — eNB S1-U receive buffer
+## 5. eNB S1-U receive buffer
 
 Source: `S1uEndpoint::poll(budget)` drains up to `budget` datagrams;
 `DrainUserPlane` calls `multiplexer.poll(16, 64)` up to 8 batches per turn, S1-U

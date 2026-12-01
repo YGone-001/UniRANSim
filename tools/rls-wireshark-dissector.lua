@@ -1,13 +1,13 @@
 --[[
 --
 -- Dissector for Radio Link Simulation Protocol
--- (UERANSIM project <https://github.com/aligungr/UERANSIM>).
+-- (derived from the UERANSIM project <https://github.com/aligungr/UERANSIM>).
 --
 -- CC0-1.0 2021 - Louis Royer (<https://github.com/louisroyer/RLS-wireshark-dissector>)
 --
 --]]
 
-local rlsProtocol = Proto("RLS", "UERANSIM Radio Link Simulation (RLS) Protocol")
+local rlsProtocol = Proto("RLS", "UniRANSim Radio Link Simulation (RLS) Protocol")
 local fields = rlsProtocol.fields
 
 local msgTypeNames = {
@@ -70,7 +70,7 @@ function rlsProtocol.dissector(buffer, pinfo, tree)
     pinfo.cols.protocol = rlsProtocol.name
 
     local versionNumber = buffer(1, 1):uint() .. "." .. buffer(2, 1):uint() .. "." .. buffer(3, 1):uint()
-    local subtree = tree:add(rlsProtocol, buffer(), "UERANSIM Radio Link Simulation (RLS) protocol")
+    local subtree = tree:add(rlsProtocol, buffer(), "UniRANSim Radio Link Simulation (RLS) protocol")
 
     subtree:add(fields.Version, buffer(1, 3), versionNumber)
     subtree:add(fields.MsgType, buffer(4, 1))

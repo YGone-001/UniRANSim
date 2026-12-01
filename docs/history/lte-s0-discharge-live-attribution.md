@@ -1,4 +1,4 @@
-# the S0 discharge and revalidation Final Report — Gate S0 Discharge, Revalidation and Live Attribution
+# Gate S0 discharge, revalidation and live attribution
 
 Work order: the S0 discharge and revalidation. Host `morun`. Branch `develop`.
 
@@ -79,7 +79,7 @@ origin/master   4f45e18f80b0684f7d6e29f1fea0f579e9243d68  (frozen)
 git status      (empty)
 ```
 
-No development commit exists beyond the one phase 19-F-H-R delivered. The last
+No development commit exists beyond the one phase the SGW-U first-burst work delivered. The last
 five commits are documentation-only. There is therefore no "new development SHA"
 to adopt: `53d23ff` remains both the historical and the current development
 baseline, and nothing was built or deployed between the two phases.
@@ -147,7 +147,7 @@ network-function restart was performed in this phase.
 | UPF/PGW-U | 1022193 | `install/bin/upfd` | `94b4347913122ceb` | 18:10 | S |
 | OCS | 634373 | `install/bin/ocsd` | `32c33edda7fffc33` | 1-20:31 | S |
 
-Identical to the identities recorded at the start of 19-F-H-R-A. No process was
+Identical to the identities recorded at the start of the first-burst inventory record. No process was
 restarted by the owner during the intervening development phase, so there is no
 deliberate restart to document under section 1.3.
 
@@ -191,7 +191,7 @@ identity, so nothing was silently reset by a restart.
 | UPF sessions | 1 |
 | MME-UEs | 6 |
 
-Unchanged from the end of 19-F-H-R-A (7 -> 1 at 03:50:38Z, released by the owner's
+Unchanged from the end of the first-burst inventory record (7 -> 1 at 03:50:38Z, released by the owner's
 own UEs). The single active bearer belongs to an owner UE: the campaign IMSI
 460020000000400 has exactly one OCS record, the data-plane-less residual `;272`,
 so nothing of the campaign is attached.
@@ -338,7 +338,7 @@ was offered.
 
 The sampler was not run against the live SGW-U. No time-aligned minor/major fault
 series exists for any traffic event. The historical lifetime totals (1,195 major
-faults as of 19-F-H-R-A) are deliberately not reused as evidence.
+faults as of the first-burst inventory record) are deliberately not reused as evidence.
 
 ---
 
@@ -351,7 +351,7 @@ Same as section 18, for the same reason.
 ## 20. eNB offered-rate proxy and limitations
 
 No eNB was launched, so nothing was measured. The methodology stands as recorded
-in 19-F-H-R-A section 14 and is repeated here so the deferred run does not
+in the first-burst inventory record section 14 and is repeated here so the deferred run does not
 improvise:
 
 - `/proc/<enb-pid>/io` `syscw` and `wchar` are the only read-only proxies;
@@ -392,7 +392,7 @@ No session was created, detached, deleted or modified by this phase.
 
 The blocking condition is procedural, not technical: the measurement that would
 separate page-in stall, scheduler stall and sender burst did not run. Nothing in
-this phase changes the standing conclusion of 19-F-H-R-A, and the historical
+this phase changes the standing conclusion of the first-burst inventory record, and the historical
 nine-drop event is preserved untouched as a 2026-11-18 observation on socket
 inode 2075947.
 
@@ -426,13 +426,13 @@ deployment touched the core network.
    commit than `53d23ff`, that commit, its build and its CI run do not exist yet
    in this environment.
 3. **The historical nine drops are still unexplained.** The discriminating
-   measurement has been ready since 19-F-H-R-A and has still never run.
+   measurement has been ready since the first-burst inventory record and has still never run.
 4. **Missed samples rise under load** (2 of 999 at 339k pps host load). The live
    run must report its own missed count rather than assume zero.
 5. **The eNB offered-rate proxy remains an upper bound**, so a sender-burst
    attribution may still be inconclusive even after a successful run.
 6. **The 2^32 OCS anomaly is untouched** and remains unexplained.
-7. **The pre-C2 deviation record stands unchanged** in the 19-F-H-R-A report, as
+7. **The pre-C2 deviation record stands unchanged** in the first-burst inventory record, as
    the work order requires; it was not reclassified when C2 was granted, and it
    has not been edited in that report.
 

@@ -1,4 +1,4 @@
-# the production integration Final Report — Production Integration and EPS Attach Closure
+# Production integration and EPS Attach closure
 
 Work order: the production integration. Host morun. Branch develop.
 Starting SHA 3aec68b9b9f1acfe9a5431b4e31d8048ce5c208a.
@@ -69,7 +69,7 @@ configuration with and without a `uu` block, so the real loader is exercised.
 
 ## 5. Connected-mode NAS transport
 
-**NOT EXECUTED** in production. The the EPS attach programme-C slice remains the only evidence that
+**NOT EXECUTED** in production. The EPS attach programme-C slice remains the only evidence that
 NAS crosses SRB1.
 
 ## 6. Legacy transport preservation
@@ -138,7 +138,7 @@ unchanged.
 
 ## 20. Separate-process evidence
 
-**NOT EXECUTED** for Attach. the EPS attach programme-B2's separate-process RRC establishment still
+**NOT EXECUTED** for Attach. the RLC AM and SRB1 work2's separate-process RRC establishment still
 passes.
 
 ## 21. RLC AM loss recovery
@@ -160,7 +160,7 @@ to capture.
 
 ## 24. Existing LTE regressions
 
-The full suite passes: 987/987 cases. That includes the EPS attach programme-A, the EPS attach programme-B1, the EPS attach programme-B2, the EPS attach programme-C,
+The full suite passes: 987/987 cases. That includes the EPS attach programme-A, the RLC AM and SRB1 work1, the RLC AM and SRB1 work2, the EPS attach programme-C,
 NAS, S1AP, default and dedicated bearer, GTP-U UL/DL, TUN forwarding, paging,
 Service Request, TAU, handover, mobility restoration and capacity.
 

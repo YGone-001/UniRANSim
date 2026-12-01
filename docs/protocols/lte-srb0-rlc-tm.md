@@ -1,6 +1,6 @@
 # SRB0 over RLC Transparent Mode
 
-Phase 18-F-B6-A. `src/lte/rrc-runtime/rlc_tm.{hpp,cpp}`.
+the simulated Uu transport and SRB0 work. `src/lte/common/rrc-runtime/rlc_tm.{hpp,cpp}`.
 
 SRB0 carries the initial RRC connection messages on CCCH.
 
@@ -25,4 +25,4 @@ implementation, and it is deliberate.
 
 SRB0 has **no PDCP**: no PDCP SN, no MAC-I, no ciphering, no integrity
 protection. Nothing in this path instantiates a security entity. Security starts
-on SRB1 (Phase 18-F-B6-B), not here.
+on SRB1 (the LTE RLC AM and SRB1 work), not here.

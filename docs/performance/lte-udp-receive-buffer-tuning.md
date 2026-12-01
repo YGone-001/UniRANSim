@@ -2,7 +2,7 @@
 
 This is the design and operational record for the two opt-in receive buffers the
 LTE path owns: the shared eNB S1-U socket and the per-UE radio socket. It exists
-because Phase 19-F-C measured the real downlink and found the plateau was set by
+because The downlink attribution measured the real downlink and found the plateau was set by
 UDP receive-buffer loss rather than by processing.
 
 - Code: `src/lib/udp/server.cpp` (`ConfigureReceiveBuffer`),
@@ -14,7 +14,7 @@ UDP receive-buffer loss rather than by processing.
 
 ## 1. What was confirmed before this work
 
-Phase 19-F-C measured four 60 s DL4 profiles against the real EPC with per-flow
+The downlink attribution measured four 60 s DL4 profiles against the real EPC with per-flow
 TCP state on both ends and per-socket UDP accounting:
 
 | S1-U / UE radio buffer | Receiver goodput | Loss point |
@@ -175,7 +175,7 @@ Two consequences follow, and neither can be assumed away:
    created **after** the change, so the SGW-U (and PGW-U) process has to be
    recreated. That is a service lifecycle action with its own approval.
 
-At the time of the 19-F-C audit all three GTP-U sockets reported `rb212992`,
+At the time of the downlink-attribution audit all three GTP-U sockets reported `rb212992`,
 which is exactly `rmem_default`, and their cumulative drop counters (59,525 for
 the PGW-U, 60,547 for the SGW-U) were the residue of that campaign. The host
 default is back at 212,992, but the SGW-U socket and the running PGW-U socket

@@ -52,7 +52,7 @@ jobs:
       - name: Reduce mmap randomisation
         run: sudo sysctl -w vm.mmap_rnd_bits=28
       - name: Configure
-        run: cmake -S . -B cmake-build-asan -DCMAKE_BUILD_TYPE=Debug -DUERANSIM_SANITIZE=address,undefined
+        run: cmake -S . -B cmake-build-asan -DCMAKE_BUILD_TYPE=Debug -DUNIRANSIM_SANITIZE=address,undefined
       - name: Build
         run: cmake --build cmake-build-asan --target nr-tests --parallel "$(nproc)"
       - name: Test
@@ -66,7 +66,7 @@ jobs:
       - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y libsctp-dev gcovr
       - name: Configure
-        run: cmake -S . -B cmake-build-coverage -DCMAKE_BUILD_TYPE=Debug -DUERANSIM_COVERAGE=ON
+        run: cmake -S . -B cmake-build-coverage -DCMAKE_BUILD_TYPE=Debug -DUNIRANSIM_COVERAGE=ON
       - name: Build
         run: cmake --build cmake-build-coverage --target nr-tests --parallel "$(nproc)"
       - name: Test
@@ -187,10 +187,10 @@ jobs:
             fi
           done
 
-  # Phase 18-F-B6-D6: the DRB user plane is blocking. The cases drive the
-  # production PDCP/RLC/Uu/S1-U classes over real loopback UDP sockets and real
-  # GTP-U datagrams; they need no TUN and no privilege, so they run in the
-  # ordinary runner rather than behind a skip.
+  # The DRB user plane is blocking. The cases drive the production
+  # PDCP/RLC/Uu/S1-U classes over real loopback UDP sockets and real GTP-U
+  # datagrams; they need no TUN and no privilege, so they run in the ordinary
+  # runner rather than behind a skip.
   production-ue-user-plane:
     name: Production DRB GTP-U User Plane (deterministic, blocking)
     runs-on: ubuntu-24.04
@@ -230,8 +230,8 @@ jobs:
   # suite deliberately uses. It needs a real kernel TUN device and the root
   # capability to create one, which is what the runner's kernel provides and
   # what a non-root suite must never assume.
-  # Phase 18-F-B6-D7: the production UE process, the production eNB and an
-  # independent deterministic SGW-U/PGW-U in three OS processes and two isolated
+  # The production UE process, the production eNB and an independent
+  # deterministic SGW-U/PGW-U run in three OS processes and two isolated
   # network namespaces. Real TUNs, real GTP-U and real ICMP/UDP/TCP. It is
   # blocking and never skipped: the case itself is marked skip only so the
   # unprivileged matrix does not run it; this job forces it with --no-skip and
@@ -449,7 +449,7 @@ jobs:
             ! grep -q "control-plane-only" privileged-tun-p18d.log
           '
       # The isolated core path migration and source release is a fourth skipped
-      # case: the accepted Phase 18-D sequence extended past its own boundary
+      # case: the accepted handover sequence extended past its own boundary
       # into a real SGW forwarding-map switch and an MME-authorized source
       # release. It gets its own invocation, its own log and its own sentinels,
       # so one case's pass cannot be mistaken for another's.

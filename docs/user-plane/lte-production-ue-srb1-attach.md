@@ -1,4 +1,4 @@
-# The production UE over SRB1 (B6-D3)
+# The production UE over SRB1
 
 This is the record of how the production `lte-ue` process carries EPS NAS over
 the simulated Uu link, and of what that does and does not prove.

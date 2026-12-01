@@ -1,7 +1,7 @@
-# LTE multi-UE architecture (D10)
+# LTE multi-UE architecture
 
 This record states the multi-UE production architecture, what was measured in
-D10 and its 512 continuation, and the limits that remain. On the 6-core /
+The 512-UE campaign and its continuation, and the limits that remain. On the 6-core /
 7.7 GiB laboratory host the isolated production Uu/DRB fleet reached **512
 UEs**: 512 attach/bearer/DRB/IP, 1024/1024 zero-loss per-UE probes at the 512
 stage and again after the retention window, a 10-minute window at 512 sessions,
@@ -51,7 +51,7 @@ The real MME accepted the eNB with 10 inbound/outbound streams. 512 UE
 contexts shared the one association. The eNB allocates eNB-UE-S1AP-IDs from
 the registry; the MME-UE-S1AP-ID is learned from S1AP; every UE-associated
 message is dispatched by that pair. The historical 512 attach campaign proved
-the same model at 512 contexts; the D10-512 production-Uu run confirms it with
+the same model at 512 contexts; the 512-UE production-Uu run confirms it with
 the current code.
 
 ## 4. NAS, security, bearer and DRB
@@ -64,7 +64,7 @@ not collide across UEs; the registry's TEID allocator keeps local TEIDs unique.
 
 ## 5. Isolated EPC
 
-The D10 EPC runs entirely in its own network namespace, with its own mongod
+The isolated scale EPC runs entirely in its own network namespace, with its own mongod
 database (`xcloud_d10`), its own address plan (127.0.0.x internal, 10.97.0.1
 S1-MME/S1-U), its own `d10tun` and 10.80.0.0/16 pool, and 512 generated test
 subscribers (460029900000001..512). The 256 real-subscriber run used the shared
@@ -83,7 +83,7 @@ down. See `docs/performance/lte-512-ue-scale-testing.md` and
 - A single UE `SIGKILL` leaves the surviving UEs carrying traffic. In the
   512-UE fleet, after UE 300 was killed its neighbours 299 and 301 answered
   the 1372-byte UDP probe with 0 loss. The killed UE's eNB access is stale.
-- D10 added a fresh SRB context for a new RRC connection and a retained-EPS
+- The 512-UE campaign added a fresh SRB context for a new RRC connection and a retained-EPS
   release of a stale active access (old local TEIDs retired, old DRB
   destroyed) when the same radio identity reconnects.
 - Limitation: a same-eNB reattach after an abnormal exit still times out in
@@ -140,4 +140,4 @@ queue loss from a blast, not a paced capacity result; no pass is claimed.
   it still times out waiting for the MME Attach signalling.
 - GUTI Reallocation.
 - A 512-UE real shared-EPC run; the real portion is 256 UEs.
-- Live ECM-IDLE/Service Request (inherited from D9).
+- Live ECM-IDLE/Service Request (inherited from the live EPC integration work).

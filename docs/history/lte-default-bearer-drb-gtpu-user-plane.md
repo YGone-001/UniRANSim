@@ -1,4 +1,4 @@
-# the default-bearer DRB work — Production UE Default EPS Bearer, DRB & Bidirectional GTP-U User Plane
+# Production UE default EPS bearer, DRB and bidirectional GTP-U user plane
 
 ## 1. Stage conclusion
 
@@ -113,7 +113,7 @@ serially.
   under a private network namespace on this tree: 1/1 case, 49 assertions, with
   `radio-ul=1/59 radio-dl=1/61 s1u-ul=1/59 s1u-dl=1/61` and
   `tun-ul=1/59 tun-dl=1/61`. That is real kernel-TUN IPv4 traffic in both
-  directions over the legacy S1-U path; it is not the the default-bearer work DRB path.
+  directions over the legacy S1-U path; it is not the default-bearer work DRB path.
 - UDP-shaped component traffic (DRB path): uplink and downlink payload equality,
   two EBIs, retired/unknown/wrong-direction/oversized/duplicate-setup refusals.
 - Counters: per-bearer UL/DL packets and bytes, aggregate DRB counters, eNB S1-U
@@ -250,39 +250,39 @@ ICMP/UDP/TCP and a controlled iperf3 baseline. Only after that should
 
 | Gate | Status | Basis |
 |---|---|---|
-| the default-bearer work-G1 precise Git baseline | PASS | HEAD/origin/develop `e1708fa`, master `4f45e18`, clean |
-| the default-bearer work-G2 user-plane audit | PASS | `docs/history/lte-default-bearer-user-plane-baseline-audit.md` |
-| the default-bearer work-G3 default EPS bearer activation | PASS | NAS ESM + production UE Attach; DRB adds the user plane |
-| the default-bearer work-G4 EBI/PDN/QoS management | PASS | ESM identities/PDN; QoS validation and consistency tests |
-| the default-bearer work-G5 UE IP/TUN configuration | PARTIAL | TUN code reused; production TUN acceptance NOT_EXECUTED |
-| the default-bearer work-G6 E-RAB setup | PASS | S1AP ICS/E-RAB Setup, fresh local TEIDs |
-| the default-bearer work-G7 DRB setup | PASS (component) | RRC configuration + DrbRuntime |
-| the default-bearer work-G8 DRB/EBI/E-RAB mapping | PASS | identity = E-RAB = DRB; two-EBI test |
-| the default-bearer work-G9 UE PDCP data plane | PASS (component) | DRB12/EEA2, both directions |
-| the default-bearer work-G10 eNB PDCP data plane | PASS (component) | same, opposite direction |
-| the default-bearer work-G11 DRB RLC data handling | PASS (component) | accepted RLC AM; UM not implemented |
-| the default-bearer work-G12 Uu DRB transport | PASS (component) | DTCH over two real UDP sockets |
-| the default-bearer work-G13 UL GTP-U | PASS (component) | real G-PDU to 127.0.0.9:2152 |
-| the default-bearer work-G14 DL GTP-U | PASS (component) | real G-PDU back through the DRB |
-| the default-bearer work-G15 TEID lifecycle | PASS | fresh allocator, retirement, retired/unknown classification |
-| the default-bearer work-G16 UE TUN UL/DL | PARTIAL | privileged legacy real-TUN round trip PASS; the default-bearer work DRB-to-TUN NOT_EXECUTED |
-| the default-bearer work-G17 Core TUN UL/DL | NOT_EXECUTED | no PGW endpoint; legacy S1-U round trip PASS |
-| the default-bearer work-G18 UL IP traffic | PASS (component) | payload equality |
-| the default-bearer work-G19 DL IP traffic | PASS (component) | payload equality |
-| the default-bearer work-G20 ECM-IDLE bearer context | PASS | EPS context retained; access transport destroyed |
-| the default-bearer work-G21 Service Request bearer restoration | PASS | control plane (the ECM-IDLE work) + DRB component restoration |
-| the default-bearer work-G22 post-restoration UL/DL | PASS (component) / NOT_EXECUTED (production process) | `lte/drb/ecm-idle` |
-| the default-bearer work-G23 MTU/segmentation/error handling | PASS | oversize refused; AM reassembly |
-| the default-bearer work-G24 failure scenarios | PASS | section 8 matrix |
-| the default-bearer work-G25 the SRB1 attach work/the detach work/the ECM-IDLE work regression | PASS | two-process 14/14, 243 assertions |
-| the default-bearer work-G26 LTE/NR full regression | PASS | local 1019/1019 on every build; cloud run 45378199682 7/7 |
-| the default-bearer work-G27 GCC/Clang/Sanitizer/Coverage | PASS | section 9; cloud GCC/Clang/ASan/Coverage jobs success |
-| the default-bearer work-G28 two/multi-process user plane | NOT_EXECUTED | control-plane two-process only |
-| the default-bearer work-G29 GitHub CI blocking gate | PASS | `Production DRB GTP-U User Plane (deterministic, blocking)` succeeded in run 45378199682 |
-| the default-bearer work-G30 AGENTS.md and docs | PASS | `AGENTS.md`, `docs/user-plane/lte-production-ue-drb.md` |
-| the default-bearer work-G31 capability governance | PASS | eight new assessments, two deliberately false |
-| the default-bearer work-G32 exact-SHA GitHub CI | PASS | run 45378199682 on `b83b36c`, 7/7 jobs success |
-| the default-bearer work-G33 final report | PASS | this file |
+| G1 precise Git baseline | PASS | HEAD/origin/develop `e1708fa`, master `4f45e18`, clean |
+| G2 user-plane audit | PASS | `docs/history/lte-default-bearer-user-plane-baseline-audit.md` |
+| G3 default EPS bearer activation | PASS | NAS ESM + production UE Attach; DRB adds the user plane |
+| G4 EBI/PDN/QoS management | PASS | ESM identities/PDN; QoS validation and consistency tests |
+| G5 UE IP/TUN configuration | PARTIAL | TUN code reused; production TUN acceptance NOT_EXECUTED |
+| G6 E-RAB setup | PASS | S1AP ICS/E-RAB Setup, fresh local TEIDs |
+| G7 DRB setup | PASS (component) | RRC configuration + DrbRuntime |
+| G8 DRB/EBI/E-RAB mapping | PASS | identity = E-RAB = DRB; two-EBI test |
+| G9 UE PDCP data plane | PASS (component) | DRB12/EEA2, both directions |
+| G10 eNB PDCP data plane | PASS (component) | same, opposite direction |
+| G11 DRB RLC data handling | PASS (component) | accepted RLC AM; UM not implemented |
+| G12 Uu DRB transport | PASS (component) | DTCH over two real UDP sockets |
+| G13 UL GTP-U | PASS (component) | real G-PDU to 127.0.0.9:2152 |
+| G14 DL GTP-U | PASS (component) | real G-PDU back through the DRB |
+| G15 TEID lifecycle | PASS | fresh allocator, retirement, retired/unknown classification |
+| G16 UE TUN UL/DL | PARTIAL | privileged legacy real-TUN round trip PASS; the default-bearer work DRB-to-TUN NOT_EXECUTED |
+| G17 Core TUN UL/DL | NOT_EXECUTED | no PGW endpoint; legacy S1-U round trip PASS |
+| G18 UL IP traffic | PASS (component) | payload equality |
+| G19 DL IP traffic | PASS (component) | payload equality |
+| G20 ECM-IDLE bearer context | PASS | EPS context retained; access transport destroyed |
+| G21 Service Request bearer restoration | PASS | control plane (the ECM-IDLE work) + DRB component restoration |
+| G22 post-restoration UL/DL | PASS (component) / NOT_EXECUTED (production process) | `lte/drb/ecm-idle` |
+| G23 MTU/segmentation/error handling | PASS | oversize refused; AM reassembly |
+| G24 failure scenarios | PASS | section 8 matrix |
+| G25 the SRB1 attach work/the detach work/the ECM-IDLE work regression | PASS | two-process 14/14, 243 assertions |
+| G26 LTE/NR full regression | PASS | local 1019/1019 on every build; cloud run 45378199682 7/7 |
+| G27 GCC/Clang/Sanitizer/Coverage | PASS | section 9; cloud GCC/Clang/ASan/Coverage jobs success |
+| G28 two/multi-process user plane | NOT_EXECUTED | control-plane two-process only |
+| G29 GitHub CI blocking gate | PASS | `Production DRB GTP-U User Plane (deterministic, blocking)` succeeded in run 45378199682 |
+| G30 AGENTS.md and docs | PASS | `AGENTS.md`, `docs/user-plane/lte-production-ue-drb.md` |
+| G31 capability governance | PASS | eight new assessments, two deliberately false |
+| G32 exact-SHA GitHub CI | PASS | run 45378199682 on `b83b36c`, 7/7 jobs success |
+| G33 final report | PASS | this file |
 
 Two expected values were updated rather than tests deleted:
 `test/lte/handover_live_ingress.cpp` counts 45 assessments (37 + 8 new) and

@@ -1,4 +1,4 @@
-# the partial NACK closure Final Report — Partial NACK Closure
+# RLC AM partial NACK closure
 
 Work order: the partial NACK closure. Host morun. Branch develop.
 Starting SHA a4ae987b56891a302fb1e81ca19ef4fe71d16c8a.
@@ -43,10 +43,10 @@ Full GCC Release suite: **923/923**.
 
 ## 4. What is not done
 
-* **LI processing** (work order Phase B): the entity still sends one SDU per PDU
+* **LI processing** (a work-order item): the entity still sends one SDU per PDU
   segment and never emits an E/LI chain. G12 stays PARTIAL.
-* **NR encoder/decoder trace** (Phase A): not done.
-* **Uu end-to-end acceptance and the separate-process exchange** (Phase F/G):
+* **NR encoder/decoder trace** (the audit): not done.
+* **Uu end-to-end acceptance and the separate-process exchange** (the Uu end-to-end acceptance):
   not done.
 * No capability changed; `SRB1_RLC_AM_READY` and the security capabilities remain
   false.

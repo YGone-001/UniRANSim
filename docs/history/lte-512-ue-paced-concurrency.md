@@ -1,9 +1,9 @@
-# the 512-UE paced concurrency investigation — Final Report
+# 512-UE paced concurrency
 
 Date: 2026-11-26
 Starting SHA: `03c09aa9e6d765f01530a3dbc4adea5fdbe9c64b`
 Branch: `develop`. Production Uu/DRB tree was `363544b` at the start; this
-phase adds the R1 code and tests on top.
+phase adds the paced-concurrency code and tests on top.
 Host: 6 cores, 7.7 GiB, 4 GiB swap, kernel 6.17.0-35-generic.
 All isolated-EPC evidence is local and git-ignored under
 `docs/history/evidence/512-ue-paced-concurrency/`.
@@ -36,7 +36,7 @@ All isolated-EPC evidence is local and git-ignored under
 
 ## 2. Git and CI
 
-- Starting SHA `03c09aa`; R1 commits `8a65da4` (paced tools/TCP/probe and the
+- Starting SHA `03c09aa`; paced-concurrency commits `8a65da4` (paced tools/TCP/probe and the
   Uu runtime callback), `c3cfc83` (the eNB keepalive/release wiring) and
   `75bc80a` (AGENTS and the three design records). Final SHA `75bc80a`.
 - GitHub Actions run [45784383432](https://github.com/YGone-001/UniRANSim/actions/runs/45784383432)
@@ -50,14 +50,14 @@ All isolated-EPC evidence is local and git-ignored under
     Plane (multi-process, blocking);
   - Harness resource and memory model tests (6 s), including the paced-traffic
     unit tests.
-- The C++ suite at the R1 code: 1022 cases / 144,757 assertions, SUCCESS
+- The C++ suite at the paced-concurrency code: 1022 cases / 144,757 assertions, SUCCESS
   locally and in the CI matrix.
 - The paced, PCAP and harness Python tests run in the `harness-resource-tests`
   CI job.
 
 ## 3. Concurrent traffic
 
-The R1 replaced the the multi-UE programme blink test with `tools/lte-paced-traffic.py`:
+The paced implementation replaced the multi-UE programme blink test with `tools/lte-paced-traffic.py`:
 
 - absolute monotonic deadlines at a configured pps, bounded catch-up;
 - per-UE payload `seq || hash || tag || pattern`, so cross-UE delivery fails
@@ -95,9 +95,9 @@ same code and passes; the failure appears only at the 512-context tick load.
 
 This is the Workstream C configuration item. The targeted optimization is:
 tick only entities with outstanding PDUs or recent RX/TX activity (idle 504
-DRBs and 512 idle SRBs skipped), keeping the the 64/16 backpressure and RLC windows
+DRBs and 512 idle SRBs skipped), keeping the 64/16 backpressure and RLC windows
 unchanged, with before/after data. It is not implemented in this commit; the
-R1 paced 512 gate is therefore FAILED and `LTE_512_UE_SCALE_ACCEPTED` stays
+The first paced 512 gate is therefore FAILED and `LTE_512_UE_SCALE_ACCEPTED` stays
 false. No backpressure was removed, no queue was enlarged and the 512 MB
 floor was never approached.
 

@@ -1,4 +1,4 @@
-# LTE production UE TUN-backed DRB user plane (Phase 18-F-B6-D7)
+# LTE production UE TUN-backed DRB user plane (the production UE TUN user-plane work)
 
 This record describes the three-process, two-namespace acceptance that connects
 the D6 DRB components to the real production UE process, a real Linux UE TUN, a
@@ -65,7 +65,7 @@ decapsulated downlink G-PDU.
   old TEID and drops a late UL G-PDU for it as retired traffic. The eNB retires
   the old local TEID through the normal registry lifecycle.
 
-## Production integration fixes found by D7
+## Production integration fixes from the end-to-end acceptance
 
 1. A Uu UE that reconnects for a Service Request keeps its retained registry
    entry; the multiplexer reuses it instead of calling `registerPeer` again, so
@@ -151,9 +151,9 @@ evidence summary.
   message and 512-UE/1 Gbps acceptance remain out of scope.
 - The simulator READY/DTCH control messages are not 3GPP RRC or NAS.
 
-## D8 stability follow-up
+## Stability follow-up
 
-`docs/user-plane/lte-user-plane-stability.md` records the D8 root causes and fixes for the
+`docs/user-plane/lte-user-plane-stability.md` records the user-plane stability root causes and fixes for the
 sustained-flow stall that followed this phase's first second: AM timers ticked
 per loop instead of per millisecond, the RRC connection completion condition,
 the early DRB reconfiguration, the DRB poll configuration, the drain depths and

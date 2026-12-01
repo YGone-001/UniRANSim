@@ -1,4 +1,4 @@
-# the RLC AM entity work Final Report — LTE RLC AM Entity
+# LTE RLC AM entity
 
 Work order: the RLC AM entity work. Host morun. Branch develop.
 Starting SHA 241947e959893218517959e89bff26fadda23894.
@@ -13,7 +13,7 @@ three timers. Two things are deliberately missing and named below: partial-NACK
 
 ## 1. What was built
 
-`src/lte/rrc-runtime/lte_am.{hpp,cpp}` (new), on top of the the EPS attach programme-B1 codec.
+`src/lte/rrc-runtime/lte_am.{hpp,cpp}` (new), on top of the RLC AM and SRB1 work1 codec.
 
 | Area | Behaviour | Tests |
 |---|---|---|

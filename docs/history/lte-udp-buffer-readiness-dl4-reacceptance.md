@@ -1,4 +1,4 @@
-# the UDP buffer readiness campaign Final Report — Host/EPC UDP Buffer Readiness and Controlled DL4 Re-Acceptance
+# Host/EPC UDP buffer readiness and controlled DL4 re-acceptance
 
 Work order: the UDP buffer readiness campaign, sections 0-18. Host `my-linux`. Branch `develop`.
 
@@ -221,7 +221,7 @@ which is the applied-request readback, not a cap.
 | explicit 4 MiB (tuned host) | 4,194,304 | 8,388,608 | **yes** | 3,641 | 359 |
 | at cap 8 MiB (tuned host) | 8,388,608 | 16,777,216 | yes | 4,000 | 0 |
 
-The 4 MiB request that 19-F-D had to refuse is applied on the tuned host, and it
+The 4 MiB request that the buffer-request work had to refuse is applied on the tuned host, and it
 quadruples what a single burst can hold compared with the old default.
 
 ---
@@ -280,7 +280,7 @@ For 872 Mbps across four flows at 6.1 ms, the in-flight requirement is about
 166 KB per flow (123 segments); the observed 104-108 is close, and the sender is
 neither receive-window limited nor idle. `TcpRetransSegs` rose by 4,019 (A) and
 4,264 (B) against about 6.5 million segments, i.e. 0.06%, versus 0.9-1.2% in
-19-F-C.
+the downlink attribution.
 
 ---
 
@@ -297,7 +297,7 @@ with `UdpRcvbufErrors`:
 | SGW-U (10.10.0.139:2152) | 0 | 0 |
 | host `UdpRcvbufErrors` | +0 | +0 |
 
-For comparison, the 19-F-C baseline lost 27,963 / 3,345 / 1,071 datagrams at
+For comparison, the downlink attribution baseline lost 27,963 / 3,345 / 1,071 datagrams at
 those hops. **`LOSS_CHAIN_RESOLVED`** is claimed on that evidence: every
 relevant socket, both directions of the chain, both runs.
 
@@ -387,7 +387,7 @@ sessions that appeared afterwards and were preserved.
   2 at the end while `mme_session` was 0. With no EPS session there is no UE
   context to hold, so the gauge is treated as stale after the association churn
   of two restarts, not as a live session. It was also observed to move 2 -> 0
-  in 19-F-C after an eNB association change.
+  in the downlink attribution after an eNB association change.
 
 ---
 

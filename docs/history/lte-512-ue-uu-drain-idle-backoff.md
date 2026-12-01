@@ -1,4 +1,4 @@
-# the 512-UE drain and idle-backoff investigation — Final Report
+# 512-UE Uu drain and idle backoff
 
 Date: 2026-11-27 (CI verified 2026-11-30)
 Starting SHA: `bd70b78545d2e50bb8191b42461066b4194db335` (`develop`)
@@ -77,7 +77,7 @@ host-runtime and transport failure:
    PDU in UE 7's trace). The eNB's downlink RLC lost the ACK for its last
    unacknowledged SN, retransmitted 36–44 times and failed. The eNB's DRB RLC
    uses one ACTIVE/FAILED state for both directions, so `OnPdu` then stopped
-   accepting uplink. The UE's TX window could not advance, the the 64/16 backpressure
+   accepting uplink. The UE's TX window could not advance, the 64/16 backpressure
    paused at 63–72 outstanding PDUs and never resumed, and the UE reached
    `max-retx`.
 

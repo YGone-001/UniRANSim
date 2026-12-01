@@ -21,7 +21,7 @@ build: FORCE
 	cp cmake-build-release/libdevbnd.so build/
 	cp tools/nr-binder build/
 
-	@printf "${GREEN}UERANSIM successfully built.${NC}\n"
+	@printf "${GREEN}UniRANSim successfully built.${NC}\n"
 
 test: FORCE
 	cmake -DCMAKE_BUILD_TYPE=Release -G "CodeBlocks - Unix Makefiles" . -B cmake-build-release

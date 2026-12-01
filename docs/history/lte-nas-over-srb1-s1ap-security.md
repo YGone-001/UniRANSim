@@ -1,4 +1,4 @@
-# the NAS-over-SRB1 work Final Report — NAS over SRB1, S1AP and AS Security
+# NAS over SRB1, S1AP and AS security
 
 Work order: the NAS-over-SRB1 work. Host morun. Branch develop.
 Starting SHA 57af18e46edfd8bb90fbdcf9359759d71b623839.
@@ -108,7 +108,7 @@ refused; a missing or empty capability set fails closed.
 
 The command is the first secure downlink PDCP PDU (one-octet SRB header, MAC-I,
 three-octet RRC message) on the real SRB1 socket; the completion is the first
-uplink one. Both were produced and verified by the the initial AS security work procedures; the test
+uplink one. Both were produced and verified by the initial AS security work procedures; the test
 records the transaction identifier 0 and the selected EEA2/EIA2.
 
 ## 12. MAC-I verification
@@ -182,7 +182,7 @@ UEs is not tested; the bridge supports it by association, but no test drives it.
 
 ## 19. Separate-process evidence
 
-Not implemented for this phase. The the EPS attach programme-B2 separate-process RRC establishment
+Not implemented for this phase. The EPS attach programme-B2 separate-process RRC establishment
 still passes; the Attach slice itself runs in one process.
 
 ## 20. Existing EPC and user-plane regression

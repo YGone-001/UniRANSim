@@ -1,4 +1,4 @@
-# the real-EPC integration baseline integration audit
+# Real-EPC integration baseline audit
 
 - Date: 2026-11-25
 - Branch: `develop`
@@ -45,10 +45,10 @@ SGW-U/PGW-U, with real UE IP and real GTP-U F-TEIDs.
   and the live MME. When `uu.port` is configured it owns the production Uu
   socket and the SRB1 bridge.
 - `src/lte/ue/app.cpp` runs the production UE; with a `uu` block it owns the
-  `UuNasTransport`, the DRB12 PDCP, the LTE RLC AM, the TUN and the the user-plane reliability work
+  `UuNasTransport`, the DRB12 PDCP, the LTE RLC AM, the TUN and the user-plane reliability work
   backpressure. The `user-plane` lifecycle attaches, keeps the TUN/DRB and
   accepts an ECM-IDLE release followed by a Service Request restoration.
-- The the user-plane reliability work fixes (1 ms RLC tick cadence, SRB completion, DRB configuration
+- The user-plane reliability work fixes (1 ms RLC tick cadence, SRB completion, DRB configuration
   deferral, t32/ms40/p32 AM, bounded drains, TUN 64/16 backpressure) are in
   `8b54dfe`; CI run `45542203055` is 8/8 success.
 
@@ -61,7 +61,7 @@ real EPC path.
 | Item | Observed |
 |---|---|
 | Install | xCloud Open5GS build at `/usr/local/src/xcloud-5gs/install`; processes started 7 days ago; binaries were deleted after start |
-| Version | Open5GS 2.8.0 (recorded by the Phase 19 campaign) |
+| Version | Open5GS 2.8.0 (recorded by the performance campaign) |
 | MME | `10.10.0.139:36412` SCTP, PLMN 460/02, TAC 1 and 2, GUMMEI group 2 / code 1 |
 | HSS | MongoDB `xcloud`, 1000 subscribers; 460020000000007 exists with K/OPc/AMF matching the designated local config (compared without printing them) |
 | SGW-C / SMF | 127.0.0.3 / 127.0.0.4 internal; SGW-U GTP-U `10.10.0.139:2152` |
@@ -122,6 +122,6 @@ interface or EPC route is added.
    this is the main untested seam. A refusal is recorded, not worked around.
 3. ECM-IDLE/Service Request requires a network context release; the live Open5GS
    MME does not offer a controlled trigger in this environment. If no release
-   can be produced without changing EPC configuration, the real-EPC work-G26 is PARTIAL.
-4. The OCS/charging quota is a hard limit; the the real-EPC work run is bounded to short 30 s
+   can be produced without changing EPC configuration, G26 is PARTIAL.
+4. The OCS/charging quota is a hard limit; the real-EPC work run is bounded to short 30 s
    flows and will stop on a session teardown rather than altering any balance.

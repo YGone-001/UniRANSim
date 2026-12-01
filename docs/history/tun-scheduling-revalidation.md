@@ -1,4 +1,4 @@
-# the scheduling revalidation — Final report
+# UE TUN scheduling runtime revalidation
 
 Quiet-host revalidation of the preserved backpressure-aware UE TUN scheduling
 candidate. Baseline `a7c1930` (CI #100, 9/9). The exact candidate was recovered,
@@ -88,7 +88,7 @@ requires.
 ## 5. Quiet-host gate (the phase's critical requirement)
 
 30 s continuous observation, three 10 s sub-windows, same foreign-CPU accounting
-as 19-F-I-D (UniRANSim, iperf3, tcpdump, isolated mongod and the harness
+as the UE TUN scheduling work (UniRANSim, iperf3, tcpdump, isolated mongod and the harness
 excluded):
 
 | Sub-window | Foreign CPU | Dominant processes |
@@ -111,7 +111,7 @@ indefinite waiting was attempted.
 Because the quiet gate failed before the first pair:
 
 - No pair was attempted; `VALID_AB_PAIR_COUNT = 0`; no throughput, latency or
-  regression number exists for this phase, and none is inferred from 19-F-I-D's
+  regression number exists for this phase, and none is inferred from the UE TUN scheduling work's
   invalidated campaign or from its single valid pair (+3.3 %).
 - `UL4_MEDIAN_PAIRED_GAIN` and `UL4_GOODPUT_ACCEPTANCE` are blocked, not failed.
 - Equal-load latency, UL1, DL4, the 8–16 UE live regression and 512-UE
@@ -204,7 +204,7 @@ no measurement, and they leave every status above unchanged.
 - **`766b6602 docs: record the revalidation evidence and archive status`** —
   the §10 evidence/archive section of this report.
 
-**Why it is labelled developer-added:** 19-F-I-D-R authorises the candidate
+**Why it is labelled developer-added:** the UE TUN scheduling work-R authorises the candidate
 revalidation only. The archive and naming policy were requested separately by
 the owner so the repository can be carried between development devices; they
 are not part of the phase's engineering scope and do not change its verdict.

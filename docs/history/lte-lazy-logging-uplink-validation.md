@@ -1,4 +1,4 @@
-# the lazy-logging uplink validation Final Report — Uplink Lazy-Logging Validation and OCS Evidence Closure
+# Uplink lazy-logging validation and OCS evidence closure
 
 Work order: the lazy-logging uplink validation, sections 0-17. Host `my-linux`. Branch `develop`.
 
@@ -63,7 +63,7 @@ Provenance checks:
   **clean**, so the patch is exactly the diff in the working tree.
 - Guarded binary references `ogs_log_get_domain_level@plt` **2** times; the
   installed original references it **0** times. The guard is genuinely new.
-- Source SHA unchanged from 19-F-G (`7df8ada`), release build, `-O3`.
+- Source SHA unchanged from the lazy-logging work (`7df8ada`), release build, `-O3`.
 
 No source file was rebuilt, modified or reverted in this phase.
 
@@ -179,8 +179,8 @@ goodput. The extra five `omitted=true` interval entries are the pre-test, whose
 
 Consequences:
 
-- the goodput values in 19-F-G are **correct** and need no restatement;
-- the "interval mean" column in 19-F-G section 12.3 (907.80 / 919.52 / 913.06 /
+- the goodput values in the lazy-logging work are **correct** and need no restatement;
+- the "interval mean" column in the lazy-logging work section 12.3 (907.80 / 919.52 / 913.06 /
   921.68 / 885.45 / 911.86) was computed from intervals *starting after 5.0 s*,
   which in this run layout drops the first 5 s of **measured** traffic. It
   should not have been labelled a steady-state mean. It is not used in any
@@ -436,7 +436,7 @@ and a null result there is a stronger statement than a null result in DL4.
 3. TRACE enabled: one bounded check with the guarded binary started as
    `upfd -e trace`, 3-5 s of a single ping from the UE, then restore. Confirms
    the diagnostic line and its formatted address are still emitted when the
-   level allows it. This needs one extra restart and is included in the R1
+   level allows it. This needs one extra restart and is included in the paced-concurrency
    request.
 
 ### 7.7 Traffic budget

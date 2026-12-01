@@ -1,6 +1,6 @@
 # Simulated Uu bearer transport
 
-Phase 18-F-B6-A. `src/lte/rrc-runtime/uu_transport.{hpp,cpp}`.
+the simulated Uu transport and SRB0 work. `src/lte/common/rrc-runtime/uu_transport.{hpp,cpp}`.
 
 This is a **simulator bearer**, not physical radio. It exists so RRC messages can
 travel through RLC instead of over a bespoke RRC-over-UDP shortcut.

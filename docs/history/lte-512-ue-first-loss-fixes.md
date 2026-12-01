@@ -1,4 +1,4 @@
-# the 512-UE first-loss investigation — Final Report
+# 512-UE first-loss fixes
 
 Date: 2026-11-30
 Starting SHA: `79cd715` (`develop`)
@@ -153,7 +153,7 @@ then validated and the final run above passed every level.
 The 50 pps/UE, 60 s measured window, 5 s warmup, 3 s drain, payload,
 sequence/hash/tag and UE counts are unchanged; the socket buffers and
 `rmem_max` (212,992) are unchanged. The 70.2 Mbps capacity point is not a
-1 Gbps claim; single-UE 1 Gbps remains Phase 19.
+1 Gbps claim; single-UE 1 Gbps remains part of the performance work.
 
 ## 7. Git and CI
 
@@ -187,5 +187,5 @@ sequence/hash/tag and UE counts are unchanged; the socket buffers and
 LTE_512_UE_SCALE_ACCEPTED = true
 ```
 
-All 24 conditions in the the first-loss work prompt pass on the recorded evidence, including
+All 24 conditions in the first-loss work prompt pass on the recorded evidence, including
 the exact-SHA GitHub Actions run (9/9 jobs, run 46369946315, §7).

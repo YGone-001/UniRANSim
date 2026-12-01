@@ -1,4 +1,4 @@
-# ECM-IDLE access restoration on the production UE (B6-D5)
+# ECM-IDLE access restoration on the production UE
 
 This is the record of how the production `lte-ue` enters ECM-IDLE with its EPS
 registration and NAS security context intact, and how a UE-initiated Service

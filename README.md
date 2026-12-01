@@ -1,55 +1,245 @@
 <p align="center">
-  <a href="https://github.com/aligungr/UERANSIM"><img src="/.github/logo.png" width="75" title="UERANSIM"></a>
-</p>
-<p align="center">
-<img src="https://img.shields.io/badge/UERANSIM-v3.3.0-blue" />
+<img src="https://img.shields.io/badge/UniRANSim-LTE%20%2B%205G%20NR-blue" />
 <img src="https://img.shields.io/badge/3GPP-R15-orange" />
 <img src="https://img.shields.io/badge/License-AGPL--3.0-green"/>
 </p>
 
-**UERANSIM** <small>(pronounced "ju-i ræn sɪm")</small>, is the open source state-of-the-art 5G UE and RAN (gNodeB)
-simulator. UE and RAN can be considered as a 5G mobile phone and a base station in basic terms. The project can be used for
-testing 5G Core Network and studying 5G System.
+# UniRANSim
 
-UERANSIM introduces the world's first open source 5G-SA UE and gNodeB implementation.
+**UniRANSim** is a radio access network simulator for LTE and 5G NR. It builds
+on the UERANSIM 5G implementation and adds an LTE eNB/UE path with real S1,
+NAS, PDCP/RLC and GTP-U behaviour. Both RATs keep their own protocol
+implementations and state machines; they share build infrastructure, utilities
+and selected components only where the dependency graph justifies it.
 
-## Current Status
+UniRANSim simulates the radio interface in software: NR uses the Radio Link
+Simulation (RLS) transport over UDP, and LTE uses a simulated Uu transport over
+UDP. It does not implement a physical layer, RF scheduling or channel coding.
 
-Basic functionalities of UE and gNodeB are fully functional and ready to use. However some of the features are not complete.
-More details can be found at [Feature Set](https://github.com/aligungr/UERANSIM/wiki/Feature-Set).
+## Product positioning
 
-On the other hand, UERANSIM does not fully provide physical layer. 5G-NR radio interface is partially implemented, and simply simulated over UDP protocol.
+- A test and study platform for LTE EPC and 5G core networks, not a commercial
+  base station or a replacement for real radio hardware.
+- One repository with two explicit RAT owners: `src/nr/` and `src/lte/`.
+- Production-shaped control and user planes where the path is claimed:
+  SCTP/S1AP/NGAP signalling, NAS, EPS bearer handling, PDCP, RLC AM and GTP-U.
+- Evidence-driven: capability flags become true only after code and tests for
+  the specific path exist.
 
-<p align="center">
-<img src="https://img.shields.io/badge/Radio%20Interface-simulated-orange" alt="OS Linux"/>
-<img src="https://img.shields.io/badge/Control%20Plane-functional-green" alt="OS Linux"/>  
-<img src="https://img.shields.io/badge/User%20Plane-functional-green" alt="OS Linux"/>
-</p>
+## Supported radio access technologies
 
-## Documentation
+| RAT | Access node | UE | Radio transport | Core interface |
+|---|---|---|---|---|
+| 5G NR | `nr-gnb` | `nr-ue` | simulated RLS over UDP | NGAP over SCTP to an AMF |
+| LTE | `lte-enb` | `lte-ue` | simulated Uu over UDP | S1AP over SCTP to an MME, S1-U GTP-U |
 
-You can find the documentation on [UERANSIM Wiki](https://github.com/aligungr/UERANSIM/wiki).
+## 5G NR gNB and UE
 
-And, please make sure that you have always the [latest](https://github.com/aligungr/UERANSIM/releases) UERANSIM.
+The NR path provides a 5G SA gNB and UE with RRC, NAS, NGAP, PDU sessions and
+GTP-U user plane. Its behaviour follows the upstream UERANSIM implementation.
+The NR radio interface is simulated over UDP; physical-layer behaviour is not
+modelled.
 
-## Contributing
+## LTE eNB and UE
 
-Any contributions you make are greatly appreciated via [Pull Request](https://github.com/aligungr/UERANSIM/pulls).
+The LTE path provides:
 
-## Supporting
+- S1-MME over real SCTP with S1AP, including Initial Context Setup, E-RAB
+  setup, paging, UE context release and S1 handover message handling.
+- NAS EPS procedures: Attach, Detach, Service Request, EPS AKA and NAS
+  security.
+- Default and dedicated EPS bearers, TFT-based uplink selection and ordered
+  restoration after ECM-IDLE.
+- DRB user plane over PDCP DRB12 and LTE RLC AM, with S1-U GTP-U and a real
+  Linux TUN at the UE.
+- Simulated Uu transport for RRC and user-plane frames between `lte-enb` and
+  `lte-ue`.
 
-You can support UERANSIM by:
+The LTE path has been exercised against Open5GS with production binaries.
+Connected-mode S1 handover, live-radio execution and live handover security
+remain deferred; see the capability truth in `AGENTS.md`.
 
-- Starring the GitHub repository,
-- Donating on [Open Collective](https://opencollective.com/UERANSIM)
-- Creating pull requests, submitting bugs, suggesting new features or documentation updates.
+## Current implementation status
 
-## License
+| Area | Status | Notes |
+|---|---|---|
+| NR gNB/UE core procedures | Implemented | Upstream UERANSIM behaviour, simulated radio |
+| LTE Attach/Detach/Service Request over SRB1 | Accepted | Production UE, real EPS registration evidence |
+| LTE default and dedicated bearers | Accepted | TFT, ordered restoration, QoS identity |
+| LTE DRB user plane (PDCP/RLC AM/GTP-U/TUN) | Accepted | Multi-process end-to-end acceptance |
+| LTE ECM-IDLE paging restoration | Accepted | Real PCCH paging and Service Request |
+| LTE 512-UE isolated scalability | Accepted | Isolated EPC; separate 256-UE shared-EPC campaign |
+| LTE S1 handover (isolated simulator) | Implemented, bounded | Stops at the isolated core-path boundary |
+| Live S1 handover with a real MME/eNB | Deferred | Capability flags remain false |
+| AS security mode activation in a live carrier | Partial | Codec and procedure present; no live RRC carrier |
+| Single-UE 1 Gbps | Not achieved | Highest accepted result remains below the target |
+| UE TUN scheduling runtime validation | Deferred | Blocked on host co-tenancy, not hardware capacity |
+| Physical layer | Not implemented | Radio is simulated, never RF |
 
-Copyright (c) 2027 ALİ GÜNGÖR.
+## Architecture overview
 
-All source code and related files including documentation and wiki pages are
-dual licensed with [AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.en.html) and a commercial license.
+```text
+src/
+├── apps/                 Executable entrypoints
+│   ├── nr-gnb/           nr-gnb
+│   ├── nr-ue/            nr-ue
+│   ├── nr-cli/           nr-cli
+│   ├── lte-enb/          lte-enb
+│   └── lte-ue/           lte-ue
+├── nr/                   5G NR implementation
+│   ├── gnb/
+│   └── ue/
+├── lte/                  LTE implementation
+│   ├── enb/
+│   ├── ue/
+│   └── common/           RRC, RRC runtime, security, radio link, user plane, TFT
+├── asn/                  Generated and hand-maintained ASN.1 codecs
+├── lib/                  Shared protocol and platform libraries
+├── utils/                Configuration, logging, utility code
+├── ext/                  Vendored third-party libraries
+└── integrations/devbnd/  Developer binder integration
+```
+
+`docs/architecture/source-tree.md` records ownership, dependencies and the rules
+for adding RAT-specific or shared modules.
+
+## Build prerequisites
+
+- CMake 3.17 or newer.
+- A C++17 compiler (GCC or Clang).
+- `libsctp` development headers.
+- Linux for SCTP, TUN and the privileged integration tests.
+- Optional: `iproute2`, `tcpdump` and `iperf3` for the network acceptance tests.
+
+## Build instructions
+
+```bash
+make build
+make test
+```
+
+`make build` produces the run binaries under `build/`:
+
+- `nr-gnb`, `nr-ue`, `nr-cli`
+- `lte-enb`, `lte-ue`
+- `libdevbnd.so`
+
+A direct CMake build is also supported:
+
+```bash
+cmake -S . -B cmake-build-release -DCMAKE_BUILD_TYPE=Release
+cmake --build cmake-build-release --parallel
+```
+
+Build options:
+
+- `UNIRANSIM_SANITIZE=address,undefined` builds with sanitizers.
+- `UNIRANSIM_COVERAGE=ON` instruments the first-party libraries for coverage.
+- The legacy `UERANSIM_SANITIZE` and `UERANSIM_COVERAGE` names are accepted as
+  deprecated compatibility aliases; conflicting explicit values fail the
+  configure step.
+
+## Configuration
+
+Example configurations live in `config/`. LTE and NR applications read YAML
+files passed with `-c`. Private laboratory configurations use
+`config/*.local.yaml`; they are git-ignored and must never be committed.
+
+Typical runs:
+
+```bash
+./build/nr-gnb -c config/open5gs-gnb.yaml
+./build/nr-ue  -c config/open5gs-ue.yaml
+./build/lte-enb -c config/open5gs-lte-enb.yaml
+./build/lte-ue  -c config/open5gs-lte-ue.yaml
+```
+
+## Executable descriptions
+
+| Executable | Role |
+|---|---|
+| `nr-gnb` | 5G NR gNodeB with NGAP, RRC and GTP-U |
+| `nr-ue` | 5G NR UE with NAS, RRC and a TUN interface |
+| `nr-cli` | Command-line control of running NR nodes |
+| `lte-enb` | LTE eNB with S1AP, NAS pass-through, E-RAB and S1-U |
+| `lte-ue` | LTE UE with NAS/ESM, PDCP, RLC AM, DRB and a TUN interface |
+| `libdevbnd.so` | LD_PRELOAD developer binder for local integration |
+
+Executable names are stable because they describe the node role.
+
+## Testing and CI
+
+The test binary is `cmake-build-release/nr-tests`, driven by `ctest`. Local
+entry points:
+
+```bash
+make test
+./cmake-build-release/nr-tests --no-version --test-case="lte/drb/*"
+```
+
+CI runs nine jobs on the exact pushed commit: GCC and Clang builds, ASan+UBSan,
+coverage, the production UE EPS lifecycle, the deterministic DRB user plane,
+the multi-process privileged TUN user plane, the privileged LTE mobility TUN
+integration, and the harness resource tests.
+
+Privileged cases require root, a real `/dev/net/tun` and a private network
+namespace:
+
+```bash
+sudo unshare --net -- bash -c '
+  ip link set lo up
+  export UNIRANSIM_RUN_PRIVILEGED_TUN_TESTS=1
+  ./build/nr-tests --no-skip --test-case="<exact title>"
+'
+```
+
+## Documentation index
+
+| Topic | Location |
+|---|---|
+| Source tree and ownership | `docs/architecture/source-tree.md` |
+| Architecture records | `docs/architecture/` |
+| Protocol records | `docs/protocols/` |
+| User-plane records | `docs/user-plane/` |
+| Performance records | `docs/performance/` |
+| Operations and live EPC | `docs/operations/` |
+| Historical engineering records | `docs/history/README.md` |
+| Agent and development rules | `AGENTS.md` |
+
+## Development roadmap
+
+- Validate the preserved UE TUN scheduling candidate in a quiet host window.
+- Continue toward sustained single-UE 1 Gbps uplink and downlink.
+- Keep LTE and NR protocol implementations separate while making shared
+  ownership explicit.
+- Extend live EPC interoperability only behind a fresh, separately scoped
+  authorization.
+- Add RAT-specific modules under `src/nr/` or `src/lte/`; add a component to
+  `src/lte/common/` only when both LTE eNB and LTE UE use it.
+
+## Upstream project lineage
+
+UniRANSim is derived from **UERANSIM**, the open-source 5G UE and gNodeB
+simulator created by Ali Güngör:
+
+- Upstream project: <https://github.com/aligungr/UERANSIM>
+- Upstream version this tree is based on: UERANSIM v3.3.0
+- UniRANSim is not an independently authored implementation from scratch. The
+  upstream copyright notices, license headers and provenance remain in place.
+
+The LTE implementation and the RAT-oriented source layout are additions made
+in this repository.
+
+## License and attribution
+
+Copyright (c) 2027 ALİ GÜNGÖR and UniRANSim contributors.
+
+All source code and related files, including documentation, are dual licensed
+under [AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.en.html) and a commercial
+license, following the upstream UERANSIM licensing terms. See `LICENSE` and
+`CONTRIBUTING.md` for the binding text.
 
 > [!WARNING]
-> Closed-source commercial usage of UERANSIM may **not** be permitted with the AGPL-3.0. If that license is not compatible with your use case, please contact [ueransim@gmail.com](mailto:ueransim@gmail.com) to buy a commercial license.
+> Closed-source commercial usage may **not** be permitted under AGPL-3.0. If
+> that license is not compatible with your use case, contact the upstream
+> project owner as described in the upstream licensing terms.

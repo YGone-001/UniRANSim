@@ -1,4 +1,4 @@
-# the RLC AM compatibility audit Final Report — LTE/NR RLC AM Compatibility Audit
+# LTE/NR RLC AM compatibility audit
 
 Work order: the RLC AM compatibility audit. Host morun. Branch develop.
 Baseline 241947e959893218517959e89bff26fadda23894. **Worktree unchanged; no
@@ -13,7 +13,7 @@ structure, SN arithmetic, timers and the segmentation helpers, but I did not
 finish tracing every encoder call path in `entity_am.cpp`. Gates that depend on
 that trace are marked PARTIAL, not PASS.
 
-## 1. LTE codec audit (B6B1R1-G2, G3)
+## 1. LTE codec audit
 
 `src/lte/rrc-runtime/rlc_am.{hpp,cpp}`, 5 test cases / 44 assertions,
 `test/lte/rlc_am.cpp`.
@@ -30,7 +30,7 @@ Codec limitations, recorded rather than hidden:
 1. 10-bit SN only; no 16-bit profile and no 15-bit LI (refused, not silently
    accepted).
 2. The LI sum check allows `sum < data length` (the last element has no LI);
-   `sum > length` is refused. This is the rule I had to correct during the EPS attach programme-B1,
+   `sum > length` is refused. This is the rule I had to correct during the RLC AM and SRB1 work1,
    and it is the one a reviewer should re-check first.
 3. The E-bit semantics of the extension chain follow the addendum's "E + LI"
    element order. The standard's octet-level framing is described as "LI + E" in

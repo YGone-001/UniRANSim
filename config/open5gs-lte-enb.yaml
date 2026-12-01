@@ -3,7 +3,7 @@ mcc: '460'
 mnc: '02'
 enbId: 0x19B
 tac: 1
-enbName: UERANSIM-lte-enb
+enbName: UniRANSim-lte-enb
 
 # Laboratory S1-MME address on the Ubuntu Open5GS host.
 s1apIp: 192.168.64.128
@@ -21,7 +21,7 @@ maxUes: 8
 pagingDrx: 128
 
 # LTE-only UDP transport for transparent UE NAS PDUs. It is intentionally
-# separate from UERANSIM's NR radio-link sessions.
+# separate from UniRANSim's NR radio-link sessions.
 ueLink:
   address: 127.0.0.1
   port: 4998

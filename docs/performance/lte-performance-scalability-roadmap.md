@@ -2,7 +2,7 @@
 
 **Document status: `PERF-P2 ACCEPTED - PERF-P1 DL 947 MBPS - PGW-U ONE-CORE CEILING`**
 
-Phase 19-A audited the architecture, established the current hard limits,
+The performance architecture audit the architecture, established the current hard limits,
 implemented the reproducible isolated capacity harness and the opt-in
 instrumentation, and prepared the benchmark profiles. It did **not** achieve
 either goal: PERF-P1 and PERF-P2 both remain unmeasured against a real EPC and
@@ -30,7 +30,7 @@ forwarding through actual Linux TUN interfaces and real GTP-U tunnels.
 Two performance questions follow naturally from that and are **not answered
 here**:
 
-| Workstream | Goal | Status after Phase 19-A |
+| Workstream | Goal | Status after the architecture audit |
 |---|---|---|
 | **PERF-P1** | Single LTE UE sustained user-plane throughput approaching **1 Gbps** | **NOT MEASURED** — harness and profiles ready; `REAL_1GBPS_BENCHMARK_BLOCKED_AUTHORIZATION` |
 | **PERF-P2** | **512** concurrent LTE UEs authenticated, registered and retained | **NOT MEASURED** — isolated harness holds 512 contexts; `REAL_512_UE_ACCEPTANCE_BLOCKED_AUTHORIZATION` |
@@ -120,7 +120,7 @@ Areas to investigate when — and only when — P1 is authorised. **None of thes
 implemented in the current phase, and none may be changed merely because it
 appears in this list.**
 
-The first item has now been measured rather than assumed. Phase 19-F-B measured
+The first item has now been measured rather than assumed. The receive-path work measured
 the real UE downlink receive loop at the rate the accepted DL4 profile offers:
 about 61,400 frames per second at a median 30.3% of one core for the
 one-frame-per-turn loop, against a single-core ceiling of 244,814-287,274 frames
@@ -131,7 +131,7 @@ least 4.0x measured headroom; the remaining downlink candidates are EPC-side.
 The record is `docs/performance/lte-downlink-receive-performance.md`.
 
 - Number of packets processed per event-loop iteration, and the latency cost of
-  the current one-packet-at-a-time model. **Measured (19-F-B): 4.9 us per frame
+  the current one-packet-at-a-time model. **Measured in the earlier receive-path work: 4.9 us per frame
   at 62,000 pps, 1.8 us of it in decode, validation and the TUN write; not the
   downlink limit.**
 - UDP radio-link packet handling, including per-datagram syscalls.
@@ -153,7 +153,7 @@ The record is `docs/performance/lte-downlink-receive-performance.md`.
 
 ### 2.5 Downlink: what the real EPC actually limits
 
-Phase 19-F-C measured four 60 s DL4 profiles against the real EPC with per-flow
+The downlink attribution measured four 60 s DL4 profiles against the real EPC with per-flow
 TCP state on both ends and per-socket UDP accounting:
 
 | S1-U / UE radio receive buffer | Receiver goodput | Loss point |
@@ -183,7 +183,7 @@ explicit receive buffer: `s1u.receiveBufferBytes` for the shared eNB S1-U socket
 the historical behaviour. A request the kernel caps is refused with the
 requested and effective values, never reported as applied.
 
-This is capability, and Phase 19-F-E later measured it under a separate host
+This is capability, and The authorized buffer experiments later measured it under a separate host
 authorization. The record is `docs/performance/lte-udp-receive-buffer-tuning.md`.
 
 ### 2.7 Downlink after the receive-buffer campaign
@@ -211,7 +211,7 @@ Mbps sustained, 985.66 Mbps best second, still zero drops, PGW-U still 92.2%
 average and 99% peak. The rebuild is worth +8.6% and does not move the wall:
 the same 92% of a core now carries more packets.
 
-A profile of that thread (Phase 19-F-F) shows where the time goes: 75% of the
+A profile of that thread (the PGW-U profile) shows where the time goes: 75% of the
 samples are the kernel side of one `read`/`write` and one `sendto` per packet
 (`sendto` 44.7%, TUN `write` 17.8%, TUN `read` 7.2%, `epoll_wait` 3.4%,
 `recvfrom` 1.9%), while libogspfcp, libogsgtp and the upfd logic together are
@@ -281,7 +281,7 @@ second into the run. The 60-second acceptance was therefore stopped before its
 first measured interval. The two-direction matrix also needs 1.85 GB more OCS
 quota than the 120 GB reserve leaves free.
 
-### 2.9 Phase 19-F-H-R: first-burst attribution of the nine SGW-U drops
+### 2.9 SGW-U first-burst attribution of the nine SGW-U drops
 
 The nine SGW-U drops that stopped the 2026-11-18 run are confirmed as a real,
 attributable loss event (`SGWU_FIRST_BURST_DROPS_OBSERVED`). The mechanism behind
@@ -475,7 +475,7 @@ the isolation requirements of §2.3 (P1) or the acceptance definitions of §3.3
 
 ---
 
-## 6. Phase 19-A baseline state
+## 6. Performance baseline state
 
 ### 6.1 Current hard limits
 
@@ -524,7 +524,7 @@ for the exact commands and classification rules.
 
 ---
 
-## 7. Phase 19-B capacity foundation
+## 7. Capacity foundation
 
 The 64-UE configuration ceiling is gone: `maxUes` accepts `1..512` and the
 production registry holds 512 independent contexts with exact-bound refusal,
@@ -538,9 +538,9 @@ untouched. PERF-P1 is unchanged and independent.
 
 ---
 
-## 8. Phase 19-C runtime evidence
+## 8. UE runtime evidence
 
-Phase 19-C measured the actual `lte-ue` executable and the production radio
+The runtime-evidence work measured the actual `lte-ue` executable and the production radio
 receive path. It did not measure real EPC throughput or real EPS registration.
 
 ### 8.1 What was executed
@@ -576,11 +576,11 @@ pre-authentication runtime. The decision does not cover post-authentication TUN
 devices, bearer state or user-plane cost, which remain
 `BLOCKED_AUTHORIZATION`. A multiplexed LTE UE runtime is **not** implemented.
 
-### 8.4 Status after Phase 19-C
+### 8.4 Current status
 
 | Milestone | Status |
 |---|---|
-| PERF-P2 isolated 512-context capacity | `ISOLATED_512_CONTEXTS_ACCEPTED` (Phase 19-B) |
+| PERF-P2 isolated 512-context capacity | `ISOLATED_512_CONTEXTS_ACCEPTED` (the capacity-foundation work) |
 | PERF-P2 512 production radio endpoints | `ISOLATED_512_RADIO_CONTEXTS_ACCEPTED` |
 | PERF-P2 512 real UE processes | `LTE_512_PROCESS_FLEET_FEASIBLE` (pre-authentication) |
 | PERF-P2 512 authenticated EPS registrations | `REAL_512_UE_BLOCKED_AUTHORIZATION` (superseded by the real Attach campaign) |
@@ -591,7 +591,7 @@ devices, bearer state or user-plane cost, which remain
 The next independent performance phase should be a bounded single-UE throughput
 campaign (PERF-P1), not more registration-framework development. The 512-UE
 registration campaign subsequently ran in the real Attach campaign; see section 9.
-See `docs/performance/lte-ue-runtime-scalability.md` for the Phase 19-C evidence record.
+See `docs/performance/lte-ue-runtime-scalability.md` for the runtime-evidence record.
 
 ---
 

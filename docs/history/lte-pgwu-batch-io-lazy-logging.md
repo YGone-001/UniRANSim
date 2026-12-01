@@ -1,4 +1,4 @@
-# the PGW-U batch and logging work Final Report — PGW-U UDP Batch I/O and Lazy Per-Packet Logging
+# PGW-U UDP batch I/O and lazy per-packet logging
 
 Work order: the PGW-U batch and logging work, sections 0-21. Host `my-linux`. Branch `develop`.
 
@@ -95,7 +95,7 @@ appears in the session table.
 | **upfd** | **884396** | 18 Nov 13:57:40 | 2 |
 
 At the start of the phase `upfd` was PID 629097, the same process measured in
-19-F-F. It was restarted five times during the A/B campaign (four binary swaps
+the PGW-U profiling work. It was restarted five times during the A/B campaign (four binary swaps
 plus the final restore), and the table above shows the process running now:
 the original binary, `/proc/884396/exe` = `94b4347913122ceb`, socket still at the
 4 MiB budget it inherited at creation (`rb4194304`, as is the SGW-U; the SMF
@@ -353,7 +353,7 @@ Medians: original 917.72 Mbps goodput, 3.130 G cycles/s, 3.272 G instructions/s,
 
 UDP drops were **zero at all five sampled sockets in every run** (26 samples per
 run), so no arm was penalised by a buffer event, and retransmissions
-(861-1,375) are in the same band as the 19-F-E campaign.
+(861-1,375) are in the same band as the authorized buffer campaign.
 
 ### 12.4 What the numbers say
 

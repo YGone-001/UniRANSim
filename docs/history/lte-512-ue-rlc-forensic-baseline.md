@@ -1,4 +1,4 @@
-# the 512-UE drain and idle-backoff investigation — Forensic Baseline
+# 512-UE RLC forensic baseline
 
 Date: 2026-11-27
 Starting SHA: `bd70b78545d2e50bb8191b42461066b4194db335` (`develop`)
@@ -25,7 +25,7 @@ Per-UE RLC/Uu tracing was enabled for UEs 1–8, 64, 128, 256, 384 and 512 with
 a 60,000-event cap per side, a 4,096-event ring and `full` mode. The trace is
 opt-in; it did not change any RLC parameter.
 
-The paced gate was the the activity-aware scheduling work profile: 8 active UEs (1–8), 50 pps/UE, 5 s warmup,
+The paced gate was the activity-aware scheduling work profile: 8 active UEs (1–8), 50 pps/UE, 5 s warmup,
 60 s measured window, 3 s drain, 1372-byte payload:
 
 ```

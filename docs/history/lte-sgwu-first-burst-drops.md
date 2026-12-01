@@ -1,4 +1,4 @@
-# the SGW-U drop attribution Final Report — SGW-U First-Burst Drop Attribution
+# SGW-U first-burst drop attribution
 
 Work order: the SGW-U drop attribution, sections 0-18. Host `morun`. Branch `develop`.
 Starting SHA `49153cc237fe6cef37256eb68d3037991cc37767`.
@@ -195,7 +195,7 @@ restart.
 
 The nine drops are still on the SGW-U counter because the socket has not been
 recreated since 2026-11-17 15:38; nothing has been dropped since. The PGW-U is
-back at its 4 MiB baseline (the 16 MiB Gate B setting was reverted in 19-F-H).
+back at its 4 MiB baseline (the 16 MiB Gate B setting was reverted in the single-UE performance work-H).
 No campaign eNB or UE is running, so two of the five previously monitored sockets
 do not exist. PIDs and endpoints were re-read here, not copied from the previous
 report.
@@ -499,7 +499,7 @@ The six MME-UEs are control-plane registrations (the last events in `mme.log`
 are attach attempts from an IMSI that the HSS rejects).
 
 Nothing was detached, deleted, restarted, reconfigured or charged. No MME, SMF,
-SGW-C, SGW-U or PGW-U process was restarted (PIDs identical to the 19-F-H
+SGW-C, SGW-U or PGW-U process was restarted (PIDs identical to the single-UE performance H
 baseline for MME/SGW-C/SGW-U/SMF/OCS; UPF uptime 15:58 predates this phase). No
 GTP-U socket setting was changed. No SGW-U restart was attempted, and the
 section 4.1 finding shows why that matters: a restart today would shrink the
@@ -595,7 +595,7 @@ and used exactly that. The gate record is:
 The experiment in section 16 needs, separately and explicitly:
 
 1. **Live-traffic approval** for one 10 s uplink run at 0.9 Gbps on IMSI
-   460020000000400, with the 19-F-H stop rule (abort on the first drop).
+   460020000000400, with the single-UE performance H stop rule (abort on the first drop).
 2. **Read-only profiling approval** for the running SGW-U process (no ptrace, no
    `perf`, no code change - only `/proc` reads at 200 Hz).
 3. **Budget approval** for ~1.45 GB charged against the 15.37 GB headroom.
@@ -713,7 +713,7 @@ carries the record; the offline experiments ran against this host's test
 namespaces, never in CI, and no real-EPC throughput was executed in Actions.
 
 `docs/history/` and `artifacts/` remain Git-excluded; raw artifacts stay local in
-`/tmp/phase19-fh/` (phase 19-F-H) and `/tmp/phase19-fhr/` (this phase: `rx.c`,
+`/tmp/phase19-fh/` (the performance work-H) and `/tmp/phase19-fhr/` (this phase: `rx.c`,
 `tx.c`, `case.sh`, `sampler.py`, per-case `.rx/.tx/.sample/.drops`).
 
 ---

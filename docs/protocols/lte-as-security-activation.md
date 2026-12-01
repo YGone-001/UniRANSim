@@ -1,6 +1,6 @@
 # LTE initial AS security mode procedure
 
-Phase 18-F-B5 turns the Phase 18-F-B4 key hierarchy into an initial AS security
+The initial AS security mode work turns the AS security key hierarchy into an initial AS security
 mode procedure: algorithm negotiation, the three TS 36.331 SecurityMode
 messages, and the PDCP protection that carries them.
 
@@ -55,7 +55,7 @@ a truncated PDU, or an algorithm identity above 3 does not decode.
 
 ## 3. PDCP security: two bearer profiles
 
-Phase 18-F-B5-R1 corrected this section. The B5 text below the heading used one
+A correction to this section. The original text below the heading used one
 PDU shape for every bearer and stated that the MAC-I is never ciphered; both are
 wrong for LTE. `PdcpSecurityEntity` now has two explicit profiles.
 
@@ -92,7 +92,7 @@ PDU    = header || data
 The value handed to EEA/EIA is the **radio bearer identity minus one**
 (TS 36.323 6.3.5, TS 33.401 5.1.3.2): SRB1 → BEARER 0, SRB2 → 1, DRB 3 → 2.
 `RadioBearerIdentity` holds the RB identity and `BearerField()` produces the
-algorithm input, so the two numbers cannot drift apart. B5 passed `1` for SRB1
+algorithm input, so the two numbers cannot drift apart. The original profile passed `1` for SRB1
 and its pinned MAC-I was therefore for the wrong bearer; it has been
 recalculated (section 3.4).
 
@@ -170,9 +170,9 @@ destruction. `ApplyAsAlgorithms` adds the negotiated algorithm set; it does not
 make the context "active" in any protocol sense - that is the state machine's
 job.
 
-## 5.1 UP integrity capability audit (Phase F)
+## 5.1 UP integrity capability audit
 
-The B5 report justified having no K_UPint by "this profile is not a Relay Node".
+The earlier report justified having no K_UPint by "this profile is not a Relay Node".
 That is not sufficient: TS 36.331 Release 18 also carries a UE capability for
 user-plane integrity protection.
 

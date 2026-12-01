@@ -12,7 +12,7 @@ encoded with **Aligned** PER (APER). The layers nest:
 ```
 3GPP TS 36.331 RRC ASN.1
         |
-        v   UPER        src/lte/rrc/rrc_handover.cpp (asn1c-generated types)
+        v   UPER        src/lte/common/rrc/rrc_handover.cpp (asn1c-generated types)
 LTE RRC message octets
         |
         v   OCTET STRING inside a 36.413 container
@@ -76,7 +76,7 @@ asn1c -fcompound-names -pdu=all -findirect-choice -fno-include-deps \
 
 ## 4. What the codec produces
 
-`src/lte/rrc/rrc_handover.{hpp,cpp}`.
+`src/lte/common/rrc/rrc_handover.{hpp,cpp}`.
 
 ### 4.1 Source to target
 
@@ -153,7 +153,7 @@ Handover Required and dissecting the frame, tshark decodes the container as
 `Malformed`. That is the correct dissection of what this repository currently
 sends, and it is why the S1AP-container capability stays false.
 
-Closing it is Phase 18-F-B2 work: a 36.413 codec for the two container
+Closing it is the S1AP transparent container work work: a 36.413 codec for the two container
 SEQUENCEs, which also needs `uE-HistoryInformation` (real UE history) and
 `targetCell-ID` from the source, not invented values.
 
@@ -184,7 +184,7 @@ container is not a handover.
   container, the wrong message type, a flipped octet, and out-of-range inputs;
 * the semantic check that a valid container does not make a handover executable.
 
-## 8. The container layer around the RRC message (Phase 18-F-B2)
+## 8. The container layer around the RRC message (the S1AP transparent container work)
 
 The RRC message is not the transparent container. TS 36.413 defines a SEQUENCE
 around it, and `src/lte/enb/transparent_container.{hpp,cpp}` is that SEQUENCE,
@@ -213,12 +213,12 @@ profile carries the mandatory fields plus `subscriberProfileIDforRFP`;
 whose e-UTRAN alternative carries `global-Cell-ID`, `cellType` (a `Cell-Size`
 enumeration) and `time-UE-StayedInCell` (INTEGER 0..4095).
 
-### 8.3 A defect found in the B1 layer
+### 8.3 A defect found in the RRC message layer
 
 TS 36.331 V15.6.0 defines `HandoverCommand-r8-IEs.handoverCommandMessage` as
 `OCTET STRING (CONTAINING DL-DCCH-Message)`: the octet string holds a
 `DL-DCCH-Message` whose `c1` carries the `rrcConnectionReconfiguration`.
-Phase 18-F-B1's `EncodeHandoverCommand` stores the bare reconfiguration in that
+the LTE RRC handover codec work's `EncodeHandoverCommand` stores the bare reconfiguration in that
 field.
 
 That codec and its pinned vectors are preserved untouched as historical

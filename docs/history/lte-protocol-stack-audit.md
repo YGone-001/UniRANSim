@@ -1,10 +1,10 @@
-# the EPS attach programme — Audit and Status Report (No Implementation)
+# EPS Attach programme audit and status
 
 Work order: the EPS attach programme. Host `morun`. Branch `develop`.
 Starting SHA `c5e5cd5794169481a44ac928f3561fc9978538e1` (unchanged).
 
 **Verdict: `NOT_IMPLEMENTED_SCOPE_EXCEEDS_SESSION`.** The repository and the
-required baseline are verified, and the Phase A audit the work order demands
+required baseline are verified, and the an initial audit the work order demands
 first is complete. No source file was changed, no capability was turned on, and
 no partial runtime was left in the tree.
 
@@ -41,7 +41,7 @@ master  4f45e18f80b0684f7d6e29f1fea0f579e9243d68   (frozen)
 status  clean, no change made
 ```
 
-the AS security context work key derivation, the initial AS security work algorithm selection and SecurityMode codecs, and the initial AS security work-R1
+the AS security context work key derivation, the initial AS security work algorithm selection and SecurityMode codecs, and the initial AS security work
 SRB/DRB PDCP profiles are all present and their tests pass (899/899 in the last
 recorded run).
 
@@ -94,7 +94,7 @@ path that the existing tests use.
 2. RLC TM for SRB0 and RLC AM for SRB1 (5-bit SN, segmentation, STATUS,
    retransmission, duplicate detection, entity release) with its own tests.
 3. RRC connection messages and the UE/eNB state machines.
-4. A per-UE PDCP SRB1 entity bound to the the initial AS security work-R1 profile and the AS context.
+4. A per-UE PDCP SRB1 entity bound to the initial AS security work profile and the AS context.
 5. NAS delivery through RRCConnectionSetupComplete, with the legacy link kept
    only for regression.
 6. Initial AS security activation over SRB1.
@@ -124,7 +124,7 @@ Each of those is a phase-sized unit on its own.
 ## 6. Capability boundary
 
 Nothing changed. `AS_KEY_DERIVATION_READY`, `AS_ALGORITHM_SELECTION_READY`,
-`AS_SMC_CODEC_READY` and the PDCP library capabilities keep their the initial AS security work-R1 values;
+`AS_SMC_CODEC_READY` and the PDCP library capabilities keep their the initial AS security work values;
 `AS_SMC_RUNTIME_READY`, `AS_INITIAL_SECURITY_ACTIVATION_READY`,
 `HANDOVER_SECURITY_READY`, `UE_RADIO_EXECUTION_READY` and
 `LIVE_HANDOVER_EXECUTION_READY` stay **false**, because the runtime carrier this

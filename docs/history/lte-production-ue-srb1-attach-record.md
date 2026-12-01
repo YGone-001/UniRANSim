@@ -1,4 +1,4 @@
-# the SRB1 attach work Final Report — Production UE SRB1 Attach
+# Production UE SRB1 Attach
 
 Work order: the SRB1 attach work. Host morun. Branch develop.
 Starting SHA 8899496ba1591dbd4db9664c6db6e91ef88ed689.
@@ -24,7 +24,7 @@ CORE_NETWORK_RESTORATION             = NOT_APPLICABLE
 The Attach exchange now runs on the production `lte-ue` executable against a
 second operating-system process. It is a deterministic MME, not Open5GS, and no
 user-plane traffic crossed SRB1. `ENGINEERING_CODE_DELIVERY` stays
-PARTIALLY_ACCEPTED because gate the SRB1 attach work-G20 covers only part of the failure matrix;
+PARTIALLY_ACCEPTED because gate G20 covers only part of the failure matrix;
 the exact-SHA CI is green (run 45342529050 on cfa3126).
 
 ## 1. Starting and final SHA
@@ -190,33 +190,33 @@ remains NOT_READY because the other prerequisites are still false.
 
 | Gate | Status |
 |---|---|
-| the SRB1 attach work-G1 Exact baseline and Git state | PASS |
-| the SRB1 attach work-G2 NAS_DOWNLINK unified entry | PASS - one lambda, both transports |
-| the SRB1 attach work-G3 Legacy NAS compatibility | PASS |
-| the SRB1 attach work-G4 UuNasTransport owned by the production app | PASS |
-| the SRB1 attach work-G5 Uu configuration reused | PASS |
-| the SRB1 attach work-G6 RRC before the first NAS | PASS |
-| the SRB1 attach work-G7 SetupComplete carries the real Attach Request | PASS |
-| the SRB1 attach work-G8 Later NAS uses ULInformationTransfer | PASS - 3 uplink transports |
-| the SRB1 attach work-G9 Downlink callback into the unified entry | PASS |
-| the SRB1 attach work-G10 Production uplink path | PASS |
-| the SRB1 attach work-G11 Pump/Tick integrated | PASS |
-| the SRB1 attach work-G12 No silent legacy fallback | PASS - unreachable-peer case |
-| the SRB1 attach work-G13 No duplicate NAS send or handling | PASS - exact 1/3 counts |
-| the SRB1 attach work-G14 Transport lifecycle | PASS - RAII, clean SIGTERM, ASan |
-| the SRB1 attach work-G15 NAS security integration | PASS - EIA2 MAC both directions |
-| the SRB1 attach work-G16 AS security path | PASS - RRC SMC, KeNB at COUNT 0 |
-| the SRB1 attach work-G17 Two-process RRC | PASS |
-| the SRB1 attach work-G18 Two-process NAS both directions | PASS |
-| the SRB1 attach work-G19 Deterministic EPS Attach | PASS - deterministic MME only |
-| the SRB1 attach work-G20 Error and release paths | PARTIAL - unreachable peer, shutdown, bind failure and replay handling exist; duplicate downlink, mid-procedure peer exit, wrong-address variant and injected security failure are not separately executed |
-| the SRB1 attach work-G21 Legacy regression | PASS |
-| the SRB1 attach work-G22 LTE/NR regression | PASS |
-| the SRB1 attach work-G23 GCC/Clang/Sanitizer/Coverage | PASS |
-| the SRB1 attach work-G24 AGENTS and documentation | PASS |
-| the SRB1 attach work-G25 Capability governance | PASS |
-| the SRB1 attach work-G26 Exact-SHA GitHub CI | PASS - run 45342529050 on cfa3126, 5/5 |
-| the SRB1 attach work-G27 Final report | PASS |
+| G1 Exact baseline and Git state | PASS |
+| G2 NAS_DOWNLINK unified entry | PASS - one lambda, both transports |
+| G3 Legacy NAS compatibility | PASS |
+| G4 UuNasTransport owned by the production app | PASS |
+| G5 Uu configuration reused | PASS |
+| G6 RRC before the first NAS | PASS |
+| G7 SetupComplete carries the real Attach Request | PASS |
+| G8 Later NAS uses ULInformationTransfer | PASS - 3 uplink transports |
+| G9 Downlink callback into the unified entry | PASS |
+| G10 Production uplink path | PASS |
+| G11 Pump/Tick integrated | PASS |
+| G12 No silent legacy fallback | PASS - unreachable-peer case |
+| G13 No duplicate NAS send or handling | PASS - exact 1/3 counts |
+| G14 Transport lifecycle | PASS - RAII, clean SIGTERM, ASan |
+| G15 NAS security integration | PASS - EIA2 MAC both directions |
+| G16 AS security path | PASS - RRC SMC, KeNB at COUNT 0 |
+| G17 Two-process RRC | PASS |
+| G18 Two-process NAS both directions | PASS |
+| G19 Deterministic EPS Attach | PASS - deterministic MME only |
+| G20 Error and release paths | PARTIAL - unreachable peer, shutdown, bind failure and replay handling exist; duplicate downlink, mid-procedure peer exit, wrong-address variant and injected security failure are not separately executed |
+| G21 Legacy regression | PASS |
+| G22 LTE/NR regression | PASS |
+| G23 GCC/Clang/Sanitizer/Coverage | PASS |
+| G24 AGENTS and documentation | PASS |
+| G25 Capability governance | PASS |
+| G26 Exact-SHA GitHub CI | PASS - run 45342529050 on cfa3126, 5/5 |
+| G27 Final report | PASS |
 
 ## 8. Exact-SHA CI
 
@@ -247,7 +247,7 @@ Open5GS Attach or SRB1 user plane was executed.
   naming another scenario is refused at startup.
 - No default-bearer or GTP-U traffic over SRB1; the UE ran control-plane-only.
 - No live Open5GS Attach; `LTE_OPEN5GS_ATTACH_ACCEPTED` stays false.
-- the SRB1 attach work-G20 covers a subset of the requested failure scenarios, as listed above.
+- G20 covers a subset of the requested failure scenarios, as listed above.
 - The two-process cases are opt-in and are NOT_EXERCISED in the ordinary CI
   matrix, exactly like the existing process-fleet case.
 

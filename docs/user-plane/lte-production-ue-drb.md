@@ -1,4 +1,4 @@
-# LTE production UE DRB user plane (Phase 18-F-B6-D6)
+# LTE production UE DRB user plane (the production UE DRB work)
 
 This record describes the user-plane layer added on top of the accepted
 control-plane lifecycle (Attach, Detach, ECM-IDLE, Service Request, Paging). It
@@ -11,13 +11,13 @@ claimed.
 EPS bearer (NAS ESM)         src/lte/ue/nas.cpp, src/lte/ue/bearer_runtime.hpp
 E-RAB (S1AP)                 src/lte/enb/codec.cpp, src/lte/enb/multiplexer.cpp
 DRB identity                 drb-Identity configured by RRC
-PDCP DRB12                   src/lte/security/pdcp_security.cpp
-RLC AM                       src/lte/rrc-runtime/lte_am.{hpp,cpp}
-Uu DTCH                      src/lte/rrc-runtime/uu_transport.{hpp,cpp}
+PDCP DRB12                   src/lte/common/security/pdcp_security.cpp
+RLC AM                       src/lte/common/rrc-runtime/lte_am.{hpp,cpp}
+Uu DTCH                      src/lte/common/rrc-runtime/uu_transport.{hpp,cpp}
 S1-U GTP-U                   src/lte/enb/{gtpu,s1u_endpoint}.{hpp,cpp}
 UE TUN                       src/lte/ue/tun.{hpp,cpp}
-DRB composition              src/lte/rrc-runtime/drb_runtime.{hpp,cpp}
-RRC DRB configuration        src/lte/rrc-runtime/rrc_drb_config.{hpp,cpp}
+DRB composition              src/lte/common/rrc-runtime/drb_runtime.{hpp,cpp}
+RRC DRB configuration        src/lte/common/rrc-runtime/rrc_drb_config.{hpp,cpp}
 ```
 
 The mapping is:

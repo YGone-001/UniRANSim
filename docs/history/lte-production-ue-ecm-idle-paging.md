@@ -1,4 +1,4 @@
-# the ECM-IDLE work Final Report — Production UE ECM-IDLE Service Request & Paging
+# Production UE ECM-IDLE Service Request and paging
 
 Work order: the ECM-IDLE work. Host morun. Branch develop.
 Starting SHA d6b351d900ca0a6acb8beeb6c29bc1d89eb78ac3.
@@ -32,7 +32,7 @@ against a deterministic MME in a second process.
 
 `ENGINEERING_CODE_DELIVERY` is PARTIALLY_ACCEPTED for two reasons, both stated
 below rather than hidden: the legacy `detach` scenario still has no end-to-end
-test (the ECM-IDLE work-G28), and the ECM-IDLE work-G26 covers the duplicate-message family only partly (the ECM-IDLE work-G27
+test (G28), and G26 covers the duplicate-message family only partly (G27
 is PASS for the duplicate Detach Accept). The exact-SHA CI is green (run
 45366811170, six jobs).
 
@@ -248,7 +248,7 @@ were destroyed with the old bearer.
   by a dedicated two-process case. Their refusals exist (a page is only acted on
   in RRC_IDLE; a Service Request whose COUNT did not advance is refused and unit
   tested; the bridge commits one Initial Context Setup per association), and this
-  is why the ECM-IDLE work-G26 is PARTIAL rather than PASS.
+  is why G26 is PARTIAL rather than PASS.
 - Network never releases: bounded by `procedureTimeoutMs`, exit 1.
 - Legacy Attach/Paging/Mobility/Handover: unchanged and green.
 
@@ -315,49 +315,49 @@ Handover readiness remains NOT_READY.
 
 | Gate | Status |
 |---|---|
-| the ECM-IDLE work-G1 Baseline | PASS |
-| the ECM-IDLE work-G2 ECM/EMM/RRC audit | PASS - documented in 3.1 |
-| the ECM-IDLE work-G3 ECM-IDLE entry | PASS - real S1 release command + RRC release |
-| the ECM-IDLE work-G4 EMM-REGISTERED retained | PASS |
-| the ECM-IDLE work-G5 NAS security context retained | PASS |
-| the ECM-IDLE work-G6 Access resources released | PASS - RRC bearer, PDCP and eNB context |
-| the ECM-IDLE work-G7 Service Request codec | PASS - existing codec reused and unit tested |
-| the ECM-IDLE work-G8 Short MAC correctness | PASS |
-| the ECM-IDLE work-G9 KSI and sequence | PASS - KSI 0, COUNT 2 |
-| the ECM-IDLE work-G10 NAS security continuity | PASS |
-| the ECM-IDLE work-G11 Production UE Service Request | PASS |
-| the ECM-IDLE work-G12 RRC bearer of the Service Request | PASS - SetupComplete |
-| the ECM-IDLE work-G13 MME Service Request verification | PASS |
-| the ECM-IDLE work-G14 Network context restoration | PASS - second ICS and KeNB |
-| the ECM-IDLE work-G15 AS security restoration | PASS |
-| the ECM-IDLE work-G16 ECM-CONNECTED restoration | PASS |
-| the ECM-IDLE work-G17 MME Paging trigger | PASS |
-| the ECM-IDLE work-G18 S1AP Paging | PASS - existing codec, new ingress path |
-| the ECM-IDLE work-G19 RRC Paging / PCCH | PASS |
-| the ECM-IDLE work-G20 Paging identity match | PASS |
-| the ECM-IDLE work-G21 Wrong paging identity refused | PASS |
-| the ECM-IDLE work-G22 Paging triggers RRC connection | PASS |
-| the ECM-IDLE work-G23 Paging -> Service Request | PASS - one continuous case |
-| the ECM-IDLE work-G24 NAS security failure | PASS - corrupted short MAC |
-| the ECM-IDLE work-G25 Paging timeout / peer exit | PASS |
-| the ECM-IDLE work-G26 Duplicate messages | PARTIAL - duplicate Detach Accept is executed end-to-end; duplicate Paging, duplicate Service Request and duplicate Context Restoration Response are covered by their state-machine refusals and unit tests, not by separate two-process cases |
-| the ECM-IDLE work-G27 Duplicate Detach Accept | PASS |
-| the ECM-IDLE work-G28 Legacy Detach end-to-end | PARTIAL - no legacy MME fixture exists; the legacy branch is shared and reviewed but not executed end-to-end |
-| the ECM-IDLE work-G29 Legacy Attach/Paging/Mobility/Handover | PASS |
-| the ECM-IDLE work-G30 the SRB1 attach work/the detach work production UE regression | PASS |
-| the ECM-IDLE work-G31 LTE/NR full regression | PASS |
-| the ECM-IDLE work-G32 GCC/Clang/Sanitizer/Coverage | PASS |
-| the ECM-IDLE work-G33 Two-process tests in CI | PASS - job 138350532461 on the runner |
-| the ECM-IDLE work-G34 AGENTS and docs | PASS |
-| the ECM-IDLE work-G35 Capability matrix | PASS |
-| the ECM-IDLE work-G36 Exact-SHA CI | PASS - run 45366811170 on e1708fa, 6/6 |
-| the ECM-IDLE work-G37 Final report | PASS |
+| G1 Baseline | PASS |
+| G2 ECM/EMM/RRC audit | PASS - documented in 3.1 |
+| G3 ECM-IDLE entry | PASS - real S1 release command + RRC release |
+| G4 EMM-REGISTERED retained | PASS |
+| G5 NAS security context retained | PASS |
+| G6 Access resources released | PASS - RRC bearer, PDCP and eNB context |
+| G7 Service Request codec | PASS - existing codec reused and unit tested |
+| G8 Short MAC correctness | PASS |
+| G9 KSI and sequence | PASS - KSI 0, COUNT 2 |
+| G10 NAS security continuity | PASS |
+| G11 Production UE Service Request | PASS |
+| G12 RRC bearer of the Service Request | PASS - SetupComplete |
+| G13 MME Service Request verification | PASS |
+| G14 Network context restoration | PASS - second ICS and KeNB |
+| G15 AS security restoration | PASS |
+| G16 ECM-CONNECTED restoration | PASS |
+| G17 MME Paging trigger | PASS |
+| G18 S1AP Paging | PASS - existing codec, new ingress path |
+| G19 RRC Paging / PCCH | PASS |
+| G20 Paging identity match | PASS |
+| G21 Wrong paging identity refused | PASS |
+| G22 Paging triggers RRC connection | PASS |
+| G23 Paging -> Service Request | PASS - one continuous case |
+| G24 NAS security failure | PASS - corrupted short MAC |
+| G25 Paging timeout / peer exit | PASS |
+| G26 Duplicate messages | PARTIAL - duplicate Detach Accept is executed end-to-end; duplicate Paging, duplicate Service Request and duplicate Context Restoration Response are covered by their state-machine refusals and unit tests, not by separate two-process cases |
+| G27 Duplicate Detach Accept | PASS |
+| G28 Legacy Detach end-to-end | PARTIAL - no legacy MME fixture exists; the legacy branch is shared and reviewed but not executed end-to-end |
+| G29 Legacy Attach/Paging/Mobility/Handover | PASS |
+| G30 the SRB1 attach work/the detach work production UE regression | PASS |
+| G31 LTE/NR full regression | PASS |
+| G32 GCC/Clang/Sanitizer/Coverage | PASS |
+| G33 Two-process tests in CI | PASS - job 138350532461 on the runner |
+| G34 AGENTS and docs | PASS |
+| G35 Capability matrix | PASS |
+| G36 Exact-SHA CI | PASS - run 45366811170 on e1708fa, 6/6 |
+| G37 Final report | PASS |
 
 ## 13. Not done, and what follows
 
-Not executed or not covered: the legacy `detach` scenario end-to-end (the ECM-IDLE work-G28);
+Not executed or not covered: the legacy `detach` scenario end-to-end (G28);
 the duplicate Paging, duplicate Service Request and duplicate Context Restoration
-Response cases (the ECM-IDLE work-G26);
+Response cases (G26);
 DRX and paging-occasion calculation (this is deterministic cell-wide delivery);
 CS-domain and IMSI paging; network-initiated Service Request; TAU and Recovery
 over Uu; the default bearer user plane; GTP-U; a live Open5GS Attach; multi-UE

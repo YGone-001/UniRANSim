@@ -1,4 +1,4 @@
-# The production UE Detach over SRB1 (B6-D4)
+# The production UE Detach over SRB1
 
 This is the record of how the production `lte-ue` process closes an EPS session
 it attached itself, on the same Uu/SRB1 transport, and of what that proves.
@@ -119,6 +119,6 @@ exercised; no user plane crossed SRB1. `LTE_DEFAULT_BEARER_OVER_SRB1_READY` and
 
 Still on the legacy link and out of this phase: TAU, Recovery,
 network-initiated Detach, the default bearer user plane, GTP-U, multi-UE scale
-and throughput. Service Request and Paging moved to the Uu path in B6-D5; see
+and throughput. Service Request and Paging moved to the Uu path in the ECM-IDLE restoration work; see
 `docs/user-plane/lte-production-ue-ecm-idle.md`. They remain the direction of the project,
 not abandoned capabilities.

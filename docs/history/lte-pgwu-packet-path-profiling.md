@@ -1,4 +1,4 @@
-# the PGW-U packet-path profiling Final Report — PGW-U Single-Thread Packet-Path Profiling and Bottleneck Attribution
+# PGW-U single-thread packet-path profiling and bottleneck attribution
 
 Work order: the PGW-U packet-path profiling, sections 0-15. Host `my-linux`. Branch `develop`.
 
@@ -82,7 +82,7 @@ EPC build                release, -O3
 
 ## 4. Final-report erratum and rollback status
 
-**The 19-F-E report was temporarily absent and has been restored.** `docs/history/`
+**The authorized buffer campaign report was temporarily absent and has been restored.** `docs/history/`
 was empty when this phase started (directory mtime 2026-11-17 16:34); the owner
 put `docs/history/lte-udp-buffer-readiness-dl4-reacceptance.md` back, and the erratum below was then
 applied to that file in place rather than only recorded here. The directory is
@@ -96,7 +96,7 @@ socket rollback DEFERRED); and the section 28 verdict qualified the same way.
 
 The erratum content itself:
 
-- **§21/§22/§28 of the the UDP buffer readiness campaign report are superseded by its §29 Addendum**,
+- **§21/§22/§28 of the UDP buffer readiness campaign report are superseded by its §29 Addendum**,
   which recorded the deferred socket rollback. Anything in those sections that
   reads as "environment fully restored" is corrected by this section.
 - **FE-G28 must not be an unconditional PASS.** The correct classification is:

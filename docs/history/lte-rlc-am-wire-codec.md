@@ -1,4 +1,4 @@
-# the RLC AM codec Final Report — LTE RLC AM Wire Codec
+# LTE RLC AM wire codec
 
 Work order: the RLC AM codec. Host morun. Branch develop.
 Starting SHA e75d0ac102260f955d16b373f7019524b3576e24.
@@ -106,6 +106,6 @@ Unchanged: `SRB1_RLC_AM_READY`, `SRB1_PDCP_RUNTIME_READY`,
 
 Finish the LTE/NR separation audit, add the engine on top of this codec (TX/RX
 state, segmentation, polling, timers, retransmission), then the Uu integration and
-the deterministic-loss and separate-process tests - the remainder of the EPS attach programme-B1 - in a
+the deterministic-loss and separate-process tests - the remainder of the RLC AM and SRB1 work1 - in a
 follow-on phase. The wire format is now settled, so that work no longer depends on
 reconstructing the specification.

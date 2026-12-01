@@ -1,9 +1,9 @@
-# the 512-UE paced concurrency investigation Concurrent Traffic Audit
+# 512-UE concurrent traffic audit
 
 Date: 2026-11-26
 Baseline: `03c09aa`; production binaries from `363544b`.
-Inputs: the the 512-UE programme final report, `tools/lte-uu-traffic-probe.cpp`,
-`tools/lte-multi-ue-scale.py`, the the multi-UE programme concurrency evidence under
+Inputs: the 512-UE programme final report, `tools/lte-uu-traffic-probe.cpp`,
+`tools/lte-multi-ue-scale.py`, the multi-UE programme concurrency evidence under
 `docs/history/evidence/512-ue-isolated/concurrent/`, and the
 production UE/eNB sources.
 
@@ -75,26 +75,26 @@ What this does **not** establish:
 
 - It does not measure the maximum reliable concurrency of the path.
 - It does not establish a per-UE or aggregate capacity.
-- It cannot be used as the R1 lossless gate.
+- It cannot be used as the paced-concurrency lossless gate.
 
-## 4. Design consequences for the R1 paced mode
+## 4. Design consequences for the paced mode
 
 1. Offer a rate the path can absorb. The sender must pace against absolute
    monotonic deadlines, not accumulated sleeps; a token bucket with a bounded
    catch-up is acceptable. Per-UE and aggregate limits are both required.
-2. Keep the the user-plane reliability work production backpressure exactly as it is. The paced gate must
+2. Keep the user-plane reliability work production backpressure exactly as it is. The paced gate must
    show that below the calibrated rate the 64-outstanding pause is not entered
    at all; the capacity sweep is the place where it is expected.
 3. Separate three questions: a calibrated **lossless** profile, a **capacity
    sweep**, and an **unpaced stress** study. The old blast belongs to the
    third, never to the gate.
-4. Keep the server and its port healthy. The the multi-UE programme PCAP phase lost its evidence
-   because the previous level's server still held 5611; the R1 uses a unique
+4. Keep the server and its port healthy. The multi-UE programme PCAP phase lost its evidence
+   because the previous level's server still held 5611; the paced-concurrency uses a unique
    port per level, a ready file, a process check and a non-zero packet/byte
    assertion.
 5. Payloads must identify their sender. A cross-UE delivery is otherwise
    indistinguishable from a legitimate echo when every sender uses the same
-   payload pattern. The R1 payload carries `seq(4) || hash(4) || tag(4) ||
+   payload pattern. The paced payload carries `seq(4) || hash(4) || tag(4) ||
    pattern`; the tag is checked by the sender.
 6. Measure both directions. In the echo model the UL arrival is the server's
    measured count; the DL arrival is the sender's received count; RTT is
@@ -104,7 +104,7 @@ What this does **not** establish:
    `ip -s link`; the sender reports schedule drift; the RLC counters belong to
    the UE logs. None of them is interchangeable with another.
 
-## 5. Tooling created for R1
+## 5. Tooling created for paced concurrency
 
 - `tools/lte-paced-traffic.py`:
   - `send` mode: one per-UE sender, absolute-deadline pacing, per-UE tag,

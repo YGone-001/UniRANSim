@@ -1,10 +1,10 @@
-# the bottleneck isolation — Development plan
+# Single-UE bottleneck isolation — plan
 
 Isolated single-UE data-path bottleneck isolation and targeted optimisation.
 Baseline `2f96137` (code identical to `5fe0334`; the last commit is AGENTS.md
 only). Isolated EPC only; the shared owner EPC is never used for traffic.
 
-## 1. Inputs from 19-F-I-A
+## 1. Inputs from the bottleneck isolation work
 
 | Confirmed boundary | Evidence | Question for this phase |
 |---|---|---|

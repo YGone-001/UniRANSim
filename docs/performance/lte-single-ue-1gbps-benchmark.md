@@ -284,7 +284,7 @@ The 19-E-R campaign session usage record is 36,920,333,088 bytes. The balance
 lower, while `data_available` moved by the full 36,920,333,088 bytes.
 
 The quantum is a 2^32 field-level carry/aliasing artefact, and it is not fixed
-to one field. After the 19-F-A diagnostic the balance read `used
+to one field. After the earlier diagnostic the balance read `used
 51,958,377,335, available 218,624,562,313`, which is `total - used - 2^32`: the
 quantum had moved into `available` while `used` had become the exact sum of the
 post-provisioning sessions. The current record reads `used 51,958,377,335,
@@ -399,7 +399,7 @@ The applied-effect measurement is retained in
 
 ### 13.2 Diagnostic usage reconciliation
 
-Session `;130` (the 19-F-A diagnostic) recorded `used_total 15,038,044,247`,
+Session `;130` (the earlier diagnostic) recorded `used_total 15,038,044,247`,
 which its 1,435 usage records reproduce exactly. The ledger's `data_used` moved
 by 19,333,011,543 = 15,038,044,247 + 2^32, so the account-level movement is the
 session plus the deferred quantum. The current `data_used 51,958,377,335` is
@@ -410,7 +410,7 @@ records; the difference from the session record is 4,032,806,432. The
 work order's 262,160,864 residual follows from that figure, not from the ledger.
 Status: `OCS_DIAGNOSTIC_USAGE_DELTA_UNRESOLVED`. No record was modified.
 
-### 13.3 Verdict at the end of 19-F-B
+### 13.3 Verdict after the first receive-path measurement
 
 - Downlink bottleneck: `DOWNLINK_BOTTLENECK_NOT_ESTABLISHED`; the UE receive
   path is excluded, and the remaining candidates are EPC-side.
@@ -423,7 +423,7 @@ provisional classification.
 
 ### 13.4 EPC downlink diagnostic and the real limit
 
-Phase 19-F-C measured the real EPC downlink path with per-flow TCP state on both
+The downlink attribution measured the real EPC downlink path with per-flow TCP state on both
 ends and per-socket UDP accounting. The path under test:
 
 ```text
@@ -451,7 +451,7 @@ UniRANSim-owned receive buffers. Nothing was committed from the counterfactual.
 | 3 | 425,984 / 212,992 | 411.12 Mbps | 29,971 | +51 / +27,262 / +7,096 |
 | 4 | 425,984 / 425,984 | **762.64 Mbps** | 40,924 | +1,392 / +2,185 / +41,364 |
 
-Reference from 19-F-A: 662.93 Mbps. It was not reproduced by runs 1-3: the same
+Reference from the earlier diagnostic: 662.93 Mbps. It was not reproduced by runs 1-3: the same
 production configuration produced 298-538 Mbps in this session. The plateau is
 not a stable property of the configuration; it is the result of where the first
 UDP receive buffer overflows.
@@ -496,7 +496,7 @@ loss is removed the PGW-U per-packet cost becomes the next wall.
 - Receive window: `TCP_WINDOW_NOT_LIMITING`.
 - First loss point in the production configuration: the eNB S1-U socket; with
   UniRANSim's buffers enlarged, the SGW-U socket.
-- The 19-F-B UE receive-loop conclusion is unchanged and is not contradicted:
+- The earlier receive-loop conclusion is unchanged and is not contradicted:
   the loop is not the limit, the buffers ahead of it are.
 - PERF-P1 peak and sustained remain below target in both directions.
 - PERF-P2 remains `REAL_512_UE_ACCEPTED`.
@@ -514,12 +514,12 @@ measurement are in `docs/performance/lte-udp-receive-buffer-tuning.md`.
 
 On this host `net.core.rmem_max` is 212,992, so the largest request that can be
 applied is 212,992 bytes of usable budget (reported as 425,984 by
-`getsockopt`). The 4 MiB budget the 19-F-C counterfactual used is not attainable
+`getsockopt`). The 4 MiB budget the downlink-attribution counterfactual used is not attainable
 here without a host change that this phase is not authorized to make.
 
 ## 15. Real-EPC re-acceptance
 
-Authorized in Phase 19-F-E as three separate approvals: a temporary host sysctl
+Authorized in the authorized buffer experiments as three separate approvals: a temporary host sysctl
 change, an Open5GS restart, and one bounded DL4 A/B. The results are in
 section 16.
 
@@ -534,7 +534,7 @@ both (run B), which reads back as `rb8388608` on those two sockets.
 
 | Run | eNB S1-U | UE radio | SGW-U | PGW-U | DL4 goodput | Retransmits | UDP drops (any hop) |
 |---|---|---|---|---|---:|---:|---:|
-| 19-F-C baseline | 212,992 | 212,992 | 212,992 | 212,992 | 298.56 / 537.86 Mbps | 18,908 / 29,894 | 27,963 / 3,345 / 1,071 |
+| Downlink-attribution baseline | 212,992 | 212,992 | 212,992 | 212,992 | 298.56 / 537.86 Mbps | 18,908 / 29,894 | 27,963 / 3,345 / 1,071 |
 | A: host default | 4,194,304 | 4,194,304 | 4,194,304 | 4,194,304 | **871.95 Mbps** | 3,473 | **0** |
 | B: A + explicit 4 MiB | 8,388,608 | 8,388,608 | 4,194,304 | 4,194,304 | **865.35 Mbps** | 3,449 | **0** |
 
@@ -684,7 +684,7 @@ release build, `-O3`, GCC 13.3.0.
 
 ### 16.4 Lazy logging: deployed A/B
 
-The one change left open by 19-F-G was deployed in a maintenance window on
+The one change left open by the lazy-logging work was deployed in a maintenance window on
 2026-11-17, under explicit authorization and without waiting for the owner
 sessions, and measured against the original binary in an **interleaved** sequence `old / new / old / new / old /
 new`, so that any drift on the host is shared by both arms instead of landing
@@ -983,7 +983,7 @@ Two conclusions follow, and neither is a statement about what the EPC did:
 The isolated result is not EPC evidence: it shows which burst and stall patterns
 are *sufficient*, not which one occurred.
 
-## 17. Isolated single-UE bottleneck A/B (19-F-I-B)
+## 17. Isolated single-UE bottleneck A/B
 
 A fresh isolated Open5GS pair (`ibepc`/`ibue`, own mongod and subscribers) ran
 one production UE through a real TUN, simulated Uu and GTP-U, with the A-3
@@ -1022,7 +1022,7 @@ reported zero kernel capture drops.
 - These are 10 s diagnostics against an isolated EPC. They do not change the
   60 s `PERF-P1` result, which remains `PERF_P1_SUSTAINED_BELOW_TARGET`.
 
-## 18. Isolated-path TCP RTT attribution (19-F-I-C)
+## 18. Isolated-path TCP RTT attribution
 
 The isolated EPC pair (fresh `icue`/`icepc`, one production UE, fresh attach per
 run) reproduced the 30-36 ms client SRTT: **34.49 / 35.01 / 35.63 ms mean** over
@@ -1059,15 +1059,15 @@ effect. It needs a quiet-host interleaved A/B before it can be kept. These are
 10 s isolated diagnostics, distinct from the 662.9 Mbit/s and 947.24 Mbit/s
 real-EPC results; `PERF-P1` remains below target.
 
-## 19. Backpressure-aware TUN scheduling candidate (19-F-I-D)
+## 19. Backpressure-aware TUN scheduling candidate
 
-19-F-I-C localised the isolated-path SRTT to a standing UE TUN queue. The
+The TCP RTT attribution localised the isolated-path SRTT to a standing UE TUN queue. The
 candidate implemented there was built, unit-tested and measured, then **reverted
 because its A/B could not establish the required effect**:
 
 - Readiness-aware Uu pump: when the TUN is readable and the UE is not already
   backpressured, the pump polls with a 0 ms timeout instead of the 1 ms busy
-  wait; otherwise the 1 ms/10 ms policy and the R1B idle backoff are unchanged.
+  wait; otherwise the 1 ms/10 ms policy and the Uu-drain idle backoff are unchanged.
 - TUN read budget 64 per turn (was 16), with **exact per-packet admission**:
   `outstanding + 1 <= 64` is checked before every read. One production SDU is
   one RLC PDU (`MaxDrbSduBytes` 1600 + a 2-octet PDCP header is below

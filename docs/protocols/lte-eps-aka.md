@@ -1,4 +1,4 @@
-# LTE UE initial NAS and EPS AKA (Phase 1)
+# LTE UE initial NAS and EPS AKA (the initial NAS and EPS AKA work)
 
 `lte-ue` provides the deliberately small LTE control-plane slice needed to
 exercise EPS AKA through an Open5GS MME. It is not an LTE radio stack and it
@@ -31,7 +31,7 @@ an AUTN below it fails closed. AUTS resynchronization is not implemented.
 
 The LTE-only simulated radio link is a bounded UDP frame with a version,
 direction, UE identity, and NAS length. It is independent of UERANSIM's NR RLS
-sessions. The Phase 1 eNB accepts exactly one UE identity (`1`) and records its
+sessions. The initial eNB accepts exactly one UE identity (`1`) and records its
 UDP endpoint only after its first uplink frame.
 
 ```
@@ -60,7 +60,7 @@ On SQN synchronization failure it sends no fabricated AUTS and fails closed.
 A subsequent plain or security-protected MME Security Mode Command sets `EPS_AKA_ACCEPTED`; it means the
 MME accepted EPS AKA, **not** that EPS Attach has completed. The program does
 not verify the command MAC and does not send Security Mode Complete; both are
-Phase 2 responsibilities.
+later signalling responsibilities.
 
 ## Evidence for a live lab run
 
@@ -84,9 +84,9 @@ completion**.
 
 ## Provenance and licensing
 
-The LTE Phase 1 implementation is original project code and reuses the
+The initial LTE implementation is original project code and reuses the
 repository's existing Milenage, SHA-256 KDF, UDP, SCTP, configuration, and
 utility modules. Message layouts and criticalities were checked against the
-pinned Magma S1APTester and srsRAN 4G references named in the Phase 1 task; no
+pinned Magma S1APTester and srsRAN 4G references named in the initial task; no
 third-party implementation source was copied. The code remains under the
 repository's existing GNU AGPL-3.0 license and preserves upstream attribution.

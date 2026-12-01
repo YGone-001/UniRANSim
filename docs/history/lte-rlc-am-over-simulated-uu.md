@@ -1,4 +1,4 @@
-# the RLC AM over Uu work Final Report — LTE RLC AM over the Simulated Uu
+# LTE RLC AM over the simulated Uu
 
 Work order: the RLC AM over Uu work. Host morun. Branch develop.
 Starting SHA fee59a3d0b0782b195489c024e921f6ff09e3636.
@@ -392,4 +392,4 @@ RRC_CONNECTED.
 - 10-bit SN and 11-bit LI only; no SDU discard, no re-establishment, no
   upper-layer status polling.
 - No PDCP, no SRB1 binding, no RRC_CONNECTED, and no AS security on this path.
-- the EPS attach programme-B2 has not been started.
+- the RLC AM and SRB1 work2 has not been started.

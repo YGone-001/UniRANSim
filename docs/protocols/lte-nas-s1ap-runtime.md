@@ -1,8 +1,8 @@
 # LTE NAS over SRB1 and S1AP
 
-Phase 18-F-B6-C. `src/lte/enb/enb_rrc_bridge.{hpp,cpp}`,
-`src/lte/security/enb_as_security_context.{hpp,cpp}`,
-`src/lte/rrc-runtime/rrc_information_transfer.{hpp,cpp}`,
+the LTE NAS over SRB1 and S1AP work. `src/lte/enb/enb_rrc_bridge.{hpp,cpp}`,
+`src/lte/common/security/enb_as_security_context.{hpp,cpp}`,
+`src/lte/common/rrc-runtime/rrc_information_transfer.{hpp,cpp}`,
 `src/lte/enb/s1ap_security_capabilities.{hpp,cpp}`.
 
 This is the first path on which an EPS Attach crosses real S1AP bytes, real RRC
@@ -100,7 +100,7 @@ context, and two independent UE contexts on two eNBs.
   allocate GTP-U endpoints.
 - No SRB2, no DRB PDCP, no re-establishment, no handover security change.
 
-## B6-D1: the production eNB owns the bridge
+## The production eNB owns the bridge
 
 `EnbMultiplexer` now constructs the bridge when the configuration states a Uu
 endpoint, and binds the two halves together:
@@ -142,11 +142,11 @@ reported as a successful E-RAB setup.
 
 - The S1AP codec decodes no message-level NAS-PDU for Initial Context Setup, so
 the optional NAS-PDU is still not delivered (the decoder carries none).
-- The production UE application sends its Attach NAS over SRB1 (B6-D3); the
+- The production UE application sends its Attach NAS over SRB1 in the production UE attach work; the
   later lifecycle procedures and the user plane are still on the legacy link.
 - There is no live Open5GS run: `REAL_OPEN5GS_ATTACH_ACCEPTANCE = NOT_EXECUTED`.
 
-## B6-D2: the message-level NAS-PDU
+## The message-level NAS-PDU
 
 The Initial Context Setup Request codec now carries the message-level NAS-PDU
 (IE id 26), which is distinct from the per-E-RAB one the E-RAB item already had.

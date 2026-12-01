@@ -1,4 +1,4 @@
-# the SRB1 PDCP runtime work Final Report — SRB1 PDCP Runtime and RRCConnectionSetupComplete
+# SRB1 PDCP runtime and RRCConnectionSetupComplete
 
 Work order: the SRB1 PDCP runtime work. Host morun. Branch develop.
 Starting SHA 4bfc025d8f908889e9f7e3a8c18345dd790c83c5.
@@ -79,7 +79,7 @@ identity other than 1, a zero tick and every table overflow raise
 compares all six resolved values at both ends.
 
 The entity gained the two counter-based poll triggers this needs
-(`pollPdu`, `pollByte`); both default to 0, so the accepted the EPS attach programme-B1 behaviour is
+(`pollPdu`, `pollByte`); both default to 0, so the accepted the RLC AM and SRB1 work1 behaviour is
 unchanged.
 
 ## 4. PDCP PDU format and evidence
@@ -97,7 +97,7 @@ payload bytes including 0x00 and 0xFF. On the wire the SetupComplete PDCP PDU is
 3 octets of RRC framing). The eNB's RLC delivers a PDCP PDU byte-identical to the
 one the UE's PDCP produced (`enb.PdcpPdusOf(assoc)[0] == ue.Evidence().lastPdcpPdu`).
 
-The the initial AS security work/the initial AS security work-R1 `PdcpSecurityEntity` is untouched and deliberately not called:
+The initial AS security work `PdcpSecurityEntity` is untouched and deliberately not called:
 before SecurityModeCommand there is no algorithm and no key, so a protected PDU
 would be unverifiable by the peer.
 
@@ -322,7 +322,7 @@ the fact it rests on; no caller can set them.
 - No AS security: no MAC-I, no ciphering, no key material anywhere on this path.
 - No SRB2, no DRB PDCP, no re-establishment, no PDCP status report, no PDCP
   discard.
-- Reordering across different SNs is an RLC-level behaviour covered by the the EPS attach programme-B1
+- Reordering across different SNs is an RLC-level behaviour covered by the RLC AM and SRB1 work1
   suite; at the RRC level one data PDU exists per connection, so the SRB1 test
   exercises a delayed original overtaken by its retransmission instead.
 - The NAS payload stops at a callback. Nothing maps it to S1AP, and the legacy

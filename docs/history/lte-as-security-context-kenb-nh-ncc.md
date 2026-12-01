@@ -1,4 +1,4 @@
-# the AS security context work Final Report — LTE AS Security Context, KeNB/NH Derivation and NCC Lifecycle
+# LTE AS security context, KeNB/NH derivation and NCC lifecycle
 
 Work order: the AS security context work. Host `morun`. Branch `develop`.
 Starting SHA `53d23ff9515266b9feb2e309fbfee008e52ce9ea`.
@@ -38,7 +38,7 @@ Forward-only on `develop`; no amend, rebase, reset or force push. All B3 changes
 are present: the history contains `4974da2 feat: give the handover containers
 runtime provenance` and the provenance sources are untouched by this phase.
 
-## 3. B3 baseline preservation
+## 3. Baseline preservation
 
 | B3 invariant | State |
 |---|---|
@@ -222,7 +222,7 @@ Each case run individually under `unshare --net` with `ip link set lo up` and
 | Case | Sentinels | Result |
 |---|---|---|
 | LTE mobility restoration | EXECUTED + COMPLETE | 1 passed, 49 assertions |
-| Phase 17 dedicated-bearer multi-round | EXECUTED + COMPLETE | 1 passed, 101 assertions |
+| Dedicated-bearer multi-round regression | EXECUTED + COMPLETE | 1 passed, 101 assertions |
 | an earlier phase connected-mode handover | EXECUTED + COMPLETE | 1 passed, 135 assertions |
 | an earlier phase core path migration and source release | EXECUTED + COMPLETE | 1 passed, 142 assertions |
 
@@ -263,7 +263,7 @@ report does not claim otherwise.
 | `docs/architecture/lte-handover-runtime-provenance.md` | none - nothing in it changed |
 | `docs/protocols/lte-open5gs-s1-handover-interoperability.md` | none - nothing in it changed |
 
-Historical Phase 18 and Phase 19 reports were not modified.
+Historical LTE handover and performance reports were not modified.
 
 ## 23. Remaining limitations
 
@@ -310,7 +310,7 @@ Performance work is not part of any of them: PERF-P1 remains
 the radio-path discrepancy from the live SGW-U first-burst attribution stays a separate future
 investigation.
 
-## 27. Acceptance gate matrix (18FB4-G1 .. G42)
+## 27. Acceptance gate matrix
 
 | Gate | Requirement | Status |
 |---|---|---|
@@ -343,7 +343,7 @@ investigation.
 | 18FB4-G27 | Failed handover leaves active context unchanged | PASS - discard and reject paths |
 | 18FB4-G28 | B3 provenance architecture unchanged | PASS - no provenance source touched |
 | 18FB4-G29 | Live handover remains NO-GO | PASS - ingress unchanged, capability false |
-| 18FB4-G30 | Phase 17 regressions pass | PASS - privileged case 2, 101 assertions |
+| 18FB4-G30 | dedicated-bearer regressions pass | PASS - privileged case 2, 101 assertions |
 | 18FB4-G31 | an earlier phase through B3 regressions pass | PASS - 157 handover cases + four privileged cases |
 | 18FB4-G32 | GCC passes | PASS - 882/882 |
 | 18FB4-G33 | Clang passes | PASS - 882/882 |

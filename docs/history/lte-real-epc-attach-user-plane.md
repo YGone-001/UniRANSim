@@ -1,4 +1,4 @@
-# the real-EPC integration Final Report — Real Open5GS EPC Integration: Production UE Attach & Bidirectional User Plane
+# Real Open5GS EPC integration: production UE Attach and bidirectional user plane
 
 - Branch: `develop`
 - Starting SHA: `8b54dfe41350e40af7f0a34ee98c59535cc9e1b6`
@@ -156,7 +156,7 @@ Per-second curves, logs and PCAPs are in the evidence directory.
   returned to 5, proving repeated Attach on one eNB for the clean path.
 - An earlier abnormal SIGTERM of the data UE left the eNB's SRB RLC state; three
   subsequent Attach attempts on that same eNB timed out. A clean Detach/fresh
-  eNB clears it. This is reported as a limitation (the real-EPC work-G27 PARTIAL), not a pass.
+  eNB clears it. This is reported as a limitation (G27 PARTIAL), not a pass.
 
 ## 10. Failure injection
 
@@ -167,7 +167,7 @@ Per-second curves, logs and PCAPs are in the evidence directory.
   restart. Bounded, but not recovered; PARTIAL.
 - **Clean Detach / duplicate attach:** verified; session count and TEIDs return
   to baseline.
-- The the user-plane reliability work deterministic failure injection remains the evidence for Uu peer exit,
+- The user-plane reliability work deterministic failure injection remains the evidence for Uu peer exit,
   UE TUN loss and SGW-U invisibility; those were not re-run against the live
   EPC.
 
@@ -181,7 +181,7 @@ They contain S1AP/NAS/GTP-U payloads but no long-term K/OPc.
 
 ## 12. CI
 
-- The five-job deterministic matrix and the the TUN end-to-end work/the user-plane reliability work blocking jobs ran on the the real-EPC work
+- The five-job deterministic matrix and the TUN end-to-end work/the user-plane reliability work blocking jobs ran on the real-EPC work
   exact SHA `3ac2b88` in run `45555233958`: **8/8 jobs success**
   (2026-11-25T05:40-05:48Z). The parent SHA `8b54dfe` had passed 8/8 in run
   `45542203055`.
@@ -249,50 +249,50 @@ integration.
 
 | Gate | Status | Evidence |
 |---|---|---|
-| the real-EPC work-G1 Git baseline | PASS | `8b54dfe`, clean start, develop only |
-| the real-EPC work-G2 historical audit | PASS | the real-EPC work baseline integration audit |
-| the real-EPC work-G3 environment audit | PASS | `open5gs-environment.json` |
-| the real-EPC work-G4 S1-MME SCTP | PASS | real association, 10/10 streams |
-| the real-EPC work-G5 S1 Setup | PASS | S1 Setup Response 460/02 |
-| the real-EPC work-G6 Initial UE Message | PASS | eNB SRB1 binding + live MME Attach |
-| the real-EPC work-G7 EPS Attach Request | PASS | UE/MME logs |
-| the real-EPC work-G8 real EPS AKA | PASS | Authentication Request/Response |
-| the real-EPC work-G9 NAS security | PASS | EIA2/EEA0 |
-| the real-EPC work-G10 ESM / APN | PASS | cmnet default bearer |
-| the real-EPC work-G11 default EPS bearer | PASS | EBI 5 QCI 9 |
-| the real-EPC work-G12 Initial Context Setup | PASS | real ICS decode/answer |
-| the real-EPC work-G13 E-RAB / DRB | PASS | DRB configured/ready |
-| the real-EPC work-G14 UE IP assignment | PASS | 10.45.0.168-.176, no fixed address |
-| the real-EPC work-G15 real S1-U GTP-U | PASS | live SGW-U counters |
-| the real-EPC work-G16 real UL GTP-U | PASS | UL ICMP/UDP/TCP/iperf |
-| the real-EPC work-G17 real DL GTP-U | PASS | DL ICMP/UDP/TCP/iperf |
-| the real-EPC work-G18 UL ICMP | PASS | 0% loss |
-| the real-EPC work-G19 DL ICMP | PASS | 0% loss |
-| the real-EPC work-G20 UL UDP/TCP | PASS | 0 loss / hash equal |
-| the real-EPC work-G21 DL UDP/TCP | PASS | 0 loss / hash equal |
-| the real-EPC work-G22 UL iperf3 | PASS | 18.6/17.9 Mbit/s, 30 s |
-| the real-EPC work-G23 DL iperf3 | PASS | 20.3/20.2 Mbit/s, 30 s |
-| the real-EPC work-G24 bidirectional | PASS | 5.03/5.03 both ways, clean Detach |
-| the real-EPC work-G25 Attach/Detach cycles | PASS | 3 cycles + same-eNB 2, sessions 5 |
-| the real-EPC work-G26 ECM-IDLE/Service Request | PARTIAL | no controlled live network release |
-| the real-EPC work-G27 SCTP/GTP-U failure | PARTIAL | abnormal-exit SRB reuse; live EPC restart not allowed |
-| the real-EPC work-G28 resource cleanup | PASS | sessions 5; namespace/veth/TUN/processes removed |
-| the real-EPC work-G29 the ECM-IDLE work-the user-plane reliability work regression | PASS | full suite 1020/1020; the TUN end-to-end work 79/79; the user-plane reliability work CI 8/8 |
-| the real-EPC work-G30 full regression | PASS | 1020/1020 serial |
-| the real-EPC work-G31 GCC/Clang/Sanitizer/Coverage | PASS | exact-SHA CI run `45555233958`: gcc, clang, ASan+UBSan, Coverage all success |
-| the real-EPC work-G32 GitHub CI | PASS | run `45555233958` on `3ac2b88`; 8/8 jobs success; the live EPC job is NOT_EXECUTED (no hosted EPC) |
-| the real-EPC work-G33 AGENTS/docs | PASS | integration/live records and AGENTS the real-EPC work section |
-| the real-EPC work-G34 capability governance | PASS | registry promotion with evidence |
-| the real-EPC work-G35 final report | PASS | this document |
+| G1 Git baseline | PASS | `8b54dfe`, clean start, develop only |
+| G2 historical audit | PASS | the real-EPC work baseline integration audit |
+| G3 environment audit | PASS | `open5gs-environment.json` |
+| G4 S1-MME SCTP | PASS | real association, 10/10 streams |
+| G5 S1 Setup | PASS | S1 Setup Response 460/02 |
+| G6 Initial UE Message | PASS | eNB SRB1 binding + live MME Attach |
+| G7 EPS Attach Request | PASS | UE/MME logs |
+| G8 real EPS AKA | PASS | Authentication Request/Response |
+| G9 NAS security | PASS | EIA2/EEA0 |
+| G10 ESM / APN | PASS | cmnet default bearer |
+| G11 default EPS bearer | PASS | EBI 5 QCI 9 |
+| G12 Initial Context Setup | PASS | real ICS decode/answer |
+| G13 E-RAB / DRB | PASS | DRB configured/ready |
+| G14 UE IP assignment | PASS | 10.45.0.168-.176, no fixed address |
+| G15 real S1-U GTP-U | PASS | live SGW-U counters |
+| G16 real UL GTP-U | PASS | UL ICMP/UDP/TCP/iperf |
+| G17 real DL GTP-U | PASS | DL ICMP/UDP/TCP/iperf |
+| G18 UL ICMP | PASS | 0% loss |
+| G19 DL ICMP | PASS | 0% loss |
+| G20 UL UDP/TCP | PASS | 0 loss / hash equal |
+| G21 DL UDP/TCP | PASS | 0 loss / hash equal |
+| G22 UL iperf3 | PASS | 18.6/17.9 Mbit/s, 30 s |
+| G23 DL iperf3 | PASS | 20.3/20.2 Mbit/s, 30 s |
+| G24 bidirectional | PASS | 5.03/5.03 both ways, clean Detach |
+| G25 Attach/Detach cycles | PASS | 3 cycles + same-eNB 2, sessions 5 |
+| G26 ECM-IDLE/Service Request | PARTIAL | no controlled live network release |
+| G27 SCTP/GTP-U failure | PARTIAL | abnormal-exit SRB reuse; live EPC restart not allowed |
+| G28 resource cleanup | PASS | sessions 5; namespace/veth/TUN/processes removed |
+| G29 the ECM-IDLE work-the user-plane reliability work regression | PASS | full suite 1020/1020; the TUN end-to-end work 79/79; the user-plane reliability work CI 8/8 |
+| G30 full regression | PASS | 1020/1020 serial |
+| G31 GCC/Clang/Sanitizer/Coverage | PASS | exact-SHA CI run `45555233958`: gcc, clang, ASan+UBSan, Coverage all success |
+| G32 GitHub CI | PASS | run `45555233958` on `3ac2b88`; 8/8 jobs success; the live EPC job is NOT_EXECUTED (no hosted EPC) |
+| G33 AGENTS/docs | PASS | integration/live records and AGENTS the real-EPC work section |
+| G34 capability governance | PASS | registry promotion with evidence |
+| G35 final report | PASS | this document |
 
 ## Test baseline
 
 - GCC Release serial `ctest`: **1020/1020 passed**, 0 failed.
 - Live ingress capability suite: 13/13, 331 assertions.
-- the TUN end-to-end work privileged three-process acceptance: 79/79 on the the user-plane reliability work code.
+- the TUN end-to-end work privileged three-process acceptance: 79/79 on the user-plane reliability work code.
 - Parent exact-SHA CI `8b54dfe`: 8/8 success (run `45542203055`).
 - the real-EPC work exact-SHA CI `3ac2b88`: 8/8 success (run `45555233958`).
-- The the real-EPC work commit changes the capability assessment, its test assertion and the
+- The real-EPC work commit changes the capability assessment, its test assertion and the
   records only; the live acceptance itself used the production binaries built
   from `8b54dfe` plus that capability change.
 

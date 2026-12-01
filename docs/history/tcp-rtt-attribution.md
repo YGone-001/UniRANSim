@@ -1,4 +1,4 @@
-# the TCP RTT attribution — Final report
+# TCP RTT attribution
 
 TCP RTT and ACK-path latency attribution on the isolated single-UE path.
 Baseline `ec4f3bb` (CI #98, 9/9). Diagnostic phase; no optimisation is applied.

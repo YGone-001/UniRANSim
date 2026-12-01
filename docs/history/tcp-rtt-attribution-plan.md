@@ -1,4 +1,4 @@
-# the TCP RTT attribution — Development plan
+# TCP RTT attribution — plan
 
 TCP RTT and ACK-path latency attribution on the isolated single-UE path.
 Baseline `ec4f3bb` (CI #98, 9/9). Diagnostic phase: no throughput patch is
@@ -6,7 +6,7 @@ applied unless a measured, independently closing component proves it necessary.
 
 ## 1. Question
 
-19-F-I-B left one fact unexplained: the isolated UL4 path delivered ~150 Mbit/s
+the bottleneck A/B work left one fact unexplained: the isolated UL4 path delivered ~150 Mbit/s
 with a client TCP SRTT of 30-36 ms while the same host's real-EPC numbers are
 930-947 Mbit/s. This phase attributes that round trip across
 `UE TUN → UE → Uu/RLC → eNB → S1-U → SGW-U → PGW-U → server` and back, and

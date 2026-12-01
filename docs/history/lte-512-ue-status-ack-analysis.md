@@ -1,4 +1,4 @@
-# the 512-UE drain and idle-backoff investigation — STATUS / ACK Analysis
+# 512-UE STATUS/ACK analysis
 
 Date: 2026-11-27
 Reproduction: isolated 512-UE fleet, 8 active UEs, 50 pps/UE, 60 s window.

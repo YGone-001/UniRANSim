@@ -1,4 +1,4 @@
-# the multi-UE scale programme Final Report — Multi-UE Architecture & 512 UE Scale Acceptance
+# Multi-UE architecture and 512-UE scale acceptance
 
 - Branch: `develop`
 - Starting SHA: `3ac2b88ad855464d360333fc006f2be778452234`
@@ -36,7 +36,7 @@ LTE_512_UE_SCALE_ACCEPTANCE                       = BLOCKED_RESOURCE_LIMIT (fals
 LTE_SINGLE_UE_1GBPS_ACCEPTANCE                    = NOT_IN_SCOPE (false)
 ```
 
-**The the multi-UE programme 512 target is not met.** The production Uu/DRB fleet was measured
+**The multi-UE programme 512 target is not met.** The production Uu/DRB fleet was measured
 at **256 simultaneous UEs** on this 6-core / 7.7 GiB host. A 512 fleet needs
 about 4.4 GiB of UE RSS alone; only 2926 MB was available and starting it would
 have crossed the memory reserve and risked the shared laboratory EPC. The
@@ -50,7 +50,7 @@ or extrapolated count is substituted for 512.
 | Starting SHA | `3ac2b88ad855464d360333fc006f2be778452234` |
 | Final SHA | `363544ba2f3207be411324bba221071646955370` |
 | Branch | `develop` |
-| origin/develop | `3ac2b88` at start; the the multi-UE programme head after push |
+| origin/develop | `3ac2b88` at start; the multi-UE programme head after push |
 | origin/master | `4f45e18f80b0684f7d6e29f1fea0f579e9243d68` (frozen) |
 | Worktree | clean at start; no reset/clean/overwrite |
 | Parent CI | run `45555233958` on `3ac2b88`: 8/8 success |
@@ -97,7 +97,7 @@ per-UE 5 x 1372-byte UDP payload (1400-byte IP) with a per-UE echo.
 | 512 | - | BLOCKED | BLOCKED | BLOCKED | - | - | estimated 5120 MB > 2926 MB available |
 
 Every probe reported zero loss, duplicate, out-of-order and corrupt. The 256
-UEs stayed online while the 1020-case regression and the the TUN end-to-end work privileged
+UEs stayed online while the 1020-case regression and the TUN end-to-end work privileged
 acceptance ran (~10 minutes); their MME/SMF session count stayed 256 during
 that window.
 
@@ -126,7 +126,7 @@ no 512 Attach p50/p95/p99 and no 512 bearer/DRB/IP/data/stability claim.
 ## 7. Stability
 
 The 256 UEs remained online through the stage probes, the 1020-case full
-regression and the the TUN end-to-end work privileged acceptance (about 10 minutes), with MME and
+regression and the TUN end-to-end work privileged acceptance (about 10 minutes), with MME and
 SMF/PFCP at 256 and no batch release or process exit observed. A 512 10-minute
 retention was not attempted (resource block). The 60-second concurrent-traffic
 stability and the 256-UE production Detach pass were not executed.
@@ -170,14 +170,14 @@ own activity.
 Multi-UE PCAPs for the 256 fleet were **not generated**: the isolated test's
 evidence is the per-UE probe results, the eNB/MME/SMF/UPF logs and the
 environment JSON; a 256-flow capture would exceed the local evidence budget.
-The the real-EPC work S1-MME/S1-U/Uu/TUN PCAPs remain in the the real-EPC work evidence directory. This is
+The real-EPC work S1-MME/S1-U/Uu/TUN PCAPs remain in the real-EPC work evidence directory. This is
 reported as NOT_GENERATED, not as a captured multi-UE trace.
 
 ## 12. CI
 
 - Full GCC Release `ctest`: **1020/1020 passed**.
-- the TUN end-to-end work privileged acceptance: **79/79 passed** after the the multi-UE programme code changes.
-- The the multi-UE programme exact-SHA GitHub run `45567709720` on `363544b` completed **8/8 jobs
+- the TUN end-to-end work privileged acceptance: **79/79 passed** after the multi-UE programme code changes.
+- The multi-UE programme exact-SHA GitHub run `45567709720` on `363544b` completed **8/8 jobs
   success** (2026-11-25T07:23-07:32Z). The parent `3ac2b88` run `45555233958`
   was 8/8.
 - Hosted CI has no isolated Open5GS and cannot run the 256 live fleet; that

@@ -1,4 +1,4 @@
-# the scheduling and page-fault preflight Final Report — Scheduling / Page-Fault Attribution Preflight
+# Scheduling and page-fault attribution preflight
 
 Work order: the scheduling and page-fault preflight. Host `morun`. Branch `develop`.
 Baseline SHA `53d23ff9515266b9feb2e309fbfee008e52ce9ea`.
@@ -46,9 +46,9 @@ was restarted, no host setting was changed, and no OCS record was written.
 | Host | `morun`, kernel 6.17.0-35-generic, 6 cores | |
 
 No unexpected commit or runtime change since the previous report: the EPC PIDs are
-the same ones phase 19-F-H-R recorded (MME 628194, SGW-C 628244, SMF 628289,
+the same ones phase the SGW-U first-burst work recorded (MME 628194, SGW-C 628244, SMF 628289,
 SGW-U 628986, OCS 634373) and the UPF 1022193 is still the one restarted by Gate B
-of 19-F-H. Nothing was restarted in this phase.
+of the single-UE performance work-H. Nothing was restarted in this phase.
 
 Executable identity, re-read from `/proc/<pid>/exe`:
 
@@ -142,7 +142,7 @@ the difference is what makes Gate S0 a revalidation rather than a formality:
 | 03:50:38 (owner UEs released) | 1 | 1 / 1 / 1 | 1 | 6 |
 
 Seven owner sessions were active when the preflight began (they had been 1 at the
-end of 19-F-H-R), and six of them were released by their own UEs at 03:50:38Z
+end of the SGW-U first-burst work), and six of them were released by their own UEs at 03:50:38Z
 while this phase was already read-only. The MME-UE count of 6 is unchanged, so the
 seventh session had been a second bearer on an already-registered UE. None of this
 was caused by the phase: no attach, detach or session command was issued.

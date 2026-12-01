@@ -1,4 +1,4 @@
-# the detach lifecycle work Final Report — Production UE Detach & EPS Lifecycle Closure
+# Production UE Detach and EPS lifecycle closure
 
 Work order: the detach lifecycle work. Host morun. Branch develop.
 Starting SHA cfa31264b9b109ef5d10e2c7ae3b93faf3f1aa48.
@@ -80,7 +80,7 @@ itself has no end-to-end test.
   - New blocking job `Production UE Attach-Detach (two processes)`.
 - `AGENTS.md`, `docs/user-plane/lte-production-ue-srb1-detach.md`,
   `docs/user-plane/lte-production-ue-srb1-attach.md`, `docs/architecture/lte-uu-endpoint-configuration.md`.
-  The the SRB1 attach work sentence that cited a non-existent `LTE_PRODUCTION_UE_SRB1_READY`
+  The SRB1 attach work sentence that cited a non-existent `LTE_PRODUCTION_UE_SRB1_READY`
   registry entry was corrected to the real names.
 
 ## 4. Attach -> Detach flow as executed
@@ -180,31 +180,31 @@ run directories are `/tmp/uniransim-uu-{lifecycle,duplicate,peer-exit,bad-mac,at
 
 ## 7. Failure scenarios
 
-### 7.1 Duplicate downlink (the detach work-G17)
+### 7.1 Duplicate downlink (G17)
 The peer sends the same protected Attach Accept twice (same DL COUNT). The UE
 completes the Attach once and drops the second copy as a replayed COUNT; the peer
 still sees exactly one Attach Complete and 4 uplink NAS transports, and the
 Detach proceeds normally.
 
-### 7.2 Mid-procedure peer exit (the detach work-G18)
+### 7.2 Mid-procedure peer exit (G18)
 After verifying the Detach Request the peer exits without answering. The UE
 retransmits, the transport refuses because the procedure cannot continue, and the
 run exits 1 with `State=PROCEDURE_FAILED`. No `EPS Detach accepted` and no
 `EMM_DEREGISTERED` appear.
 
-### 7.3 Wrong address / unreachable peer (the detach work-G19)
+### 7.3 Wrong address / unreachable peer (G19)
 The UE is configured with a Uu peer that never answers, and a real UDP socket is
 bound on the legacy eNB endpoint before it starts. The run exits 1 on its own
 deadline, logs no `ATTACH_REQUEST_SENT`, and the legacy socket receives zero
 datagrams: there is no silent fallback.
 
-### 7.4 Injected security failure (the detach work-G20)
+### 7.4 Injected security failure (G20)
 The corrupted-MAC case above. This also closes the four failure items that the SRB1 attach work
-left as PARTIAL (the SRB1 attach work-G20).
+left as PARTIAL (G20).
 
 ### 7.5 Legacy compatibility
 The legacy Attach, Paging, Mobility, Handover and the four privileged TUN cases
-all pass unchanged. `attach-only` under the detach-capable peer keeps the the SRB1 attach work
+all pass unchanged. `attach-only` under the detach-capable peer keeps the SRB1 attach work
 behaviour. The legacy `detach` scenario shares the modified send path but is not
 exercised by an end-to-end legacy test in this repository; that is stated as a
 limitation rather than claimed as executed.
@@ -265,35 +265,35 @@ other prerequisites are still false.
 
 | Gate | Status |
 |---|---|
-| the detach work-G1 Exact baseline | PASS |
-| the detach work-G2 NAS Detach audit | PASS |
-| the detach work-G3 Detach codec | PASS - encoder, decoder, refusals |
-| the detach work-G4 ATTACH_ONLY compatibility | PASS |
-| the detach work-G5 ATTACH_DETACH scenario | PASS - alias of the existing detach scenario |
-| the detach work-G6 Production UE Detach Request | PASS |
-| the detach work-G7 Uu uplink NAS transport | PASS - 4 uplink transports |
-| the detach work-G8 MME Detach Request verification | PASS - decode + MAC + COUNT + GUTI |
-| the detach work-G9 NAS security correctness | PASS |
-| the detach work-G10 NAS COUNT continuity | PASS - UL 0/1/2, DL 1/2 |
-| the detach work-G11 MME Detach Accept | PASS |
-| the detach work-G12 Uu downlink NAS transport | PASS |
-| the detach work-G13 Production UE Detach Accept processing | PASS |
-| the detach work-G14 EPS Detached transition | PASS - only after verification |
-| the detach work-G15 Release and lifecycle | PASS - UE resources and eNB association |
-| the detach work-G16 No legacy silent fallback | PASS - socket observation |
-| the detach work-G17 Duplicate downlink | PASS |
-| the detach work-G18 Mid-procedure peer exit | PASS |
-| the detach work-G19 Wrong address | PASS |
-| the detach work-G20 Injected security failure | PASS |
-| the detach work-G21 Two-process Attach -> Detach | PASS |
-| the detach work-G22 Legacy regression | PASS - see 7.5 limitation |
-| the detach work-G23 LTE/NR full regression | PASS |
-| the detach work-G24 GCC/Clang/Sanitizer/Coverage | PASS |
-| the detach work-G25 CI runs the two-process tests | PASS - job 138302632899 on the runner |
-| the detach work-G26 AGENTS and documentation | PASS |
-| the detach work-G27 Capability governance | PASS |
-| the detach work-G28 Exact-SHA GitHub CI | PASS - run 45352646118 on d6b351d, 6/6 |
-| the detach work-G29 Final report | PASS |
+| G1 Exact baseline | PASS |
+| G2 NAS Detach audit | PASS |
+| G3 Detach codec | PASS - encoder, decoder, refusals |
+| G4 ATTACH_ONLY compatibility | PASS |
+| G5 ATTACH_DETACH scenario | PASS - alias of the existing detach scenario |
+| G6 Production UE Detach Request | PASS |
+| G7 Uu uplink NAS transport | PASS - 4 uplink transports |
+| G8 MME Detach Request verification | PASS - decode + MAC + COUNT + GUTI |
+| G9 NAS security correctness | PASS |
+| G10 NAS COUNT continuity | PASS - UL 0/1/2, DL 1/2 |
+| G11 MME Detach Accept | PASS |
+| G12 Uu downlink NAS transport | PASS |
+| G13 Production UE Detach Accept processing | PASS |
+| G14 EPS Detached transition | PASS - only after verification |
+| G15 Release and lifecycle | PASS - UE resources and eNB association |
+| G16 No legacy silent fallback | PASS - socket observation |
+| G17 Duplicate downlink | PASS |
+| G18 Mid-procedure peer exit | PASS |
+| G19 Wrong address | PASS |
+| G20 Injected security failure | PASS |
+| G21 Two-process Attach -> Detach | PASS |
+| G22 Legacy regression | PASS - see 7.5 limitation |
+| G23 LTE/NR full regression | PASS |
+| G24 GCC/Clang/Sanitizer/Coverage | PASS |
+| G25 CI runs the two-process tests | PASS - job 138302632899 on the runner |
+| G26 AGENTS and documentation | PASS |
+| G27 Capability governance | PASS |
+| G28 Exact-SHA GitHub CI | PASS - run 45352646118 on d6b351d, 6/6 |
+| G29 Final report | PASS |
 
 ## 12. Not done, and what follows
 

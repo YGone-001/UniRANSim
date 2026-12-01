@@ -1,4 +1,4 @@
-# LTE multi-UE failure isolation and same-eNB reattach (D10-512-R1)
+# LTE multi-UE failure isolation and same-eNB reattach
 
 This record covers what happens when one production LTE UE in a multi-UE fleet
 stops without a Detach, and what lets the same eNB and the same MME accept it
@@ -8,7 +8,7 @@ keepalive described below.
 
 ## 1. The problem
 
-D10-512 measured a real failure: at 512 UEs, one UE was SIGKILLed; its
+The 512-UE campaign measured a real failure: at 512 UEs, one UE was SIGKILLed; its
 neighbours kept working, but restarting the UE with the same configuration on
 the same eNB reached `RRC_CONNECTED` and then timed out waiting for the MME
 Attach signalling. The eNB held an active access for a radio peer that no
@@ -18,7 +18,7 @@ longer existed, and the MME held the EPS session of the old access.
 
 The Uu transport is a shared UDP socket with per-UE peer endpoints. UDP has no
 peer lifecycle: a silent socket is indistinguishable from a dead process, and
-an idle UE sends no RLC data. The R1 adds one internal frame:
+an idle UE sends no RLC data. A later iteration adds one internal frame:
 
 - `uu::LogicalChannel::KEEPALIVE`, direction uplink, empty payload. It is
   **not** RRC, **not** NAS and carries no identity or security material; it is
@@ -62,7 +62,7 @@ Two facts must be stated precisely:
 
 ## 4. What the same-eNB reattach proves
 
-The R1 eight-UE validation performed three complete rounds:
+The eight-UE validation performed three complete rounds:
 
 1. Attach, default bearer, DRB, UL/DL (paced lossless traffic).
 2. SIGKILL of one UE.
@@ -78,7 +78,7 @@ All three rounds passed. The instrumented first round measured 5.0 s with the ea
 five-second threshold; the final threshold is ten seconds, and the 512-UE run
 uses it. The 512-UE run repeats the same scenario once
 at full fleet size, with the other 511 UEs online; its result is recorded in
-the R1 final report.
+the failure-isolation final report.
 
 ## 5. Boundaries and risks
 
@@ -110,9 +110,9 @@ the R1 final report.
 - `docs/history/evidence/512-ue-paced-concurrency/` holds the 8-UE rounds and the
   512-UE recovery evidence.
 
-## 7. R1B per-UE RLC failure root cause
+## 7. Per-UE RLC failure root cause
 
-The R1A 512 failure was not a UE-identity defect. Under 512 processes each
+The 512-UE scheduling failure was not a UE-identity defect. Under 512 processes each
 waking every 1 ms, CPU PSI reached 99% and the eNB's shared Uu socket dropped
 5,496 frames; the per-UE trace shows the eNB's downlink RLC exhausting
 `maxRetx` after a missing ACK and its shared state stopping uplink RX. UEs

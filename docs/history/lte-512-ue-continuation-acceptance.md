@@ -1,4 +1,4 @@
-# the 512-UE continuation — Real-EPC 256 and Isolated 512 UE Continuation
+# Real-EPC 256 and isolated 512-UE continuation
 
 Date: 2026-11-25/26
 Host: 6 cores, 7,732 MB RAM, 4,096 MB swap, kernel 6.17.0-35-generic
@@ -16,7 +16,7 @@ IMSI only.
 | Real shared Open5GS EPC, 256 production UEs (`460020000000401`–`656`) | PASS — 256 test MME/SMF/PFCP sessions beside the 4 owner sessions; per-UE UDP probes 0 loss; retention window sampled; production Detach returned the EPC to 4 owner sessions |
 | Isolated the multi-UE programme Open5GS, 512 production UEs (`460029900000001`–`512`) | PARTIAL PASS — 512 attach/bearer/DRB/IP, 512 MME/SMF/PFCP sessions, 512-stage and final probes 1024/1024 with 0 loss, 10-minute retention, 512 production Detach to 0 sessions. The 60 s concurrent 8/16/32/64 gate did **not** pass, and the same-eNB reattach failed; see §7, §8, §10 |
 | Harness memory model and boundary tests | PASS — 40 unit tests; 3.0 MB/UE host increment, 8.6 MiB process RSS kept separate, 512 MB floor, Swap/PSI gates |
-| Same-eNB reattach after an abnormal UE exit | FAILED — timed out waiting for the MME Attach signalling; the the multi-UE programme limitation remains |
+| Same-eNB reattach after an abnormal UE exit | FAILED — timed out waiting for the MME Attach signalling; the multi-UE programme limitation remains |
 | 1 MB single-flow TCP probe | FAILED as a probe-tool artifact; 64 KB TCP echo and a 5 s iperf3 TCP sample pass |
 
 Not claimed:
@@ -254,7 +254,7 @@ measurement; this run does not have one, so the 60 s concurrent
 - The same-eNB reattach was attempted with the victim's own configuration
   (same IMSI, radio identity, ports and TUN prefix). The UE reached
   RRC_CONNECTED, then timed out waiting for the MME Attach signalling. This is
-  the the multi-UE programme stale bridge/MME-context limitation; the SRB/access reset did not
+  the multi-UE programme stale bridge/MME-context limitation; the SRB/access reset did not
   close it. Result: **FAILED**, not a 512-specific regression.
 
 ## 9. Detach and cleanup

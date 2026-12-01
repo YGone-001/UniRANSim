@@ -1,4 +1,4 @@
-# the SRB1 integration Final Report — eNB Multiplexer SRB1 Integration
+# eNB multiplexer SRB1 integration
 
 Work order: the SRB1 integration. Host morun. Branch develop.
 Starting SHA 3b1712841f1e077d72fcd04e386cddaaf2ccd30e.
@@ -100,7 +100,7 @@ Complete cross the actual Uu bearer through the existing PDCP entities.
 
 The completion is verified by the existing procedure before the transaction can
 become security-active; a corrupted completion leaves it FAILED and the pending
-transaction is never committed (pinned by the the initial AS security work/the EPS attach programme-C tests, which still pass).
+transaction is never committed (pinned by the initial AS security work/the EPS attach programme-C tests, which still pass).
 
 ## 14. PDCP COUNT continuity
 

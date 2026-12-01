@@ -1,4 +1,4 @@
-# the 512-UE first-loss investigation — First-Loss Analysis
+# 512-UE first-loss analysis
 
 Date: 2026-11-30
 Starting SHA: `79cd715` (`develop`)
@@ -7,7 +7,7 @@ Evidence root: `docs/history/evidence/512-ue-first-loss/`.
 
 ## 1. Method
 
-The the drain and idle-backoff work counters gave the end-to-end position but not the first lost boundary.
+The drain and idle-backoff work counters gave the end-to-end position but not the first lost boundary.
 the first-loss work adds, without changing the payload, rate, warmup, drain or window:
 
 - **Sender per-socket evidence.** `tools/lte-paced-traffic.py send` enables

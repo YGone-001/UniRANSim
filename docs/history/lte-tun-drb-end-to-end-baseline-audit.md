@@ -1,9 +1,9 @@
-# the TUN end-to-end work — Baseline Integration Audit
+# TUN end-to-end baseline integration audit
 
 Starting baseline: `b83b36c3cc0e6f4f86e656794d7af17dd9e9babd` on `develop`
 (origin/develop identical; origin/master `4f45e18` frozen; worktree clean).
 
-This record answers the the TUN end-to-end work Workstream A questions from the actual the default-bearer work sources
+This record answers the TUN end-to-end work Workstream A questions from the actual the default-bearer work sources
 before any the TUN end-to-end work code was written.
 
 ## 1. Production UE TUN
@@ -18,7 +18,7 @@ before any the TUN end-to-end work code was written.
 3. **Can it read Linux TUN IP packets?** Yes. The main loop reads up to 16
    packets per turn from `TunDevice::readPacket`, validates the IPv4 packet and
    requires the source to equal the assigned UE address.
-4. **Can it write decrypted DL packets to the TUN?** Yes. The the default-bearer work DRB deliverer
+4. **Can it write decrypted DL packets to the TUN?** Yes. The default-bearer work DRB deliverer
    validates the IPv4 packet and destination and calls `TunDevice::writePacket`.
 5. **Bearer selection?** `SelectUplinkBearer` returns the default EBI or the
    dedicated EBI whose TFT matches; no match falls back to the default bearer.
@@ -81,7 +81,7 @@ default-bearer behavior, so the end-to-end test cannot hide a mapping defect.
 3. A standalone deterministic SGW-U/PGW-U process with a real GTP-U socket on
    :2152 and a Core-side Linux TUN.
 4. A production eNB + deterministic MME process built on `EnbMultiplexer`
-   (rather than the the ECM-IDLE work bridge-only peer) so the production S1uEndpoint and DRBs
+   (rather than the ECM-IDLE work bridge-only peer) so the production S1uEndpoint and DRBs
    are the ones under test.
 5. A production-UE lifecycle mode that stays alive after an ECM-IDLE Service
    Request restoration so post-restoration traffic can be measured.
@@ -91,7 +91,7 @@ default-bearer behavior, so the end-to-end test cannot hide a mapping defect.
 
 ## 5. Reuse decisions
 
-- PDCP/RLC/DRB/Uu/S1-U/GTP-U/TEID/TUN: reuse the the default-bearer work code; no new stack.
+- PDCP/RLC/DRB/Uu/S1-U/GTP-U/TEID/TUN: reuse the default-bearer work code; no new stack.
 - NAS/ESM/AS security fixtures: reuse the deterministic MME logic from
   `tools/lte-uu-attach-peer.cpp`.
 - Network namespace/TUN governance: follow the privileged LTE TUN job pattern.

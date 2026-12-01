@@ -1,6 +1,6 @@
 # LTE UE runtime scalability
 
-Phase 19-C measured the actual `lte-ue` executable and the production eNB radio
+The runtime-evidence work measured the actual `lte-ue` executable and the production eNB radio
 receive path at the 512-UE target. This record states what was executed, what
 was measured, and what remains authorization-gated. It does not claim 512 real
 EPS registrations.
@@ -9,11 +9,11 @@ Environment: Intel Core i5-9600K host, 6 vCPU, 7.6 GiB RAM, Linux 6.17.0-35,
 GCC 13 Release build, `rmem_max`/`wmem_max` 212,992 bytes, UDP page size 4096.
 Measurements taken 2026-11-13.
 
-## 1. Phase 19-B reconciliation
+## 1. Capacity reconciliation
 
 Three defects were inspected and corrected.
 
-| Phase 19-B finding | Phase 19-C correction |
+| Capacity-foundation finding | Runtime-evidence correction |
 |---|---|
 | A synthetic registry checkpoint set `STABLE_REGISTRATION_RETAINED = PASS` after immediate allocation and cleanup | The field now means EPS registration retention only and is `NOT_MEASURED` for registry workloads. Context persistence has its own state, `ISOLATED_CONTEXT_RETAINED`, established over a declared 100 ms window |
 | Peak RSS came from one `/proc/self/statm` sample multiplied by a hardcoded 4096 | Current RSS comes from `VmRSS`, peak from `VmHWM`, and PSS/private bytes from `smaps_rollup`; the page size, where a page count is used at all, comes from `sysconf(_SC_PAGESIZE)` |
@@ -52,7 +52,7 @@ registry is not EPS state; a test cleanup is not an EPS Detach.
 
 ## 3. Source-backed runtime resource model
 
-From `src/lte_ue.cpp`, `src/lte/ue/app.cpp`, `src/lte/ue/config.cpp` and
+From `src/apps/lte-ue/main.cpp`, `src/lte/ue/app.cpp`, `src/lte/ue/config.cpp` and
 `src/lte/ue/tun.cpp`:
 
 - `lte-ue -c <config>` accepts exactly one configuration file. There is no
@@ -250,7 +250,7 @@ K/OPc, HSS record, APN pool or EPC process was touched.
 ## 14. PERF-P1 independence
 
 No throughput path was modified. GTP-U forwarding, TEID allocation and
-retirement, TUN packet handling, TFT selection and the Phase 19-A iperf3 profiles
+retirement, TUN packet handling, TFT selection and the original benchmark profiles
 are unchanged. The socket-buffer and poll-budget observations above are inputs
 for PERF-P1, not throughput results. `PERF_P1_BLOCKED_AUTHORIZATION` remains.
 

@@ -1,4 +1,4 @@
-# the boundary closure Final Report — eNB Boundary Closure
+# eNB boundary closure
 
 Work order: the boundary closure. Host morun. Branch develop.
 Starting SHA d68d001f027c81f29a340491af1b3ef8bea3ae8d.
@@ -85,11 +85,11 @@ in section 31.
 ## 27-40. Security and Attach
 
 Not executed through the production UE application. The eNB-side procedures
-remain the the EPS attach programme-C/the EPS attach programme-the SRB1 integration evidence, unchanged.
+remain the EPS attach programme-C/the EPS attach programme-the SRB1 integration evidence, unchanged.
 
 ## 41-47. Production runtime
 
-Not executed. The the EPS attach programme-the SRB1 integration two-peer integration still passes and is the strongest
+Not executed. The EPS attach programme-the SRB1 integration two-peer integration still passes and is the strongest
 eNB-side evidence available.
 
 ## 48. Existing LTE regression
@@ -187,4 +187,4 @@ NAS state machine send the Attach Request, through `SubmitSetupComplete`;
 NAS callback into the existing `NAS_DOWNLINK` handler; (4) drive `Pump`/`Tick`
 from the existing poll loop with a bounded wait; (5) keep the legacy paths for
 idle, paging, Service Request, TAU and mobility. With those, the deterministic
-MME fixture and the the EPS attach programme-the SRB1 integration eNB can complete a production-path Attach.
+MME fixture and the EPS attach programme-the SRB1 integration eNB can complete a production-path Attach.

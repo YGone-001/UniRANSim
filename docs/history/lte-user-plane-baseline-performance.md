@@ -1,9 +1,9 @@
-# the user-plane reliability work — Baseline Performance Reproduction
+# User-plane baseline performance reproduction
 
 Baseline `81e34a3a49220538d7c7c7f0823f3a8bd5789a71`, origin/develop identical,
 origin/master `4f45e18` frozen, worktree clean.
 
-This record reproduces the the TUN end-to-end work sustained-UL stall on the unmodified the user-plane reliability work baseline
+This record reproduces the TUN end-to-end work sustained-UL stall on the unmodified the user-plane reliability work baseline
 and names the first measurable boundary where data stops. No production code was
 changed before this reproduction.
 
@@ -67,11 +67,11 @@ the TCP ACK stream stops because the UL data path it acknowledges has stalled.
 
 ## 4. DL iperf3
 
-The the TUN end-to-end work DL iperf3 connection never established. A separate DL reproduction is
-required; the the TUN end-to-end work PCAP and the the user-plane reliability work UL run do not show a UE Uu receive drop, so the
+The TUN end-to-end work DL iperf3 connection never established. A separate DL reproduction is
+required; the TUN end-to-end work PCAP and the user-plane reliability work UL run do not show a UE Uu receive drop, so the
 DL failure must be attributed to the test endpoint/binding or the first
 SYN/SYN-ACK handling, not inferred from the UL stall. It is investigated
-independently in the the user-plane reliability work work.
+independently in the user-plane reliability work work.
 
 ## 5. Work opened by this reproduction
 
@@ -98,5 +98,5 @@ reconfiguration handling and the DRB poll configuration were also wrong. The
 fixes and the post-fix 3x30 s, 60 s and bidirectional baselines are in
 `docs/history/lte-user-plane-reliability-backpressure.md` and
 `docs/user-plane/lte-user-plane-stability.md`. The DL failure was not separately
-reproduced before the fix (the the TUN end-to-end work DL iperf3 never established); that remains
+reproduced before the fix (the TUN end-to-end work DL iperf3 never established); that remains
 PARTIAL.

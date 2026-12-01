@@ -148,7 +148,7 @@ saturated and the downlink cause remains `BOTTLENECK_NOT_ESTABLISHED`.
 
 ## 7. Downlink receive envelope
 
-Phase 19-F-B measured the UE receive path against the rate this profile matrix
+The receive-path work measured the UE receive path against the rate this profile matrix
 actually offers. A DL4 second carries 59,133-62,263 S1-U downlink datagrams; the
 table below is the measured capacity of one UE process at that frame size, on
 one core, with the production codec, validator and TUN writer.

@@ -1,4 +1,4 @@
-# the live SGW-U first-burst attribution Final Report — Single Live SGW-U First-Burst Attribution
+# Single live SGW-U first-burst attribution
 
 Work order: the live SGW-U first-burst attribution. Host `morun`. Branch `develop`.
 Baseline SHA `53d23ff9515266b9feb2e309fbfee008e52ce9ea`.
@@ -206,7 +206,7 @@ Per second during the run (`t+0` = iperf3 start, queue peak from 200 Hz samples)
 
 The peak is 6.5% of the budget and occurs in the final, already-collapsed second
 (t+12.12 s); by t+13 s the queue is empty. The queue never approached the level at
-which this receiver overflows: the 19-F-H-R offline work showed a 4 MiB queue
+which this receiver overflows: the SGW-U first-burst offline work showed a 4 MiB queue
 absorbs about 21 ms of stall at ~900 Mbps, which is roughly 2.5 MB of standing
 backlog - an order of magnitude above anything observed here.
 
@@ -287,7 +287,7 @@ never approached, and no OCS document was written by the harness.
 No session was force-closed or deleted by the harness; the transition is the
 normal same-IMSI/same-APN supersession C4 approved.
 
-### 18.1 Correction to the 19-F-H-R-A-2 inventory
+### 18.1 Correction to the first-burst inventory
 
 The A-2 report described the single pre-existing bearer as an owner UE and the
 `;272` residual as data-plane-less. The 12:57:52 logs show otherwise: the bearer
@@ -390,7 +390,7 @@ socket.
 scheduler-stall and sender-burst explanations are all unsupported by this run, and
 none is confirmed.
 
-**Recommendation:** close the Phase 19 attribution workstream here and return
+**Recommendation:** close the LTE performance and scalability work attribution workstream here and return
 development priority to the UniRANSim formal feature groups. Any further
 performance work - a higher-rate uplink re-test, radio-path loss instrumentation,
 or an SGW-U receive-buffer study - should be planned and authorized as a separate

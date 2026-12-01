@@ -1,11 +1,11 @@
-# the PDCP profile correction Final Report — LTE PDCP SRB/DRB Profile Conformance Correction
+# LTE PDCP SRB/DRB profile conformance correction
 
 Work order: the PDCP profile correction. Host `morun`. Branch `develop`.
 Starting SHA `a7705baf4727173d8e4eab26bc29289796967451`.
 Commit for this phase: c5e5cd5794169481a44ac928f3561fc9978538e1, pushed and
 verified - run 44494355652 is 5/5 on that exact SHA.
 
-**Engineering: `ACCEPTED` for the correction.** The the initial AS security work PDCP foundation now
+**Engineering: `ACCEPTED` for the correction.** The initial AS security work PDCP foundation now
 represents LTE SRB and DRB by their actual normative formats, the BEARER input
 follows the RB-identity mapping, and the algorithm-selection contradiction in the
 the initial AS security work prose is resolved. Runtime availability is unchanged and still absent: there
@@ -20,7 +20,7 @@ is no RRC connection, no SRB1 transport and no PDCP entity on a bearer.
 | SRB profile | one-octet 5-bit-SN header, no D/C, MAC-I always present and **ciphered** |
 | DRB profile | two-octet D/C + 12-bit-SN header, **no MAC-I**, data-only ciphering |
 | BEARER input | RB identity minus one; SRB1 = 0 |
-| Algorithm selection | already intersection-correct; the the initial AS security work *prose* was wrong and is corrected |
+| Algorithm selection | already intersection-correct; the initial AS security work *prose* was wrong and is corrected |
 | UP integrity | claim corrected: no capability information exists, stays false |
 | Independent vectors | SRB UL/DL and DRB recomputed with OpenSSL; two of my own vector errors were caught |
 | Regressions | 899/899 in all four configurations; four privileged cases green |
@@ -102,14 +102,14 @@ the code under test.
 The IV octet is `(BEARER << 3) | (DIRECTION << 2)`. **Two errors of mine were
 caught by insisting on independent values**: I first used `0x02` for BEARER 2
 (instead of `0x10`, which is BEARER 2 shifted into the 5-bit field), and I first
-computed the downlink ciphertext with the uplink MAC-I. Both vectors in the the initial AS security work
+computed the downlink ciphertext with the uplink MAC-I. Both vectors in the initial AS security work
 material were wrong for those reasons; both are corrected here.
 
 ## 8. Algorithm selection
 
 The implementation was already an intersection: `Advertises(ueBitmap, identity)`
 is checked before anything else, so an algorithm absent from the UE capability is
-never selected. The the initial AS security work report's sentence "a UE advertising only EEA0/EEA2 still
+never selected. The initial AS security work report's sentence "a UE advertising only EEA0/EEA2 still
 gets EEA1 when the allowlist demands it" was therefore false, and section 7.1's
 expected results are now explicit tests:
 
@@ -164,7 +164,7 @@ it can verify it.
 | Case | Sentinels | Result |
 |---|---|---|
 | LTE mobility restoration | EXECUTED + COMPLETE | 1 passed |
-| Phase 17 dedicated-bearer multi-round | EXECUTED + COMPLETE | 1 passed |
+| Dedicated-bearer multi-round regression | EXECUTED + COMPLETE | 1 passed |
 | an earlier phase connected-mode handover | EXECUTED + COMPLETE | 1 passed |
 | an earlier phase core path migration and source release | EXECUTED + COMPLETE | 1 passed |
 
@@ -227,7 +227,7 @@ flag-flipped.
 carrier (RRC connection, SRB1, PDCP entities on bearers), which this correction
 was required to precede.
 
-## 18. Acceptance gate matrix (B5R1-G1 .. G41)
+## 18. Acceptance gate matrix
 
 | Gate | Requirement | Status |
 |---|---|---|
@@ -261,7 +261,7 @@ was required to precede.
 | B5R1-G28 | Multi-UE isolation passes | PASS |
 | B5R1-G29 | the AS security context work key lifecycle preserved | PASS |
 | B5R1-G30 | the initial AS security work algorithm/state-machine regressions pass | PASS |
-| B5R1-G31 | Historical Phase 17/18/19 regressions pass | PASS - 899/899 |
+| B5R1-G31 | Historical regression suites pass | PASS - 899/899 |
 | B5R1-G32 | GCC passes | PASS |
 | B5R1-G33 | Clang passes | PASS |
 | B5R1-G34 | ASan + UBSan passes | PASS |

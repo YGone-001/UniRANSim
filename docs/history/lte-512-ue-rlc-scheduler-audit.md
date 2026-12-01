@@ -1,10 +1,10 @@
-# the 512-UE activity-aware scheduling investigation — RLC Runtime Scheduler Audit
+# 512-UE RLC runtime scheduler audit
 
 Date: 2026-11-26
-Baseline: `75bc80a`; production Uu/DRB tree from `363544b` plus R1.
+Baseline: `75bc80a`; production Uu/DRB tree from `363544b` plus the paced-concurrency work.
 Inputs: `src/lte/enb/multiplexer.cpp`, `src/lte/enb/enb_rrc_bridge.cpp`,
 `src/lte/rrc-runtime/rrc_srb1_runtime.cpp`, `drb_runtime.cpp`,
-`lte_am_bearer.cpp`, `lte_am.cpp`, the R1 final report and its live evidence.
+`lte_am_bearer.cpp`, `lte_am.cpp`, the paced-concurrency final report and its live evidence.
 
 ## 1. The tick call chain before the activity-aware scheduling work
 
@@ -41,7 +41,7 @@ owns one UE.
 - otherwise resets the poll timer and does no work.
 
 An entity with no transmissions, no reordering gap, no pending STATUS and no
-running timer does nothing on a tick. After the the user-plane reliability work measurement, 504 of 512 DRB
+running timer does nothing on a tick. After the user-plane reliability work measurement, 504 of 512 DRB
 entities and all 512 idle SRB entities were in exactly that state, yet the eNB
 ran their full `OnTick` every elapsed millisecond.
 
@@ -65,7 +65,7 @@ window drains when the eNB's DRB RLC receiver emits STATUS PDUs for the UE's
 uplink. The eNB's receiver sets `statusPending_` when it receives a PDU; the
 STATUS is sent when the prohibit timer reaches 0. The receiver therefore needs
 its prohibit/poll ticks as long as it has pending work; an idle receiver needs
-none. R1 showed that the all-context tick loop was consuming the poll loop that
+none. The first paced implementation showed that the all-context tick loop was consuming the poll loop that
 must produce those STATUS PDUs, so the one active window never drained.
 
 ## 5. the activity-aware scheduling work design
@@ -76,7 +76,7 @@ must produce those STATUS PDUs, so the one active window never drained.
   `OnStatusPdu`) fires an activity callback. The callback is set by the
   `LteAmBearer`, which is set by the owning DRB runtime or SRB context.
 - `LteAmBearer::AdvanceTo(nowMs)` advances the timers with a bounded catch-up
-  of 20 ticks (the the user-plane reliability work bound). It keeps a tick base and distinguishes an idle
+  of 20 ticks (the user-plane reliability work bound). It keeps a tick base and distinguishes an idle
   period from work made afterwards, so a long idle is never charged to a new
   timer.
 - `lte::rlc::RlcTickScheduler` is a deadline multimap. Entries carry
@@ -97,9 +97,9 @@ must produce those STATUS PDUs, so the one active window never drained.
   with the active entities and due timers, not with 1024 contexts.
 - No RLC AM window, SN, poll, STATUS, retransmission or the user-plane reliability work watermark changed.
 
-## 6. R1 vs the activity-aware scheduling work cost
+## 6. The first paced implementation vs the activity-aware cost
 
-R1 (per elapsed millisecond, 512 UEs online):
+The first paced implementation (per elapsed millisecond, 512 UEs online):
 
 - 512 DRB `OnTick` + 512 SRB `OnTick` = 1,024 calls/ms, about 1,024,000/s,
   regardless of activity.
@@ -113,7 +113,7 @@ the activity-aware scheduling work:
   SRB timer, and the idle 504 DRB + all idle SRB contexts are absent.
 - The eNB's scheduler work per turn is the due entries plus the active
   completions, not 1,024 contexts.
-- The measured 8/512 goodput, queue and RTT data are in the the activity-aware scheduling work final report.
+- The measured 8/512 goodput, queue and RTT data are in the activity-aware scheduling work final report.
 
 ## 7. Tests
 

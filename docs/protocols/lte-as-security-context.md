@@ -1,6 +1,6 @@
 # LTE Access-Stratum security context and key hierarchy
 
-Phase 18-F-B4 implements the TS 33.401 Annex A key hierarchy for the LTE UE and
+The AS security context implements the TS 33.401 Annex A key hierarchy for the LTE UE and
 the S1 target eNB. This document records what exists, what it refuses, and what
 it deliberately does not do.
 
@@ -205,9 +205,9 @@ is `CROSS_UE_CONTEXT`; using it with an older NAS generation is
   KASME nor the KeNB hex appears in it.
 * Nothing is persisted to disk and nothing reaches a log.
 
-## 11.1 Continuation: initial AS security mode (Phase 18-F-B5)
+## 11.1 Continuation: initial AS security mode (the initial AS security mode work)
 
-Phase 18-F-B5 adds algorithm negotiation, the TS 36.331 SecurityMode messages
+the initial AS security mode work adds algorithm negotiation, the TS 36.331 SecurityMode messages
 and PDCP protection on top of this hierarchy. See
 `docs/protocols/lte-as-security-activation.md`; this document remains the record of the key
 hierarchy itself.
@@ -224,7 +224,7 @@ hierarchy itself.
 Making key derivation correct does not make a handover executable, and this
 build does not pretend otherwise.
 
-## B6-C: the eNB context
+## The eNB AS security context
 
 `EnbAsSecurityContext` is the eNB half: it starts at the KeNB the MME sends in
 the S1AP Initial Context Setup Request, holds no KASME and no NAS COUNT, and

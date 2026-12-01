@@ -17,7 +17,7 @@ the EPC, and no new capture was taken.
 
 ## 1. Scope
 
-Phase 18-F-A is an interoperability *foundation*: it establishes what the real
+The live S1AP ingress work is an interoperability *foundation*: it establishes what the real
 MME does, what UniRANSim can safely do with the messages that reach it, and what
 is still missing. It does not authorize, attempt or claim a live handover.
 
@@ -113,13 +113,13 @@ the MME has already advanced its NCC when it finds out.
 | Source identity at the target | **Nothing.** No S1AP IE names the source eNB; the RRC container carries a `sourcePhysCellId` and a C-RNTI, not an eNB identity the target can verify | The isolated path uses `ExtractSourceSession` over the source's own registry, which a target does not have |
 | Bearer inventory | E-RABToBeSetupListHOReq per bearer with QCI/ARP and the **SGW-side** transport | Decodable; the codec and the target's checks exist |
 | Target transport | The MME expects the target's own endpoint per admitted bearer in the acknowledge | The target can allocate it, and the isolated commit already does |
-| RRC | Opaque; produced by the source, consumed by the UE, echoed by the MME | Implemented: a TS 36.331 V15.6.0 codec (`src/lte/rrc`, UPER) and, since Phase 18-F-B2, the 36.413 container SEQUENCEs (`src/lte/enb/transparent_container.cpp`, APER) that carry them |
+| RRC | Opaque; produced by the source, consumed by the UE, echoed by the MME | Implemented: a TS 36.331 V15.6.0 codec (`src/lte/common/rrc`, UPER) and, since the S1AP transparent container work, the 36.413 container SEQUENCEs (`src/lte/enb/transparent_container.cpp`, APER) that carry them |
 | AS security | NCC + NH, derived from KASME by the MME | The UE has KASME and NAS keys only; no KeNB, no NH handling |
 | Core path update | S11 Modify Bearer → Sxa → SGW-U, invisible to the eNB | Invisible; the isolated SGW map is not the core's |
 
 ## 5. Capture evidence
 
-Two S1AP captures from the Phase 17-B campaign were inspected read-only. Both
+Two S1AP captures from the dedicated-bearer live measurement campaign were inspected read-only. Both
 are `CAPTURED`; neither contains a handover.
 
 | File | Size | SHA-256 (first 16) | S1AP procedures present | Handover procedures |
@@ -150,7 +150,7 @@ phase was written:
 tshark decodes those containers as `SourceeNB-ToTargeteNB-TransparentContainer`
 and `TargeteNB-ToSourceeNB-TransparentContainer` and reports the inner bytes as
 `Malformed`, because the fixtures carry test octets rather than RRC. That is the
-same observation Phase 18-A recorded, and it is the clearest statement of the
+same observation the original handover audit recorded, and it is the clearest statement of the
 gap: **the wire form expects RRC, and this repository has none.**
 
 ## 6. Live GO/NO-GO
@@ -160,7 +160,7 @@ gap: **the wire form expects RRC, and this repository has none.**
 | Blocker | Why it blocks | What would close it |
 |---|---|---|
 | Source provenance at the target | No S1AP field names the source eNB, and this repository refuses to infer one from the peer address, TAC, PLMN, EBI or the container | A defined and verified ownership contract, or a target that trusts the MME's association by an explicitly accepted policy |
-| RRC container | Both 36.413 container SEQUENCEs are encoded and dissected, and since Phase 18-F-B3 the runtime supplies the history and target CGI from components that own them (simulator runtime evidence) | Real-RF AS configuration, AS security and UE RRC execution |
+| RRC container | Both 36.413 container SEQUENCEs are encoded and dissected, and since the handover runtime provenance work the runtime supplies the history and target CGI from components that own them (simulator runtime evidence) | Real-RF AS configuration, AS security and UE RRC execution |
 | AS security | The UE has no KeNB/NH derivation and no RRC/UP keys | TS 33.401 key derivation and RRC security in the UE runtime |
 | UE radio execution | The UE moves on a simulator control frame, not an RRC reconfiguration | An RRC execution path in the UE |
 | Core path observability | The eNB cannot see the SGW's map | Nothing on the eNB side; the evidence has to come from the core's own state |

@@ -1,4 +1,4 @@
-# the user-plane reliability work Final Report — Production UE User-Plane Reliability, Backpressure and Single-UE Performance Stabilization
+# Production UE user-plane reliability, backpressure and single-UE performance stabilization
 
 - Branch: `develop`
 - Baseline commit: `81e34a3` (`feat: carry production ue tun traffic over drb and a deterministic sgw`)
@@ -9,7 +9,7 @@
 
 ## Executive summary
 
-The the TUN end-to-end work first-interval-then-zero UL stall was reproduced on the production
+The TUN end-to-end work first-interval-then-zero UL stall was reproduced on the production
 three-process path and attributed. The first boundary was the eNB Uu UDP receive
 queue (947 dropped datagrams in the baseline), but removing that loss did not
 restore the flow: the AM entities still ended in `FAILED`. The actual root cause
@@ -48,40 +48,40 @@ and NOT_EXECUTED below, not as passes.
 
 | Gate | Status | Evidence |
 |---|---|---|
-| the user-plane reliability work-G1 exact Git baseline | PASS | `81e34a3`; clean tree at start; all changes on `develop` |
-| the user-plane reliability work-G2 the TUN end-to-end work evidence audit | PASS | `docs/history/lte-user-plane-baseline-performance.md` |
-| the user-plane reliability work-G3 UL stall reproduction | PASS | iperf first interval ~75.4 Mbit/s then 0; AM `FAILED`; eNB Uu socket 947 drops |
-| the user-plane reliability work-G4 DL failure reproduction | PARTIAL | the TUN end-to-end work's DL iperf3 never established; the user-plane reliability work did not separately reproduce the pre-fix DL stall before fixing the shared AM/SRB causes |
-| the user-plane reliability work-G5 UL root cause | PASS | AM tick cadence, SRB completion, early reconfiguration, poll config, drain depth, TUN backpressure |
-| the user-plane reliability work-G6 DL root cause | PARTIAL | DL shares the AM/SRB/poll causes and the fixed DL now runs 3x30 s + 60 s, but the pre-fix DL failure was not isolated in its own reproduction |
-| the user-plane reliability work-G7 DRB app drop classification | PASS | 0 application drops in all stable runs; 4 malformed TUN reads per run are non-IPv4 kernel traffic; no inactive-bearer drops; Uu send failures 0 |
-| the user-plane reliability work-G8 packet/byte accounting | PASS | UE TUN -> DRB -> eNB radio/S1-U -> SGW -> Core TUN counted per stage (table below) |
-| the user-plane reliability work-G9 queue occupancy | PASS | `/proc/net/udp` drops and queue states sampled every second; 208 KiB default buffers; drops quoted per socket |
-| the user-plane reliability work-G10 queue capacity/memory bound | PASS | drains bounded (64 Uu, 64 UE pump, 32 GTP-U); AM window 512; TUN in-flight 64; RSS 8.5/8.3/4.5 MiB |
-| the user-plane reliability work-G11 TUN backpressure | PASS | 64/16 pause/resume; 24-84 pauses per UL run; no busy spin |
-| the user-plane reliability work-G12 PDCP backpressure | PASS | PDCP is synchronous and has no queue; a packet either enters the RLC window or is refused before PDCP; the RLC window is the bound |
-| the user-plane reliability work-G13 RLC AM backpressure | PASS | in-flight bounded at the application, window unchanged at 512, stable 30/60 s runs |
-| the user-plane reliability work-G14 Uu socket backpressure | PASS | 64-frame bounded drains; eNB Uu drops 0-21 in UL runs, 0 in DL runs; UE Uu drops 0 |
-| the user-plane reliability work-G15 GTP-U backpressure | PARTIAL | non-blocking S1-U send and `send-drops` accounting; SGW GTP-U receive still drops 1,062-1,643 UL datagrams per UL run and is classified, not hidden; no buffer enlargement |
-| the user-plane reliability work-G16 event loop/timer stability | PASS | RLC ticks are elapsed-millisecond based with 20-tick catch-up; 60 s runs stay ACTIVE; paused turns are thousands, not tens of millions |
-| the user-plane reliability work-G17 UL iperf3 3x30 s | PASS | 67.4 / 69.6 / 70.1 Mbit/s sender; 65.7 / 68.8 / 68.9 receiver; per-second curves in the run logs |
-| the user-plane reliability work-G18 DL iperf3 3x30 s | PASS | 55.9 / 52.3 / 51.1 Mbit/s sender; 54.0 / 52.1 / 50.8 receiver |
-| the user-plane reliability work-G19 bidirectional | PASS | UL 58.5 Mbit/s and DL 6.5 Mbit/s simultaneously; both complete; DL starvation documented |
-| the user-plane reliability work-G20 60 s UL/DL | PASS | UL 62.2 Mbit/s / DL 52.4 Mbit/s, both ACTIVE |
-| the user-plane reliability work-G21 Uu peer exit | PASS (bounded) / PARTIAL (recovery) | RLC FAILED bounded, clean SIGTERM shutdown; no bearer recovery |
-| the user-plane reliability work-G22 SGW-U peer exit | PARTIAL | not detectable at the UE; eNB continues; no core-exit signal exists |
-| the user-plane reliability work-G23 UE/Core TUN failure | PASS (UE TUN) / NOT_EXECUTED (Core TUN) | UE TUN deletion -> `EBADFD` -> bounded process exit; Core TUN deletion not executed |
-| the user-plane reliability work-G24 bearer restoration failure injection | NOT_EXECUTED | no injection of a restoration failure was run |
-| the user-plane reliability work-G25 resource cleanup | PASS (normal) / PARTIAL (failure) | normal shutdown and the TUN end-to-end work release/restoration clean; failure paths exit without recovery |
-| the user-plane reliability work-G26 ECM-IDLE/Service Request regression | PASS | the TUN end-to-end work privileged acceptance exercises release, Service Request and restoration (78/78) |
-| the user-plane reliability work-G27 the SRB1 attach work/the detach work/the ECM-IDLE work/the default-bearer work/the TUN end-to-end work regression | PASS | focused SRB/RLC/DRB/Uu suite 37/37; the TUN end-to-end work privileged 78/78 |
-| the user-plane reliability work-G28 LTE/NR full regression | PASS | `ctest` 1020/1020, 0 failed (serial, GCC Release) |
-| the user-plane reliability work-G29 GCC/Clang/Sanitizer/Coverage | PASS | exact-SHA CI: Build and test (gcc), Build and test (clang), Test (ASan + UBSan) and Coverage all success |
-| the user-plane reliability work-G30 GitHub stability CI | PASS | `Production UE DRB TUN End-to-End User Plane (multi-process, blocking)` and `Production DRB GTP-U User Plane (deterministic, blocking)` both success on `8b54dfe`; the privileged case now asserts `rlc_state == 0` |
-| the user-plane reliability work-G31 AGENTS.md / docs | PASS | `docs/user-plane/lte-user-plane-stability.md`, AGENTS the user-plane reliability work section, the TUN end-to-end work record pointer |
-| the user-plane reliability work-G32 capability governance | PASS (documented) | capability table below; the live-handover capability enum was left unchanged because its contract counts exactly the missing live prerequisites |
-| the user-plane reliability work-G33 exact-SHA GitHub CI | PASS | run `45542203055` on `8b54dfe`; 8/8 jobs success |
-| the user-plane reliability work-G34 final report | PASS | this document |
+| G1 exact Git baseline | PASS | `81e34a3`; clean tree at start; all changes on `develop` |
+| G2 the TUN end-to-end work evidence audit | PASS | `docs/history/lte-user-plane-baseline-performance.md` |
+| G3 UL stall reproduction | PASS | iperf first interval ~75.4 Mbit/s then 0; AM `FAILED`; eNB Uu socket 947 drops |
+| G4 DL failure reproduction | PARTIAL | the TUN end-to-end work's DL iperf3 never established; the user-plane reliability work did not separately reproduce the pre-fix DL stall before fixing the shared AM/SRB causes |
+| G5 UL root cause | PASS | AM tick cadence, SRB completion, early reconfiguration, poll config, drain depth, TUN backpressure |
+| G6 DL root cause | PARTIAL | DL shares the AM/SRB/poll causes and the fixed DL now runs 3x30 s + 60 s, but the pre-fix DL failure was not isolated in its own reproduction |
+| G7 DRB app drop classification | PASS | 0 application drops in all stable runs; 4 malformed TUN reads per run are non-IPv4 kernel traffic; no inactive-bearer drops; Uu send failures 0 |
+| G8 packet/byte accounting | PASS | UE TUN -> DRB -> eNB radio/S1-U -> SGW -> Core TUN counted per stage (table below) |
+| G9 queue occupancy | PASS | `/proc/net/udp` drops and queue states sampled every second; 208 KiB default buffers; drops quoted per socket |
+| G10 queue capacity/memory bound | PASS | drains bounded (64 Uu, 64 UE pump, 32 GTP-U); AM window 512; TUN in-flight 64; RSS 8.5/8.3/4.5 MiB |
+| G11 TUN backpressure | PASS | 64/16 pause/resume; 24-84 pauses per UL run; no busy spin |
+| G12 PDCP backpressure | PASS | PDCP is synchronous and has no queue; a packet either enters the RLC window or is refused before PDCP; the RLC window is the bound |
+| G13 RLC AM backpressure | PASS | in-flight bounded at the application, window unchanged at 512, stable 30/60 s runs |
+| G14 Uu socket backpressure | PASS | 64-frame bounded drains; eNB Uu drops 0-21 in UL runs, 0 in DL runs; UE Uu drops 0 |
+| G15 GTP-U backpressure | PARTIAL | non-blocking S1-U send and `send-drops` accounting; SGW GTP-U receive still drops 1,062-1,643 UL datagrams per UL run and is classified, not hidden; no buffer enlargement |
+| G16 event loop/timer stability | PASS | RLC ticks are elapsed-millisecond based with 20-tick catch-up; 60 s runs stay ACTIVE; paused turns are thousands, not tens of millions |
+| G17 UL iperf3 3x30 s | PASS | 67.4 / 69.6 / 70.1 Mbit/s sender; 65.7 / 68.8 / 68.9 receiver; per-second curves in the run logs |
+| G18 DL iperf3 3x30 s | PASS | 55.9 / 52.3 / 51.1 Mbit/s sender; 54.0 / 52.1 / 50.8 receiver |
+| G19 bidirectional | PASS | UL 58.5 Mbit/s and DL 6.5 Mbit/s simultaneously; both complete; DL starvation documented |
+| G20 60 s UL/DL | PASS | UL 62.2 Mbit/s / DL 52.4 Mbit/s, both ACTIVE |
+| G21 Uu peer exit | PASS (bounded) / PARTIAL (recovery) | RLC FAILED bounded, clean SIGTERM shutdown; no bearer recovery |
+| G22 SGW-U peer exit | PARTIAL | not detectable at the UE; eNB continues; no core-exit signal exists |
+| G23 UE/Core TUN failure | PASS (UE TUN) / NOT_EXECUTED (Core TUN) | UE TUN deletion -> `EBADFD` -> bounded process exit; Core TUN deletion not executed |
+| G24 bearer restoration failure injection | NOT_EXECUTED | no injection of a restoration failure was run |
+| G25 resource cleanup | PASS (normal) / PARTIAL (failure) | normal shutdown and the TUN end-to-end work release/restoration clean; failure paths exit without recovery |
+| G26 ECM-IDLE/Service Request regression | PASS | the TUN end-to-end work privileged acceptance exercises release, Service Request and restoration (78/78) |
+| G27 the SRB1 attach work/the detach work/the ECM-IDLE work/the default-bearer work/the TUN end-to-end work regression | PASS | focused SRB/RLC/DRB/Uu suite 37/37; the TUN end-to-end work privileged 78/78 |
+| G28 LTE/NR full regression | PASS | `ctest` 1020/1020, 0 failed (serial, GCC Release) |
+| G29 GCC/Clang/Sanitizer/Coverage | PASS | exact-SHA CI: Build and test (gcc), Build and test (clang), Test (ASan + UBSan) and Coverage all success |
+| G30 GitHub stability CI | PASS | `Production UE DRB TUN End-to-End User Plane (multi-process, blocking)` and `Production DRB GTP-U User Plane (deterministic, blocking)` both success on `8b54dfe`; the privileged case now asserts `rlc_state == 0` |
+| G31 AGENTS.md / docs | PASS | `docs/user-plane/lte-user-plane-stability.md`, AGENTS the user-plane reliability work section, the TUN end-to-end work record pointer |
+| G32 capability governance | PASS (documented) | capability table below; the live-handover capability enum was left unchanged because its contract counts exactly the missing live prerequisites |
+| G33 exact-SHA GitHub CI | PASS | run `45542203055` on `8b54dfe`; 8/8 jobs success |
+| G34 final report | PASS | this document |
 
 ## Reproduced baseline
 
@@ -240,7 +240,7 @@ above). The SGW and eNB S1-U sockets are the remaining transport loss points.
 ## Capability governance
 
 The live-handover `HandoverCapability` enum deliberately still counts exactly
-the missing live prerequisites (its test asserts that set), so the the user-plane reliability work
+the missing live prerequisites (its test asserts that set), so the user-plane reliability work
 capabilities are governed here and in `docs/user-plane/lte-user-plane-stability.md` rather
 than by widening that enum:
 
@@ -288,17 +288,17 @@ than by widening that enum:
 
 ## Remaining gaps
 
-1. DL pre-fix failure was not reproduced in isolation (the user-plane reliability work-G4/G6 PARTIAL); the
+1. DL pre-fix failure was not reproduced in isolation (G4/G6 PARTIAL); the
    shared AM/SRB/poll causes are established and the DL now runs.
-2. SGW-U and eNB S1-U sockets still drop under burst (the user-plane reliability work-G15 PARTIAL); the
+2. SGW-U and eNB S1-U sockets still drop under burst (G15 PARTIAL); the
    drops are counted and recoverable, not eliminated.
-3. SGW-U exit is not detectable at the UE (the user-plane reliability work-G22 PARTIAL).
+3. SGW-U exit is not detectable at the UE (G22 PARTIAL).
 4. Core TUN failure and bearer-restoration failure injection were not executed
-   (the user-plane reliability work-G23/G24).
-5. No failure recovery follows an AM failure (the user-plane reliability work-G21/G25 PARTIAL).
+   (G23/G24).
+5. No failure recovery follows an AM failure (G21/G25 PARTIAL).
 6. Clang, ASan/UBSan and Coverage were not run locally; the exact-SHA CI
    (run `45542203055`) passed all four.
-7. The `PollByteCount` kB/byte table is a known inconsistency; the the user-plane reliability work
+7. The `PollByteCount` kB/byte table is a known inconsistency; the user-plane reliability work
    configuration avoids it, and a future finite-pollByte change must fix the
    table and its unit test together.
 

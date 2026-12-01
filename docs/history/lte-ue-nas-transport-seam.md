@@ -1,4 +1,4 @@
-# the boundary closure Commit B Final Report — UE NAS Transport Seam
+# UE NAS transport seam
 
 Work order: the boundary closure-Commit-B. Host morun. Branch develop.
 Starting SHA 0d5d1d0bdb927ccac4cceb0ce5bd1bb15d246463.
@@ -98,7 +98,7 @@ Unchanged; the transport does not touch PDCP.
 
 ## 15. Initial Context Setup
 
-Not driven through the transport in this phase; the the EPS attach programme-the SRB1 integration deferred transaction is
+Not driven through the transport in this phase; the EPS attach programme-the SRB1 integration deferred transaction is
 unchanged and its tests pass.
 
 ## 16. Message-level NAS-PDU
@@ -115,7 +115,7 @@ Commit A's codec support is unchanged; not re-exercised through the UE.
 
 ## 22-24. Multi-UE, mixed transport, separate process
 
-**NOT_EXECUTED** for production UEs. The the EPS attach programme-the SRB1 integration two-peer and duplicate tests still
+**NOT_EXECUTED** for production UEs. The EPS attach programme-the SRB1 integration two-peer and duplicate tests still
 pass.
 
 ## 25. Deterministic MME Attach

@@ -1,7 +1,7 @@
-# the scheduling revalidation — Development plan
+# UE TUN scheduling runtime revalidation — plan
 
 Quiet-host revalidation of the preserved backpressure-aware UE TUN scheduling
-candidate. Follow-up to 19-F-I-D; the implementation is fixed and must not be
+candidate. Follow-up to the UE TUN scheduling work; the implementation is fixed and must not be
 redesigned.
 
 ## 1. Verified baseline
@@ -18,7 +18,7 @@ redesigned.
 
 - `TunDevice::readable()` — non-blocking `poll(fd, 0)`.
 - Readiness-aware Uu pump: 0 ms wait when the TUN is readable and the UE is not
-  backpressured; 1 ms active / 10 ms idle and the the drain and idle-backoff work idle reduction otherwise.
+  backpressured; 1 ms active / 10 ms idle and the drain and idle-backoff work idle reduction otherwise.
 - TUN budget 16 → 64 per turn.
 - Exact intra-batch admission `outstanding + 1 <= 64` before every read; one
   SDU is one RLC PDU (compile-time assertion), zero overshoot, no read packet
@@ -44,7 +44,7 @@ A failure stops the runtime campaign and is reported exactly.
 ## 5. Quiet-host gate (critical, defined before measurements)
 
 30 s preflight plus per-pair sampling with the same foreign-CPU accounting as
-19-F-I-D (exclude UniRANSim, iperf3, tcpdump, the isolated mongod and this
+the UE TUN scheduling work (exclude UniRANSim, iperf3, tcpdump, the isolated mongod and this
 harness).
 
 A pair is valid only if all hold: foreign CPU **< 12 % of one core throughout

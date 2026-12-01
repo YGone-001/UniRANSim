@@ -1,7 +1,7 @@
-# LTE production UE/eNB live Open5GS acceptance (D9)
+# LTE production UE/eNB live Open5GS acceptance
 
 - Date: 2026-11-25
-- Source: `8b54dfe` plus the D9 capability/documentation commit
+- Source: `8b54dfe` plus the live-integration capability/documentation commit
 - Branch: `develop`
 - Environment: xCloud Open5GS 2.8.0 at `10.10.0.139`; MME `:36412`; SGW-U
   `:2152`; PLMN 460/02; TAC 1/2; SMF APN `cmnet`, pool `10.45.0.0/16`, gateway
@@ -105,7 +105,7 @@ UL 6.00 MB 5.03 Mbit/s sender and receiver, DL 6.00 MB 5.03 Mbit/s sender and
 receiver, followed by a clean Detach.
 
 The ~19-20 Mbit/s is the live EPC's debug user-plane result, not a production
-UE/eNB limit; the D8 deterministic path measured ~70 Mbit/s. No 1 Gbps claim.
+UE/eNB limit; the deterministic path measured ~70 Mbit/s. No 1 Gbps claim.
 
 ## Counters and drops (current-code user-plane session)
 
@@ -121,7 +121,7 @@ UE/eNB limit; the D8 deterministic path measured ~70 Mbit/s. No 1 Gbps claim.
 | eNB S1-U receive drops (`/proc/net/udp`) | 66 |
 | SGW-U GTP-U receive drops (host socket) | 9 cumulative |
 
-The SGW-U and eNB S1-U receive-queue drops are the D8 transport observation at
+The SGW-U and eNB S1-U receive-queue drops are the user-plane stability transport observation at
 the live EPC; they are classified, not hidden, and no buffer was enlarged.
 
 ## Lifecycle

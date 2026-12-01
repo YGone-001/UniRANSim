@@ -1,6 +1,6 @@
 # LTE RLC AM retransmission
 
-Phase 18-F-B6-B1-R2-C3. How the transmitter reacts to a STATUS report, and what
+the LTE RLC AM engine work. How the transmitter reacts to a STATUS report, and what
 the receiver reports.
 
 ## What the receiver reports

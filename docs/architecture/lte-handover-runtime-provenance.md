@@ -2,7 +2,7 @@
 
 Where a running source eNB gets the values a handover container carries: the
 UE's serving-cell history, the target cell identity, and the AS configuration
-fields. The codecs in `src/lte/rrc` and `src/lte/enb/transparent_container`
+fields. The codecs in `src/lte/common/rrc` and `src/lte/enb/transparent_container`
 turn typed data into octets; this record is about the typed data's origin.
 
 ## 1. Trusted versus decoded provenance
@@ -116,7 +116,7 @@ output is offline bytes that authorize nothing.
 `EncodeHandoverCommandPayload` / `DecodeHandoverCommandPayload` are the
 conformant form (`handoverCommandMessage` carries a `DL-DCCH-Message`) and are
 the only form the live path may use. `EncodeHandoverCommandLegacy` /
-`DecodeHandoverCommandLegacy` are the Phase 18-F-B1 form, kept for their
+`DecodeHandoverCommandLegacy` are the LTE RRC handover codec work form, kept for their
 pinned vectors, named so they cannot be mistaken for it, and refused by the
 conformant decoder.
 
@@ -150,7 +150,7 @@ core-path evidence and missing live authorization are separate statements.
 `liveExecutionReady()` is false. The live ingress remains fail-closed and no
 command-line flag changes that.
 
-## 15. Phase 18-F-B4 security prerequisites
+## 15. the LTE AS security context work security prerequisites
 
 The next phase needs: the SecurityContext the MME sends, KeNB/NH derivation
 per TS 33.401, NCC handling, RRC and UP key derivation, and an independently

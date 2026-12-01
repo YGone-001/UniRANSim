@@ -5,10 +5,10 @@ control-plane exchange.
 
 | Slice | Scope | State |
 |---|---|---|
-| B6-A | simulated Uu transport, RLC TM, SRB0, RRCConnectionRequest/Setup/Reject | **implemented** |
-| B6-B1 | LTE RLC AM: codec, entity, partial NACK, LI, Uu acceptance | **implemented** |
-| B6-B2 | SRB1 AM/PDCP runtime, RRCConnectionSetupComplete, NAS boundary | **implemented** |
-| B6-C | SecurityMode over SRB1, NAS/S1AP migration | not started |
+| Simulated Uu and SRB0 | simulated Uu transport, RLC TM, SRB0, RRCConnectionRequest/Setup/Reject | **implemented** |
+| LTE RLC AM | LTE RLC AM: codec, entity, partial NACK, LI, Uu acceptance | **implemented** |
+| SRB1 runtime | SRB1 AM/PDCP runtime, RRCConnectionSetupComplete, NAS boundary | **implemented** |
+| NAS over SRB1 | SecurityMode over SRB1, NAS/S1AP migration | not started |
 
 Design records:
 
@@ -64,7 +64,7 @@ a commercial stack.
 `AS_INITIAL_SECURITY_ACTIVATION_READY`, `HANDOVER_SECURITY_READY`,
 `UE_RADIO_EXECUTION_READY` and `LIVE_HANDOVER_EXECUTION_READY` remain false.
 
-## B6-C: the NAS carrier
+## The NAS carrier
 
 SRB1 now also carries connected-mode NAS: `ULInformationTransfer` /
 `DLInformationTransfer` above PDCP, and the RRC AS Security Mode procedure

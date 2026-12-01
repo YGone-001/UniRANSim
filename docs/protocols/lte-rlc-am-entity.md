@@ -1,6 +1,6 @@
 # LTE RLC AM entity
 
-Phase 18-F-B6-B1-R2. `src/lte/rrc-runtime/lte_am.{hpp,cpp}`, on top of the LTE
+the LTE RLC AM entity work. `src/lte/common/rrc-runtime/lte_am.{hpp,cpp}`, on top of the LTE
 codec in `rlc_am.{hpp,cpp}`.
 
 ## Why its own entity

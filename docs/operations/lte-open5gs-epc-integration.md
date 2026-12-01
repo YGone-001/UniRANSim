@@ -1,6 +1,6 @@
 # LTE production UE/eNB to a real Open5GS EPC
 
-This record describes the accepted D9 integration: the production `lte-ue` and
+This record describes the accepted live EPC integration: the production `lte-ue` and
 `lte-enb` Attach to the live Open5GS EPC, establish the default EPS bearer and
 DRB, and carry real bidirectional IP traffic through the real SGW-U/PGW-U. The
 Uu remains a software-simulated transport; this is not a claim of a real RF
@@ -36,7 +36,7 @@ The simulated Uu is deliberately loopback-only today: the eNB's Uu socket binds
 `127.0.0.1` and treats the configured `uu.address` as the peer address. The
 accepted topology therefore places the eNB and UE in the same isolated
 namespace. Separating them needs an eNB Uu source-address change, which is not
-part of D9.
+part of the live EPC integration.
 
 ## 2. S1-MME and S1AP
 
@@ -81,7 +81,7 @@ The live MME sent a real Initial Context Setup with the SecurityKey, NAS PDU
 and one E-RAB. The eNB decoded the E-RAB identity, QoS and SGW-U transport
 address/TEID from that message, allocated its own local S1-U TEID through the
 registry allocator and answered with the Initial Context Setup Response. No
-TEID, eNB identity or UE address is hardcoded from the D7/D8 deterministic
+TEID, eNB identity or UE address is hardcoded from the deterministic TUN/DRB
 map.
 
 The production bridge then delivered the RRCConnectionReconfiguration carrying
@@ -150,20 +150,20 @@ echo written into the UE TUN.
    case. Resetting the SRB RLC on a new RRC connection is not implemented.
 2. **ECM-IDLE/Service Request on a live MME is not executed.** Driving the
    network release needs a controlled MME action that this environment does not
-   provide without configuration changes; D9-G26 is PARTIAL. The D5/D7
+   provide without configuration changes; gate G26 is PARTIAL. The ECM-IDLE and TUN
    deterministic ECM-IDLE/SR path remains the functional evidence.
 3. **GUTI Reallocation is ignored.** EMM message type 97 is not decoded by the
    production UE; it does not break the attach.
 4. **The Uu is loopback-only.** The eNB's Uu endpoint binds `127.0.0.1`; the
    test eNB and UE share an isolated namespace. A separate-namespace eNB would
    need a Uu bind/source-address change.
-5. **UDP receive-queue drops remain a transport observation.** In the D8
+5. **UDP receive-queue drops remain a transport observation.** In the user-plane stability
    deterministic runs the SGW-U and eNB S1-U sockets dropped under bursts; the
    live run at ~19-20 Mbit/s saw 9 cumulative SGW-U drops and 66 eNB S1-U
    receive drops, with zero application drops and zero DRB send failures. The
    counts are not hidden and no buffer is enlarged by default.
 6. **The live EPC is a debug build.** Its measured ~19-20 Mbit/s is an EPC-side
-   result, not the production UE/eNB limit; the D8 deterministic path measured
+   result, not the production UE/eNB limit; the deterministic path measured
    ~70 Mbit/s. No 1 Gbps claim is made.
 7. **No live EPC job in GitHub-hosted CI.** The hosted runners have no Open5GS;
    the live acceptance is local evidence. Deterministic CI remains the blocking
@@ -171,8 +171,8 @@ echo written into the UE TUN.
 
 ## 8. Roadmap
 
-- D9 establishes the real-EPC single-UE Attach and bidirectional user plane.
-- Next: D10 multi-UE architecture at 512 scale; D11 single-UE 1 Gbps; later
+- The live integration establishes the real-EPC single-UE Attach and bidirectional user plane.
+- Next: multi-UE architecture at 512 scale; single-UE 1 Gbps; later
   NR/5GC integration. The performance roadmap
   (`docs/performance/lte-performance-scalability-roadmap.md`) keeps PERF-P1/P2 deferred and
   is not silently advanced by this integration.

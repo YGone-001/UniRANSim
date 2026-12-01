@@ -1,4 +1,4 @@
-# the scheduling candidate investigation — Final report
+# UE TUN scheduling candidate
 
 Backpressure-aware UE TUN service scheduling and controlled A/B validation.
 Baseline `4f97124` (CI #99, 9/9). Implementation plus isolated validation. No
@@ -58,7 +58,7 @@ accepted SDU (≤1600) plus PDCP (2) is below the 1698-byte payload capacity:
 1. `TunDevice::readable()` — non-blocking `poll(fd, 0)`.
 2. Readiness-aware pump: when the TUN is readable and the UE is not already
    backpressured, the pump uses 0 ms instead of the 1 ms busy wait; the 1/10 ms
-   policy and the the drain and idle-backoff work idle backoff are otherwise untouched.
+   policy and the drain and idle-backoff work idle backoff are otherwise untouched.
 3. TUN budget 64 per turn.
 4. **Exact intra-batch admission:** `outstanding + 1 <= 64` is checked before
    every read, so the batch never crosses the watermark, the overshoot is zero,

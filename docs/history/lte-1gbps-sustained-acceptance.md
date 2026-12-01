@@ -1,4 +1,4 @@
-# the 1 Gbps sustained acceptance Final Report — 1 Gbps Sustained Acceptance and Controlled Startup
+# 1 Gbps sustained acceptance and controlled startup
 
 Work order: the 1 Gbps sustained acceptance. Host `my-linux`. Branch `develop`.
 
@@ -75,7 +75,7 @@ context is gone (the UE process, TUN and namespace were removed), so this is a
 
 ### 3.3 The historical 4-GiB invariant gap - state changed
 
-At the end of 19-F-G-R the balance violated the invariant by exactly
+At the end of the lazy-logging work-R the balance violated the invariant by exactly
 4,294,967,296 B. It **no longer does**:
 
 ```text
@@ -357,12 +357,12 @@ From the two uplink attempts, application goodput is what the UE socket
 received. The wire volume (GTP-U on S1-U) is ~2.6% higher for the packet size in
 use (1400 B inner + 36 B GTP/UDP/IP), and the OCS charged volume is ~6.8% above
 application bytes including setup and pre-test (measured across six DL4 runs in
-19-F-G-R, section 17).
+the lazy-logging work-R, section 17).
 
 For the aborted bounded run: 2,292,711,424 B received in the 20 s measured
 window = 914.63 Mbps; the same run's session was charged 3,023,405,365 B in
 total, including the 5 s pre-test and setup. Comparing the two directly would
-overstate the wire/application ratio; the correct comparison is per 19-F-G-R
+overstate the wire/application ratio; the correct comparison is per the lazy-logging work-R
 section 5, where the pre-test is separated.
 
 ## 14. TCP congestion and retransmissions

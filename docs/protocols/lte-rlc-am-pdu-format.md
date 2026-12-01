@@ -1,6 +1,6 @@
 # LTE RLC AM PDU format
 
-Phase 18-F-B6-B1-R2-C3. The exact octets `rlc_am.{hpp,cpp}` produces and
+the LTE RLC AM engine work. The exact octets `rlc_am.{hpp,cpp}` produces and
 consumes, and the fields the test evidence records.
 
 ## AMD PDU

@@ -1,6 +1,6 @@
-# LTE Uu endpoint configuration (B6-D)
+# LTE Uu endpoint configuration
 
-Phase 18-F-B6-D adds the explicit simulated Uu endpoint both applications need
+the LTE Uu endpoint and production UE work adds the explicit simulated Uu endpoint both applications need
 before they can own the SRB1 runtime. It is opt-in and distinct from every other
 local UDP endpoint a process binds.
 
@@ -34,15 +34,15 @@ Absent: `Config::uu.enabled` is false and every NAS message keeps travelling ove
 
 ## What the configuration now drives
 
-The eNB multiplexer binds the block when it is present, and since B6-D3 the
+The eNB multiplexer binds the block when it is present, and since the production UE attach work the
 production UE application owns a `UuNasTransport` bound to the same block. With
-`uu` present the UE sends its Attach exchange and, since B6-D4, the
+`uu` present the UE sends its Attach exchange and, since the Detach work, the
 UE-initiated Detach that closes the same session over SRB1, never over
 `enbLink`; without it nothing changes. See
 `docs/user-plane/lte-production-ue-srb1-attach.md` and
 `docs/user-plane/lte-production-ue-srb1-detach.md`.
 
-## B6-D2 Commit B: the UE NAS transport
+## UE NAS transport boundary
 
 `lte::ue::UuNasTransport` (`src/lte/ue/uu_transport.{hpp,cpp}`) is the seam the
 production UE application will use. It owns one `UeSrb1Runtime` and one socket
@@ -58,7 +58,7 @@ Request arrives in the Initial UE Message, a Downlink NAS Transport reaches the
 callback, the reply travels as an Uplink NAS Transport, and a released transport
 refuses further sends.
 
-**B6-D3 wires it into `src/lte/ue/app.cpp`**: the application owns the transport,
+**The production UE attach wires it into `src/lte/ue/app.cpp`**: the application owns the transport,
 both transports deliver into one downlink entry, and every uplink NAS of the
 Attach exchange goes through it. The two-process acceptance is recorded in
 `docs/user-plane/lte-production-ue-srb1-attach.md`.

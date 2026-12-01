@@ -1,4 +1,4 @@
-# the performance rebaseline — Development plan
+# Single-UE performance rebaseline — plan
 
 Post-the first-loss work single-UE performance rebaseline and radio-path loss attribution.
 Diagnostic and measurement only; no optimisation before a bottleneck is
@@ -8,9 +8,9 @@ identified. Owner-confirmed baseline `5fe0334` on `develop`; Gate S0 granted.
 
 | Q | Evidence that answers it |
 |---|---|
-| What is the single-UE user-plane baseline on the the first-loss work code? | One isolated-EPC production UE, the A-3 profile (4 × 225 Mbit/s, 2 s pre-test, 10 s measured, iperf3 JSON), UL and DL |
+| What is the single-UE user-plane baseline on the first-loss work code? | One isolated-EPC production UE, the A-3 profile (4 × 225 Mbit/s, 2 s pre-test, 10 s measured, iperf3 JSON), UL and DL |
 | Does the 1.07 % radio-ingress discrepancy reproduce? | Per-hop, per-direction packet counts at all seven boundaries, time aligned, plus a single-UE paced-UDP run whose seq/hash/tag space the first-loss classifier can read |
-| Did the the first-loss work receive-path changes move it? | The same measurements on `5fe0334` (S1-U-first, 64-packet budget, batched echo drain, activity-aware RLC) |
+| Did the first-loss work receive-path changes move it? | The same measurements on `5fe0334` (S1-U-first, 64-packet budget, batched echo drain, activity-aware RLC) |
 | Where is the current bottleneck? | Per-thread CPU, PSI, run-queue wait, socket queues/drops, TCP `cwnd`/`rwnd`/retransmits, all time aligned to the traffic window |
 
 ## 2. Stages
@@ -25,7 +25,7 @@ identified. Owner-confirmed baseline `5fe0334` on `develop`; Gate S0 granted.
 
 ## 3. Safety gates (non-negotiable)
 
-- **No shared-EPC load.** Stage C is read-only. No attach, iperf3, SGW-U sampler
+- **No shared-EPC load.** the read-only stage is read-only. No attach, iperf3, SGW-U sampler
   or traffic against the xCloud EPC. A future shared run needs a fresh
   authorization (IMSI, APN, superseded Gy id, profile, OCS balance, 120 GB
   reserve proof, max expected charge, 200 Hz scope, first-new-drop abort,
@@ -41,7 +41,7 @@ identified. Owner-confirmed baseline `5fe0334` on `develop`; Gate S0 granted.
   do not attribute loss to the radio path from endpoint-counter differences
   alone.
 
-## 4. Test topology (Stage D)
+## 4. Test topology
 
 ```
 iperf3 client in dpdn ns ── UE TUN ── production lte-ue

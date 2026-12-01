@@ -16,7 +16,7 @@ Three kinds of evidence appear below and are never mixed:
   and by frames whose bytes an independent dissector confirmed.
 * **Dissector-confirmed wire form** — Wireshark tshark 4.2.2 reading the
   encoded frames back over SCTP (PPID 18). This is what pins the APER spelling.
-* **Live EPC** — none. Phase 18-A performed no live experiment and none is
+* **Live EPC** — none. the S1AP handover message work performed no live experiment and none is
   claimed anywhere in this record.
 
 A test fixture is not the network. Where this record says "the network states",
@@ -82,7 +82,7 @@ behaviour.
 * **No RRC reconfiguration.** The transparent containers are opaque. §9.
 * **No security derivation on the S1 path.** The `SecurityContext` is carried,
   never generated, never defaulted and never logged. The AS key hierarchy itself
-  exists outside this slice in `lte::security` (Phase 18-F-B4); no function in
+  exists outside this slice in `lte::security` (the LTE AS security context work); no function in
   the S1 ingress or the handover orchestration enters it. §10.
 * **No live EPC handover.** Nothing in this phase contacted Open5GS.
 
@@ -328,7 +328,7 @@ never created.
 
 ## 11. TEID ownership and lifecycle
 
-Phase 18-A adds **no** new TEID lifecycle. All of the existing rules in
+the S1AP handover message work adds **no** new TEID lifecycle. All of the existing rules in
 `docs/user-plane/gtpu-end-marker-retired-tunnel-lifecycle.md` and in `AGENTS.md` continue
 to hold unchanged:
 
@@ -341,8 +341,8 @@ What the admission evaluation adds is only a *plan* for transport:
 
 * `AdmittedBearer::targetTransport.address` is the target's own S1-U address.
 * `AdmittedBearer::targetTransport.teid` is zero and `bound` is false until a
-  commit step says otherwise. Phase 18-A left that step unimplemented; the
-  preparation slice of Phase 18-B implements it, in
+  commit step says otherwise. the S1AP handover message work left that step unimplemented; the
+  target-preparation slice implements it, in
   `src/lte/enb/handover_preparation.{hpp,cpp}`, and it is the only thing that
   turns a plan into a binding.
 * `BuildHandoverRequestAcknowledge` takes that commit output as an explicit
@@ -410,16 +410,16 @@ matter most for this phase:
 * `TARGET_CONNECTED` is entered only after a Handover Notify, never after a
   Handover Request Acknowledge, and only after the MME has performed the bearer
   path update. A decoded-but-unadmitted Handover Request leaves every UE in its
-  existing state; nothing in Phase 18-A can enter any of these states.
+  existing state; nothing in the message-handling work can enter any of these states.
 
-Phase 18-A implements the *messages* on three of these arrows — Handover
+The message-handling slice implements the *messages* on three of these arrows — Handover
 Required, Handover Request, Handover Request Acknowledge, Handover Command,
 Handover Notify — and none of the transitions.
 
 ### Failure and rollback behaviours
 
 Each of the ten below is a named behaviour a future implementation must have.
-Phase 18-A implemented none of them. The preparation slice of Phase 18-B
+That slice implemented none of them. The target-preparation slice
 implements the *target-side resource* part of four of them, as marked below;
 the rest, and every part of a behaviour that needs a message to be sent or a UE
 to arrive, is still unimplemented and nothing here claims it operational.
@@ -553,7 +553,7 @@ encoder and the decoder agreeing on the same mistake.
 
 ## 15. Next-stage integration plan
 
-The plan this section recorded has its first step done: Phase 18-B implemented
+The plan this section recorded has its first step done: the target-preparation work implemented
 the commit step, in `src/lte/enb/handover_preparation.{hpp,cpp}`, and sections
 16 to 28 below are what it does. The remaining steps are unchanged and are
 still the work of a later phase.
@@ -565,7 +565,7 @@ still the work of a later phase.
    partial commitment. Admission and commitment stay separate.
 2. **Target session creation.** Create the target-side UE entry only once the
    commit succeeded, and only for the UEs that arrived, not for the UEs that
-   were merely planned. Phase 18-B creates the *provisional* half of that: the
+   were merely planned. The target-preparation slice creates the *provisional* half of that: the
    resources a plan owns before an arrival, kept apart from reached UEs. The
    promotion of a provisional context into a reached one is not implemented.
 3. **Handover Notify handling.** On Handover Notify, verify the named CGI and
@@ -783,9 +783,9 @@ actually bound:
   allocated;
 * the committed transport set, one entry per admitted bearer, each naming the
   target's own S1-U address and the local TEID bound for that bearer;
-* the failed list and the container behaviour of Phase 18-A, unchanged.
+* the failed list and the container behaviour of the S1AP handover message work, unchanged.
   `BuildHandoverRequestAcknowledge` still echoes the admission's
-  `sourceToTarget` into `targetToSource`; that is accepted Phase 18-A
+  `sourceToTarget` into `targetToSource`; that is accepted the S1AP handover message work
   behaviour pinned by the wire vectors, and producing a real Target-ToSource
   container is a later phase's work.
 
@@ -879,13 +879,13 @@ isolated S1-U receive path.
 | F. Source continuity | 1 | preparing at a target leaves the source eNB untouched |
 | G. Duplicate and stale operations | 7 | a repeated request is one transaction and allocates nothing twice; a conflicting duplicate is refused and starts nothing; a new request after a finished preparation is a new transaction; work begun under a stale association epoch is refused; an expired preparation releases what it owned; a commit after the deadline expires the transaction instead; a completion after cancellation fails closed |
 | H. Multi-UE isolation | 2 | two UEs prepared together stay independent; a preparation leaves a reached UE in the same registry alone |
-| I. Regression preservation | 1 | the accepted Phase 18-A contracts are unchanged |
+| I. Regression preservation | 1 | the accepted message-handling contracts are unchanged |
 | Refusal surface | 1 | a refused commit reports a failure that names no surviving identifier |
 
 The whole suite after the slice: **693 cases, 131493 assertions, 0 failed, 2
 skipped**, up from 669 cases and 130978 assertions. The two skipped cases are
 the two privileged TUN cases of the CI matrix, which have no ordinary `ctest`
-entry and run only under the privileged job. The Phase 18-A handover slice is
+entry and run only under the privileged job. The original S1AP handover slice is
 unchanged at 40 cases and 376 assertions.
 
 The evidence kinds are kept apart on purpose. The commit cases read an
@@ -920,7 +920,7 @@ Notify is gated on that arrival.
 Prepared target transport is not completed handover, and a sent Handover Notify
 is not one either. Do not claim otherwise.
 
-## 28. Phase 18-C prerequisites
+## 28. the target-arrival and Notify work prerequisites
 
 The remaining steps of section 15 were the prerequisites of the arrival phase.
 This phase took up the first two; the last three are still open.
@@ -967,7 +967,7 @@ into a transparent container or any other information element, and nothing
 reads one out of one. In this phase it is handed from the target's preparation
 to the source eNB's simulated handover command by a test harness that has
 verified both ends. That hand-off is explicitly test-harness-verified
-provenance and is not a production trust path; it becomes a Phase 18-D
+provenance and is not a production trust path; it becomes a the two-eNB orchestration work
 prerequisite.
 
 The optional `TargetArrivalEvidence::sourceCommand` is the corroboration a
@@ -1148,7 +1148,7 @@ on its own. No NAS or AS security key is derived or fabricated anywhere in this
 slice: `nextHopParameter` and `nextHopChainingCount` are carried from
 signalling, never generated, defaulted, derived or logged.
 
-Phase 18-F-B4 adds the TS 33.401 Annex A key hierarchy in `lte::security` and
+the LTE AS security context work adds the TS 33.401 Annex A key hierarchy in `lte::security` and
 verifies it against independent vectors, but this slice still does not enter it:
 the target has no verified PCI or EARFCN-DL to derive a KeNB* from, and no RRC
 security procedure exists to select AS algorithms. `AS_KEY_DERIVATION_READY` is
@@ -1170,7 +1170,7 @@ to be preserved byte for byte and never parsed for RRC or security content; an
 opaque container is not authority to invent fields.
 
 `BuildHandoverRequestAcknowledge` echoes the admission's `sourceToTarget` into
-`targetToSource`. That is accepted Phase 18-A behaviour pinned by the wire
+`targetToSource`. That is accepted message-handling behaviour pinned by the wire
 vectors and is deliberately unchanged: the acknowledge still carries no
 container of the target's own. Producing a real Target-ToSource container is
 later work.
@@ -1267,7 +1267,7 @@ Every arrival in these cases is a real encoded radio frame delivered to
 `EnbMultiplexer::handleRadioFrame`. There is no `arrived=true` flag in the
 tests or in the production code.
 
-## 43. Remaining Phase 18-D prerequisites
+## 43. Remaining the two-eNB orchestration work prerequisites
 
 What this phase established, and what a later phase still needs.
 
@@ -1289,7 +1289,7 @@ Still open:
   is explicitly test-harness-verified provenance. A live two-eNB run needs a
   real mechanism, and until one exists the runtime path must fail closed rather
   than treat a guessed source as verified.
-* **A production path for the source context.** Same finding as Phase 18-B,
+* **A production path for the source context.** Same finding as target preparation,
   unchanged: the MME-facing SCTP association does not prove the source eNB
   identity.
 
@@ -1297,7 +1297,7 @@ A handover is not an Attach and not an idle-mode Service Request, and none of
 these may be reached by substituting one. A sent Handover Notify is not
 end-to-end S1 handover completion.
 
-## 44. Phase 18-D: two-eNB coordination and UE-side execution
+## 44. the two-eNB orchestration work: two-eNB coordination and UE-side execution
 
 This stage put the preparation slice and the arrival slice into one executed
 sequence between two independently instantiated LTE eNBs and one running LTE UE.
@@ -1306,7 +1306,7 @@ New in the tree:
 
 * `src/lte/enb/handover_orchestration.{hpp,cpp}` — the coordination contract,
   the orchestration state machine and the isolated MME relay.
-* `S1_CONTEXT_ESTABLISHED` in `src/lte/ue/radio_link.{hpp,cpp}` and its handlers
+* `S1_CONTEXT_ESTABLISHED` in `src/lte/common/radio-link/radio_link.{hpp,cpp}` and its handlers
   in `src/lte/enb/multiplexer.{hpp,cpp}` and `src/lte/ue/app.cpp`.
 * UE-side execution of `SIMULATED_HANDOVER_COMMAND` in the UE's own production
   radio receive path.
@@ -1455,7 +1455,7 @@ side of the sequence.
   cell never held and for its own active tunnel alike, it releases nothing and
   starts nothing.
 
-## 48. Implemented versus deferred after Phase 18-D
+## 48. Implemented versus deferred after the two-eNB orchestration work
 
 Implemented: the two-eNB coordination contract, the relayed preparation with
 real S1AP bytes on every hop, the source Handover Command gate, the UE-side
@@ -1494,13 +1494,13 @@ invocation with its own log and its own sentinels,
 invocations, one per skipped case, so one case's pass cannot be mistaken for
 another's.
 
-Every Phase 17 and Phase 18-A/B/C case file is unchanged and still runs in the
+Every the dedicated-bearer multi-round work and the S1AP handover message work/B/C case file is unchanged and still runs in the
 ordinary suite: `test/lte/ue_mobility_target.cpp`, `test/lte/handover_s1.cpp`,
 `test/lte/handover_preparation.cpp` and `test/lte/handover_target_arrival.cpp`.
 
-## 50. Phase 18-E: the isolated core path and the source release
+## 50. the isolated core-path and source-release work: the isolated core path and the source release
 
-Phase 18-D ended at `AWAITING_CORE_PATH_UPDATE` on purpose. This stage is the
+The orchestration work ended at `AWAITING_CORE_PATH_UPDATE` on purpose. This stage is the
 continuation: the isolated MME dispatches a verified bearer path update, the
 isolated SGW installs it atomically, the MME confirms it against the map the
 SGW actually holds, and only then does a bounded guard allow the MME to release
@@ -1520,10 +1520,10 @@ New in the tree:
 * `test/lte/handover_core_path.cpp` and `test/lte/handover_core_phase.cpp`,
   and a second privileged case in `test/lte/handover_acceptance.cpp`.
 
-The Phase 18-D acceptance, its relay and its state machine are unchanged. The
+The orchestration acceptance, its relay and its state machine are unchanged. The
 only extension to the shared state machine is one authorized continuation out
 of `AWAITING_CORE_PATH_UPDATE`, and the coordinator offers it only to a record
-that has entered the isolated core phase. A Phase 18-D transaction still stops
+that has entered the isolated core phase. A orchestration transaction still stops
 where it did and is still terminal there.
 
 ## 51. What the isolated core path is, and what it is not
@@ -1709,7 +1709,7 @@ drives 31 steps and ends in `ISOLATED_HANDOVER_COMPLETE`:
 The run reports `tun-ul=4/...` and `tun-dl=6/...`, exactly one
 `ATTACH_REQUEST_SENT` and one `ATTACH_COMPLETE_SENT`, and no Service Request.
 
-## 57. Implemented versus deferred after Phase 18-E
+## 57. Implemented versus deferred after the isolated core-path and source-release work
 
 | Area | Status |
 |---|---|
@@ -1749,7 +1749,7 @@ no new claim about a live core:
 * **Real source/target coordination.** The arrival binding is a correlation
   value handed from the target's preparation to the source by a harness that
   verified both ends. It is not a credential and it has no S1AP representation.
-* **Live Open5GS authorization.** Phase 18-E performed no live experiment and
+* **Live Open5GS authorization.** The isolated core-path work performed no live experiment and
   none is claimed. No PCC rule, subscriber record, HSS datum or EPC process was
   touched, and a successful isolated simulation authorizes no live handover.
 * **Optional forwarding and loss handling.** There is no direct or indirect
@@ -1790,7 +1790,7 @@ job as its own invocation with its own log and its own sentinels,
 per skipped case.
 
 
-## 60. Phase 18-F-A: the live S1AP ingress
+## 60. the live S1AP ingress work: the live S1AP ingress
 
 Every earlier section describes an isolated procedure. This one describes what a
 real MME's messages meet when they arrive on a live association, and why the
@@ -1845,8 +1845,8 @@ because the code they would need does not; the tenth is derived.
 | `TARGET_CONTEXT_READY` | false | a provisional context needs a `SourceSession` from the source's registry |
 | `RRC_CONTAINER_READY` | false | no TS 36.331 codec exists |
 | `AS_KEY_DERIVATION_READY` | true | `lte::security` implements Annex A.3-A.7 and `test/lte/as_security.cpp` pins it to an independent reference |
-| `AS_ALGORITHM_SELECTION_READY` / `AS_SMC_CODEC_READY` | true | Phase 18-F-B5 selection and the pinned TS 36.331 encodings |
-| `PDCP_RRC_*_READY` | true | Phase 18-F-B5 PDCP entity, reproduced independently with OpenSSL |
+| `AS_ALGORITHM_SELECTION_READY` / `AS_SMC_CODEC_READY` | true | the initial AS security mode work selection and the pinned TS 36.331 encodings |
+| `PDCP_RRC_*_READY` | true | the initial AS security mode work PDCP entity, reproduced independently with OpenSSL |
 | `AS_SMC_RUNTIME_READY` | false | no RRC connection or SRB1 carries the messages in this simulator |
 | `HANDOVER_SECURITY_READY` | false | the hierarchy exists, but no AS algorithm is selected, no RRC/PDCP protection is active and the UE cannot execute the radio move |
 | `UE_RADIO_EXECUTION_READY` | false | the UE executes a simulator frame, not an RRC reconfiguration |
@@ -1897,7 +1897,7 @@ is:
 
 This build has neither. `src/asn/rrc` is NR RRC (38.331), there is no TS 36.331
 module, and the only handover container the simulator produces is the labelled
-`SIM-HOv1` frame. tshark demonstrates the difference: dissecting the Phase 18-A
+`SIM-HOv1` frame. tshark demonstrates the difference: dissecting the S1AP handover message work
 request fixture, it decodes the container as
 `SourceeNB-ToTargeteNB-TransparentContainer` and reports the inner bytes as
 `Malformed` — which is exactly what a real target eNB or a real UE would do with
@@ -1946,10 +1946,10 @@ is refused with a typed reason, and the isolated path remains the only one that
 executes.
 
 
-## 67. Phase 18-F-B1: the LTE RRC codec
+## 67. the LTE RRC handover codec work: the LTE RRC codec
 
-The containers Phase 18-D and 18-E carried as opaque bytes now have a standards
-codec behind them. `src/lte/rrc/rrc_handover.{hpp,cpp}` encodes and decodes
+The containers earlier slices carried as opaque bytes now have a standards
+codec behind them. `src/lte/common/rrc/rrc_handover.{hpp,cpp}` encodes and decodes
 `HandoverPreparationInformation` and the RRC `HandoverCommand` wrapping an
 `RRCConnectionReconfiguration` with `mobilityControlInfo`, using the
 asn1c-generated types in `src/asn/lte-rrc` and UPER.
@@ -1964,7 +1964,7 @@ generation command and the licensing position, is
 ### 67.1 The two layers that were one layer
 
 The S1AP IE is an OCTET STRING, but its contents are a 36.413 SEQUENCE whose
-first field is the RRC message. Phase 18-F-B1 implements the RRC layer and
+first field is the RRC message. the LTE RRC handover codec work implements the RRC layer and
 proves, by dissection, that the outer 36.413 wrapper is still missing:
 
 ```
@@ -2013,7 +2013,7 @@ because no AS keys and no RRC execution exist. The live verdict remains
    presented as executable.
 
 
-## 68. Phase 18-F-B2: the transparent container
+## 68. the S1AP transparent container work: the transparent container
 
 Section 67.1 recorded that the repository produced the `rRC-Container` payload
 and not the 36.413 SEQUENCE around it. That is now closed:
@@ -2053,7 +2053,7 @@ silently dropped. The AS-Config assessment names the remaining model gaps; a
 syntactically valid message with legal empty optional structures is not a
 complete runtime handover configuration.
 
-### 68.4 A B1 defect, found by dissection
+### 68.4 A message-layer defect, found by dissection
 
 TS 36.331 defines `handoverCommandMessage` as `OCTET STRING (CONTAINING
 DL-DCCH-Message)`. B1 stored the bare `RRCConnectionReconfiguration` there. The
@@ -2068,7 +2068,7 @@ UE can perform a handover; `HANDOVER_SECURITY_READY` and
 `UE_RADIO_EXECUTION_READY` remain false, and the live ingress still fails
 closed on every handover message.
 
-## 69. Phase 18-F-B3: runtime provenance
+## 69. the handover runtime provenance work: runtime provenance
 
 Section 68.3 recorded the remaining model gaps. The runtime now supplies the
 handover inputs from state it owns: the UE's serving-cell history is recorded

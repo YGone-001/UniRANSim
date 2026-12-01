@@ -1,6 +1,6 @@
-# Isolated Open5GS multi-UE scale testing (D10)
+# Isolated Open5GS multi-UE scale testing
 
-The D10 scale environment is a private Open5GS instance, its own database and
+The 512-UE scale environment is a private Open5GS instance, its own database and
 address plan, and generated test subscribers. The shared laboratory EPC is out
 of bounds for the scale work.
 
@@ -28,7 +28,7 @@ outside Git and is never printed. They are inserted only into the isolated
 production `lte-ue` in the UE namespace in batches, waits for
 `DRB user plane configured`, adopts the assigned IPv4 and TUN, installs and
 verifies the per-UE source policy route to the test endpoint, and runs per-UE
-UDP echo probes. The D10-512 continuation replaced the single 9 MB/UE estimate
+UDP echo probes. The 512-UE continuation replaced the single 9 MB/UE estimate
 with an explicit host-memory model:
 
 - 3.0 MB/UE host increment drives the gate; the 8.6 MiB process RSS is an
@@ -101,9 +101,9 @@ This work sent no signal to them and did not restart the EPC. A read-only
 check at 21:09 found no MME process, no listener on 36412 and no metrics
 endpoint: the shared EPC remains down after its owner's shutdown.
 
-## 6. R1 follow-up: paced concurrency and failure recovery (2026-11-26)
+## 6. Paced concurrency and failure recovery (2026-11-26)
 
-The D10-512 report's two failed items are addressed in the R1 phase; the D10
+The 512-UE report's two failed items are addressed in the paced-concurrency work; the initial
 numbers above remain the historical record.
 
 - **Paced lossless concurrency.** `tools/lte-paced-traffic.py` sends at
@@ -112,8 +112,8 @@ numbers above remain the historical record.
   datagrams/s of 1372 B) and the 8-UE 60 s level reported sent == received,
   zero loss, zero duplicate, zero corrupt and zero out-of-order, with UL and DL
   goodput equal to the offered rate. The 8/16/32/64 levels run with the full
-  512 UE fleet online; their table is in the R1 final report.
-- **Unpaced stress is not a gate.** The D10 blast is kept as
+  512 UE fleet online; their table is in the paced-concurrency final report.
+- **Unpaced stress is not a gate.** The initial unpaced blast is kept as
   `UNPACED_STRESS` and as queue-loss evidence only.
 - **Same-eNB reattach.** The eNB detects a silent Uu peer after 10 s through the
   internal keepalive, sends a real S1AP UE Context Release Request
@@ -129,17 +129,17 @@ numbers above remain the historical record.
 - **Resources.** The 3.0 MB/UE host model, the 512 MB floor, the Swap/PSI stops
   and the 128-UE cumulative calibration are unchanged.
 - The shared EPC is not used in this phase except for the already completed
-  real-256 run recorded in the D10-512 continuation report; it was down after
+  real-256 run recorded in the 512-UE continuation report; it was down after
   its owner's 17:38 shutdown and this phase does not restore it.
 
-### R1 measured at 512 (2026-11-26)
+### Paced concurrency measured at 512 (2026-11-26)
 
 - 512 attach, 512 EPS bearer/DRB/IP, per-stage 0-loss probes (512 stage
   1024/1024), 600 s at 512 sessions, a 512-fleet SIGKILL/reattach recovery
   (10.1 s detection, victim probe 0 loss) and a 512 production Detach to 0
   sessions all pass. PCAP captures are non-zero with 9,437 Uu frames.
 - The paced 8/16/32/64 lossless gate does not pass at 512: the UE engages the
-  D8 backpressure at outstanding 75 and its TUN reader never resumes
+  the 64-PDU DRB backpressure at outstanding 75 and its TUN reader never resumes
   (`paused-turns=405583`), so the senders' datagrams are dropped in the kernel
   TUN queue. The eNB ticks all 512 DRB runtimes and all 512 SRB contexts every
   elapsed millisecond; that load starves the RLC AM STATUS/ACK path of the few
@@ -151,11 +151,11 @@ numbers above remain the historical record.
 - The shared EPC is up with the owner's own sessions (`mme_session 4`,
   `enb_ue 2`); this phase did not touch it.
 
-### R1A scheduled concurrency (2026-11-26)
+### Activity-aware scheduled concurrency (2026-11-26)
 
 The eNB now schedules RLC entities by activity and deadline instead of ticking
 all 512 DRB and 512 SRB contexts every elapsed millisecond (see the scheduler
-audit and `docs/performance/lte-multi-ue-user-plane.md`). The 8-UE live run kept the R1
+audit and `docs/performance/lte-multi-ue-user-plane.md`). The 8-UE live run kept the paced-concurrency
 lossless profile (50 pps/UE, 60 s, zero loss) and all TCP sizes. At 512 online
 UEs the paced 8/16/32/64 levels still failed: the first active UEs' DRB RLC
 reached FAILED (retx 239, out-of-window 38) with 64 outstanding, while the eNB
@@ -164,9 +164,9 @@ attach, retention, recovery, Detach and PCAP passed. The open item is the
 per-UE RLC/queue and host path; the details are in
 `docs/history/lte-512-ue-activity-aware-scheduler.md`.
 
-### R1B Uu drain and idle-runtime forensics (2026-11-27)
+### Uu drain and idle-runtime forensics (2026-11-27)
 
-The R1A open item was reproduced with per-UE RLC/Uu tracing. The 512 UE
+The activity-aware scheduling open item was reproduced with per-UE RLC/Uu tracing. The 512 UE
 processes each waited 1 ms on the Uu socket even when idle, about 512,000
 wakeups/s. CPU PSI was 99%; the eNB received about 0.7% of a core and spent
 about 43% of the paced window in runqueue wait. Its shared 212,992-byte Uu
@@ -174,7 +174,7 @@ socket held 193,152 bytes at the first paced sample and dropped 5,496 datagrams
 before draining; `Udp: RcvbufErrors` rose by 5,487. The dropped frames carried
 UE STATUS/ACKs. The eNB's downlink RLC retransmitted its last unacknowledged SN
 36–44 times and failed; the shared ACTIVE/FAILED state then stopped uplink RX,
-the UE's TX window could not advance, and the D8 backpressure never resumed.
+the UE's TX window could not advance, and the 64-PDU DRB backpressure never resumed.
 The Uu loss existed at low rate during the 512 attach stage probes as well.
 
 The minimal fix is application-level: an idle UE waits 10 ms (active 1 ms),
@@ -196,7 +196,7 @@ still failed at 16/32/64 with the eNB at 86–94% of a core; `perf` showed
 EEA1/EIA1 (`enc=0x4000`) and the allowlist selects EEA1. `MULalpha` and
 `DIValpha` are now table-driven with identical TS 33.401 output (reference
 vector passes), cutting the eNB CPU at the 8-UE paced load from 62% to 14%.
-The 512 final gates are in the R1B final report; `LTE_512_UE_SCALE_ACCEPTED`
+The 512 final gates are in the Uu-drain final report; `LTE_512_UE_SCALE_ACCEPTED`
 follows that report. The final run with all four changes passed the 512
 attach/600 s stability (1024/1024 probes), all seven single-UE gates, all six
 rotating sets, TCP, PCAP, recovery and the 512-shot Detach. The paced levels
@@ -206,7 +206,7 @@ their senders (and level 16 has no eNB Uu socket drop at all), the gate is
 **PARTIAL** and `LTE_512_UE_SCALE_ACCEPTED` stays false. The capacity sweep is
 NOT_EXECUTED by the existing policy.
 
-### R1C residual loss attribution (2026-11-30)
+### Residual loss attribution (2026-11-30)
 
 `docs/history/lte-512-ue-first-loss-analysis.md` is the record.
 Per-sequence sender/echo traces and per-socket counters placed the residual
@@ -223,11 +223,11 @@ loss at two receive queues, not at the RLC:
   S1-U before Uu each poll and draining 64 packets per poll made three
   consecutive 64-UE runs 192,000/192,000 with `s1u_drops=0`.
   The socket buffers and `rmem_max` are unchanged; 50 pps/UE, 60 s, warmup,
-  drain, payload and UE counts are unchanged. The R1C final acceptance passed the 512 attach with 1024/1024 probes and
+  drain, payload and UE counts are unchanged. The final 512 acceptance passed the 512 attach with 1024/1024 probes and
   600 s stability, 7/7 single-UE gates, 6/6 rotating sets, three consecutive
   8/16/32/64 sequences (12/12 levels zero loss), TCP, PCAP, recovery, 512
   Detach and cleanup. Capacity was lossless through 8 x 400 pps (35.1 Mbps)
   and reached the boundary at 8 x 800 pps (70.2 Mbps; 15/128,000 in one sweep,
   0/128,000 in the sampled rerun). `LTE_512_UE_SCALE_ACCEPTED` is true;
-  single-UE 1 Gbps remains Phase 19. The final report is
+  single-UE 1 Gbps remains part of the performance work. The final report is
   `docs/history/lte-512-ue-first-loss-fixes.md`.

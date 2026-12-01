@@ -1,15 +1,15 @@
-# the simulated Uu and SRB0 work Final Report — Simulated Uu Transport, RLC TM and SRB0 Initial Access
+# Simulated Uu transport, RLC TM and SRB0 initial access
 
 Work order: the simulated Uu and SRB0 work. Host `morun`. Branch `develop`.
 Starting SHA `c5e5cd5794169481a44ac928f3561fc9978538e1`.
 Commit for this phase: e75d0ac102260f955d16b373f7019524b3576e24, pushed and
 verified - run 44505434903 is 5/5 on that exact SHA.
 
-**Engineering: `ACCEPTED` for the the EPS attach programme-A scope.** A UE process and an eNB process
+**Engineering: `ACCEPTED` for the EPS attach programme-A scope.** A UE process and an eNB process
 now exchange real TS 36.331 `RRCConnectionRequest` / `RRCConnectionSetup` /
 `RRCConnectionReject` through a simulated Uu bearer and RLC TM. The UE stops at
 `RRC_SRB1_CONFIGURING`; it never claims `RRC_CONNECTED`, because SRB1, RLC AM and
-PDCP are the EPS attach programme-B.
+PDCP are the RLC AM and SRB1 work.
 
 ---
 
@@ -70,7 +70,7 @@ in-process shortcut would not satisfy this test.
 
 RLC AM, SRB1, per-UE PDCP runtime entities, `RRCConnectionSetupComplete`, NAS
 delivery through it, S1AP re-integration and runtime AS security activation are
-all **the EPS attach programme-B / the EPS attach programme-C**. No NAS is carried in this phase, so `NAS_UPLINK` remains the
+all **the RLC AM and SRB1 work / the EPS attach programme-C**. No NAS is carried in this phase, so `NAS_UPLINK` remains the
 only Attach path and no S1AP behaviour changed.
 
 ## 7. Capabilities
@@ -124,11 +124,11 @@ radio, which this simulator does not implement.
 
 1. **No C-RNTI, PRACH, contention resolution or MAC scheduling.** The transport
    association is a simulator routing identifier, not a radio identity.
-2. **No RRC_CONNECTED.** SetupComplete needs SRB1 (the EPS attach programme-B).
+2. **No RRC_CONNECTED.** SetupComplete needs SRB1 (the RLC AM and SRB1 work).
 3. **No NAS on this path yet.** The legacy NAS path is deliberately untouched.
 4. **Loopback only.** This is not physical RF and makes no interoperability claim.
 
-## 11. Gate matrix (B6A-G1 .. G48)
+## 11. Gate matrix
 
 | Gate | Status |
 |---|---|
@@ -183,6 +183,6 @@ radio, which this simulator does not implement.
 
 ## 12. Recommended next phase
 
-**the EPS attach programme-B**: RLC AM for SRB1, a per-UE PDCP SRB1 entity bound to the the initial AS security work-R1 profile
+**the RLC AM and SRB1 work**: RLC AM for SRB1, a per-UE PDCP SRB1 entity bound to the initial AS security work profile
 and the AS context, and `RRCConnectionSetupComplete` with NAS delivery. the EPS attach programme-C then
 migrates S1AP and runs AS security activation on that path.

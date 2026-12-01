@@ -35,7 +35,7 @@ mandatory information elements and no Recovery IE.
 The wire form is the mandatory eight-octet header and nothing else when the E,
 S and PN flags are clear. The TEID field carries **the identifier of the tunnel
 being retired** — it is not zero. The reference vector used throughout the
-tests is a genuine Open5GS SGW-U End Marker captured during the Phase 15
+tests is a genuine Open5GS SGW-U End Marker captured during the GTP-U tunnel lifecycle capture
 campaign (`artifacts/p15-campaign/run-p15-20261103-131408/gtpu.pcap`, frame 8):
 
 ```

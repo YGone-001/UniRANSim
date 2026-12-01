@@ -1,4 +1,4 @@
-# the initial AS security work Final Report — Initial AS Security Mode, Algorithm Negotiation and PDCP Activation
+# Initial AS security mode, algorithm negotiation and PDCP activation
 
 Work order: the initial AS security work. Host `morun`. Branch `develop`.
 Starting SHA `9cf6a61f7fb5356eb8d5cc2c706a46bb1137e761`.
@@ -198,7 +198,7 @@ and `UNIRANSIM_RUN_PRIVILEGED_TUN_TESTS=1`; sentinels checked:
 | Case | Sentinels | Result |
 |---|---|---|
 | LTE mobility restoration | EXECUTED + COMPLETE | 1 passed |
-| Phase 17 dedicated-bearer multi-round | EXECUTED + COMPLETE | 1 passed |
+| Dedicated-bearer multi-round regression | EXECUTED + COMPLETE | 1 passed |
 | an earlier phase connected-mode handover | EXECUTED + COMPLETE | 1 passed |
 | an earlier phase core path migration and source release | EXECUTED + COMPLETE | 1 passed |
 
@@ -266,7 +266,7 @@ PDCP entity per bearer - before any further security work. Target-side KeNB*
 derivation still needs verified PCI/EARFCN-DL. Neither is performance work:
 PERF-P1 and PERF-P2 are untouched.
 
-## 21. Acceptance gate matrix (18FB5-G1 .. G43)
+## 21. Acceptance gate matrix
 
 | Gate | Requirement | Status |
 |---|---|---|
@@ -300,8 +300,8 @@ PERF-P1 and PERF-P2 are untouched.
 | 18FB5-G28 | Multi-UE isolation verified | PASS |
 | 18FB5-G29 | Secret lifecycle preserved | PASS - wipe + redaction |
 | 18FB5-G30 | the AS security context work regression preserved | PASS |
-| 18FB5-G31 | Phase 17 and 18 regressions pass | PASS |
-| 18FB5-G32 | Phase 19 regressions pass | PASS - full suite |
+| 18FB5-G31 | dedicated-bearer and handover regressions pass | PASS |
+| 18FB5-G32 | performance regressions pass | PASS - full suite |
 | 18FB5-G33 | GCC passes | PASS |
 | 18FB5-G34 | Clang passes | PASS |
 | 18FB5-G35 | ASan + UBSan passes | PASS |

@@ -1,6 +1,6 @@
 # LTE 512-UE capacity foundation
 
-What Phase 19-B established about holding 512 independent LTE UE contexts on
+What the capacity-foundation work established about holding 512 independent LTE UE contexts on
 one eNB, and what it deliberately did not claim.
 
 ## 1. Capacity bound
@@ -34,7 +34,7 @@ declared 100 ms observation window), `CLEANUP_COMPLETE = PASS`. Every EPS
 classification is `NOT_APPLICABLE` or `BLOCKED_AUTHORIZATION`: no NAS procedure
 runs, so nothing here is a simulated Attach, let alone a real EPS registration.
 
-**Phase 19-C correction.** Phase 19-B recorded `STABLE_REGISTRATION_RETAINED =
+**Runtime-evidence correction.** The capacity-foundation work recorded `STABLE_REGISTRATION_RETAINED =
 PASS` at this point. That was a misclassification: a synthetic registry that is
 filled and emptied is not an EPS registration and retains nothing. The field now
 means EPS registration retention only and is `NOT_MEASURED` for every
@@ -53,8 +53,8 @@ still accepts releases.
 
 A production `EnbMultiplexer` receives real UDP radio frames from independently
 identified test-owned peers; every frame is decoded and every peer is registered
-and independently addressable. Phase 19-B exercised 300 peers with an enlarged
-poll budget. Phase 19-C extends this to **512 peers under the production default
+and independently addressable. The capacity-foundation work exercised 300 peers with an enlarged
+poll budget. the runtime-evidence work extends this to **512 peers under the production default
 `poll(16, 16)`**, with the production receive path, registry and Initial UE
 Message encoder: 512 delivered, 0 dropped, 128 default-budget
 calls with at most four frames offered per call, and all 512 identities
@@ -88,8 +88,8 @@ isolate a UE context from a later association.
 ## 8. UE process-per-UE
 
 The LTE UE remains process-per-UE. Per-UE process cost is one process, one TUN
-interface and one UDP socket. Phase 19-B did not measure processes on this host.
-Phase 19-C did: 512 actual `lte-ue` processes started, stayed alive and
+interface and one UDP socket. The capacity-foundation work did not measure processes on this host.
+The runtime-evidence work did: 512 actual `lte-ue` processes started, stayed alive and
 established 512 production radio endpoints with zero startup failures, zero
 orphans and zero residual sockets. The measured pre-authentication cost is
 about 5.2 MB RSS and 0.51 MB PSS per process, 1 thread, 4 file descriptors and
@@ -114,8 +114,8 @@ committed. The earlier four-subscriber assumption is superseded by the owner's
 
 ## 10. Independence from PERF-P1
 
-Nothing in the throughput path was modified (Phase 19-C included: the radio
+Nothing in the throughput path was modified (including the runtime-evidence work: the radio
 scheduler's default budget was measured, not changed). GTP-U semantics, TEID retirement,
-TUN behaviour, TFT matching and the Phase 19-A benchmark profiles are
+TUN behaviour, TFT matching and the original benchmark profiles are
 untouched. The event-loop observations above are recorded for PERF-P1 but no
 1-Gbps optimisation was attempted.
