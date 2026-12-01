@@ -151,3 +151,28 @@ rebuild, deterministic safety and the host gate were all established with
 reproducible evidence; the runtime acceptance is **BLOCKED_HOST_CO_TENANCY** by
 the work order's own definition, and no optimization was pushed. `PERF-P1`
 remains below target.
+
+## 10. Evidence, report archive and the optimisation modification
+
+- **The optimisation is not in the production tree.** The preserved candidate
+  (readiness-aware Uu pump, 64-packet TUN budget, exact intra-batch admission)
+  was rebuilt from its exact patch and passed the deterministic gate — 6 cases,
+  280 assertions, and the full 1037-case suite — but it was reverted because the
+  runtime gate could not be met. The accepted binaries are unchanged
+  (`build/lte-enb` `4fa57481…`, `build/lte-ue` `6ab9ec94…`).
+- **Local experiment artifacts** stay under `docs/history/evidence/tun-scheduling-revalidation/`:
+  the patch, both rebuilt binaries with SHA-256, the 30 s host-gate samples, the
+  candidate and full-suite logs, and the shared-EPC fingerprints. Raw binaries
+  and captures remain local by policy.
+- **Text evidence and both reports are archived in the repository** under
+  `docs/history/evidence/tun-scheduling-revalidation/`,
+  `docs/history/tun-scheduling-revalidation.md` and
+  `docs/history/tun-scheduling-revalidation-plan.md`, with neutral names and no
+  development-stage identifiers. Each evidence topic carries a `manifest.md`
+  that lists what was archived and what stayed local.
+- **Documentation rules** were added to `AGENTS.md`: records go into topic
+  subdirectories, the committed archive is text-only, and committed file names
+  and contents carry no development-stage identifiers.
+- None of this changes the verdict: the runtime acceptance remains
+  `BLOCKED_HOST_CO_TENANCY`, no optimisation is active, and the next action is
+  the same quiet-host repetition of the prepared patch.

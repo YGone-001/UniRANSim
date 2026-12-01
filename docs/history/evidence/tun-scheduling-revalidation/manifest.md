@@ -1,6 +1,6 @@
 # Evidence: tun-scheduling-revalidation
 
-Artifacts retained locally under the original `docs/history/evidence/` tree: 11 files.
+Artifacts retained locally under the original local evidence tree: 11 files.
 Text artifacts (≤512 KB) archived here for portability: 6. Binary or oversized artifacts kept local: 5.
 
 | Extension | Files |
@@ -12,6 +12,8 @@ Text artifacts (≤512 KB) archived here for portability: 6. Binary or oversized
 | `.hpp` | 1 |
 | `.cpp` | 1 |
 
-Raw captures and experiment binaries remain local by policy (no packet captures or
+The phase reports are archived as
+`docs/history/tun-scheduling-revalidation-plan.md` and
+`docs/history/tun-scheduling-revalidation.md`. Raw captures and experiment binaries remain local by policy (no packet captures or
 generated acceptance evidence in Git). The archived text files are summaries, JSON results,
 logs, scripts and patches that describe the measurements.
