@@ -12,14 +12,14 @@ EPC.
 | `src/` | NR and LTE simulator sources (`src/lte/` is the LTE path) |
 | `test/` | doctest suites, driven through `ctest` |
 | `config/` | example configurations; `*.local.yaml` are private and git-ignored |
-| `docs/` | design records for the LTE slices |
+| `docs/` | design records, grouped under `architecture/`, `protocols/`, `user-plane/`, `performance/`, `operations/`; `docs/history/` holds the archived engineering reports and text evidence |
 | `tools/` | fixture generators and protocol references |
 | `.github/workflows/test.yml` | the CI matrix |
 
-`docs/lte-performance-scalability-roadmap.md` is a roadmap, not a task list:
+`docs/performance/lte-performance-scalability-roadmap.md` is a roadmap, not a task list:
 its milestones stay `DEFERRED — NOT IMPLEMENTED — NOT BENCHMARKED` until
 deliberately taken on, and it is otherwise left alone.
-`docs/gtpu-end-marker-retired-tunnel-lifecycle.md` is the
+`docs/user-plane/gtpu-end-marker-retired-tunnel-lifecycle.md` is the
 eNB GTP-U receive-path record: message types, End Marker rules, tunnel
 lifecycle and TEID reuse protection.
 
@@ -125,7 +125,7 @@ failure whatever the exit code. It runs
 - Peer identity is validated per bearer against `sgwAddress:2152` before
   anything else, for control messages as well as G-PDUs; never move that check
   after a state change.
-- Detail: `docs/gtpu-end-marker-retired-tunnel-lifecycle.md`; cases:
+- Detail: `docs/user-plane/gtpu-end-marker-retired-tunnel-lifecycle.md`; cases:
   `test/lte/gtpu_end_marker.cpp`
   (`--test-case="lte/gtpu/*,lte/enb/retired-teid*"`).
 
@@ -176,7 +176,7 @@ access.
 - A capture-backed fixture says exactly what was captured. A captured TFT value
   is not a captured NAS message; the activation and S1AP E-RAB are constructed
   in the test. Never claim capture or byte-for-byte equivalence that is absent.
-- Detail: `docs/lte-dedicated-bearer-paging-restoration.md`.
+- Detail: `docs/protocols/lte-dedicated-bearer-paging-restoration.md`.
 
 ## S1AP handover message handling
 
@@ -218,7 +218,7 @@ Foundation: `src/lte/enb/codec.{hpp,cpp}` and the pure evaluator
   G-PDU, old-End-Marker and counter rules as above.
 - A handover is not an Attach or idle Service Request; never substitute one or
   mutate an unrelated UE.
-- Detail: `docs/lte-s1-connected-handover.md`; cases:
+- Detail: `docs/protocols/lte-s1-connected-handover.md`; cases:
   `test/lte/handover_s1.cpp` (`lte/handover/*`).
 
 ## Handover preparation and target resource commitment
@@ -256,7 +256,7 @@ contexts in `ue_registry.{hpp,cpp}`.
   association epoch is refused before touching anything.
 - `TARGET_PREPARED` is not a handover: nothing sends Notify, updates a path,
   forwards data, releases a source context or drives RRC.
-- Detail: `docs/lte-s1-connected-handover.md`; cases:
+- Detail: `docs/protocols/lte-s1-connected-handover.md`; cases:
   `test/lte/handover_preparation.cpp` (`lte/handover/preparation:*`).
 
 ## Verified target arrival and the Handover Notify gate
@@ -295,7 +295,7 @@ contexts in `ue_registry.{hpp,cpp}`.
   it 3GPP RRC.
 - Source release and the MME-controlled path update remain deferred: no Context
   Release, no source retirement, no real downlink redirect, no completion claim.
-- Detail: `docs/lte-s1-connected-handover.md`; cases:
+- Detail: `docs/protocols/lte-s1-connected-handover.md`; cases:
   `test/lte/handover_target_arrival.cpp` (`lte/handover/arrival:*`).
 
 ## Connected-mode handover orchestration and UE-side execution
@@ -350,7 +350,7 @@ receive in `src/lte/ue/app.cpp` through `MobilityContext` in
   recorded only and releases/starts nothing.
 - A handover leaves every other UE's context, generation, bearers, transport
   and data path untouched.
-- Detail: `docs/lte-s1-connected-handover.md`; cases:
+- Detail: `docs/protocols/lte-s1-connected-handover.md`; cases:
   `test/lte/handover_orchestration.cpp` (`lte/handover/orchestration:*`). The
   end-to-end `test/lte/handover_acceptance.cpp` is a skipped privileged case
   with sentinels `UNIRANSIM-PHASE18D-PRIVILEGED-EXECUTED` and
@@ -420,7 +420,7 @@ receive in `src/lte/ue/app.cpp` through `MobilityContext` in
 - This is not S11 GTPv2-C or Modify Bearer: the MME/SGW contract is
   `IsolatedPathUpdateRequest`/`Commit`, with no wire format, no GTP-C and no
   real EPC claim.
-- Detail: `docs/lte-s1-connected-handover.md`; cases:
+- Detail: `docs/protocols/lte-s1-connected-handover.md`; cases:
   `test/lte/handover_core_path.cpp`, `test/lte/handover_core_phase.cpp`.
 
 ## Live S1AP handover ingress
@@ -451,7 +451,7 @@ handover messages.
   / `ISOLATED_HANDOVER_COMPLETE`; live ingress neither calls nor bypasses it.
 - No live handover is authorized; it needs a fresh, separately scoped
   authorization naming every resource and the rollback.
-- Record: `docs/lte-open5gs-s1-handover-interoperability.md`.
+- Record: `docs/protocols/lte-open5gs-s1-handover-interoperability.md`.
 
 ## LTE RRC handover codec
 
@@ -461,7 +461,7 @@ hand-edited.
 - LTE RRC is UPER, S1AP is APER; never cross-encode or reinterpret an S1AP
   octet string as an S1AP PDU.
 - Pinned release TS 36.331 V15.6.0 as `tools/lte-rrc-15.6.0.asn1`, SHA-256 in
-  `docs/lte-rrc-handover-codec.md`. Regenerate; never patch ASN.1 or generated
+  `docs/protocols/lte-rrc-handover-codec.md`. Regenerate; never patch ASN.1 or generated
   sources to make a build or test pass.
 - Release 16 does not compile with the available asn1c (extension additions in
   a CHOICE); recorded, not worked around.
@@ -532,7 +532,7 @@ TS 36.413 S1AP message         APER   src/lte/enb/codec.cpp
 
 ## LTE AS security context
 
-`src/lte/security/` owns TS 33.401 Annex A; `docs/lte-as-security-context.md` is
+`src/lte/security/` owns TS 33.401 Annex A; `docs/protocols/lte-as-security-context.md` is
 the record.
 
 - **Keys are owned, never shared.** `AsSecurityContext` is move-only, bound to
@@ -568,7 +568,7 @@ the record.
 
 `as_algorithm_selection`, `as_security_codec`, `pdcp_security` and
 `as_security_procedure` implement TS 33.401 7.2.4 / TS 36.331 5.3.4;
-`docs/lte-as-security-activation.md` is the record.
+`docs/protocols/lte-as-security-activation.md` is the record.
 
 - **Priority is the operator's order.** `SelectAsAlgorithms` takes the first
   allowlist entry the UE advertises that this build implements. Never sort by
@@ -629,7 +629,7 @@ the record.
 ## LTE RLC AM entity
 
 `lte_am.{hpp,cpp}` is the entity, `rlc_am.{hpp,cpp}` the codec;
-`docs/lte-rlc-am-entity.md` is the record.
+`docs/protocols/lte-rlc-am-entity.md` is the record.
 
 - **No NR reuse:** `src/lib/rlc/entity_am` is NR-typed; adapting it would
   fabricate NR headers. Keep both formats and entities separate.
@@ -667,7 +667,7 @@ the record.
 ## LTE SRB1 runtime and the RRC connection (B6-B2)
 
 `rrc_srb1_runtime.{hpp,cpp}`; halves `srb1_pdcp.{hpp,cpp}` and
-`srb1_rlc_config.{hpp,cpp}`; record `docs/lte-srb1-pdcp-runtime.md`.
+`srb1_rlc_config.{hpp,cpp}`; record `docs/protocols/lte-srb1-pdcp-runtime.md`.
 
 - **Pre-security means pre-security:** SetupComplete precedes SMC, so its SRB1
   PDCP PDU has a one-octet header (three reserved bits, 5-bit SN), **no MAC-I
@@ -699,11 +699,11 @@ PERF-P1 (single UE, 1 Gbps over real EPC) reached 929–941 Mbps TCP uplink (bes
 thread at 89.8% of a core is the uplink plateau. PERF-P2's 512-subscriber
 registration campaign is accepted; the R1C paced gate now passes and
 `LTE_512_UE_SCALE_ACCEPTED` is true (R1C section). One Gbps remains
-unachieved. Record: `docs/lte-single-ue-1gbps-benchmark.md`.
+unachieved. Record: `docs/performance/lte-single-ue-1gbps-benchmark.md`.
 
 The UE downlink receive path sustains 245,000–287,000 frames/s on one core
 against 62,000 offered, so it is not the limit; remaining candidates are
-EPC-side. `docs/lte-downlink-receive-performance.md` holds the measurement and
+EPC-side. `docs/performance/lte-downlink-receive-performance.md` holds the measurement and
 bounded-drain invariants; `tools/lte-downlink-receive-experiment.cpp` builds
 only with `-DBUILD_EXPERIMENTS=ON` and never joins CI.
 
@@ -714,8 +714,8 @@ only with `-DBUILD_EXPERIMENTS=ON` and never joins CI.
   quote each with its measurement point.
 - `maxUes` `1..512` is a validation bound, not measured capacity; do not raise
   it and call that scalability. Evidence:
-  `docs/lte-512-ue-capacity-foundation.md`,
-  `docs/lte-ue-runtime-scalability.md`.
+  `docs/performance/lte-512-ue-capacity-foundation.md`,
+  `docs/performance/lte-ue-runtime-scalability.md`.
 - LTE is process-per-UE (`lte-ue -c <config>`): one process, TUN and UDP socket
   each; no 5G multi-UE option.
 - `perf_counters.hpp` is opt-in and holds no IMSI, key or auth material.
@@ -868,8 +868,10 @@ only with `-DBUILD_EXPERIMENTS=ON` and never joins CI.
 
 - `config/*.local.yaml` — private laboratory configurations including
   subscriber authentication material; git-ignored, mode 600.
-- `reports/` and `artifacts/` — generated reports and packet captures;
-  git-excluded, local only.
+- `reports/` and `artifacts/` — generated raw reports and packet captures;
+  git-excluded, local only. The curated text archive under `docs/history/` is
+  committed: reports, manifests and small text results only, never packet
+  captures, experiment binaries or subscriber material.
 - Credentials, packet captures or generated acceptance evidence.
 
 ## Commit style on `develop`
@@ -912,7 +914,7 @@ demonstrated inconsistency.
 ## LTE NAS over SRB1 and S1AP (B6-C)
 
 `enb_rrc_bridge.{hpp,cpp}` joins SRB1 to the S1AP codec;
-`docs/lte-nas-s1ap-runtime.md` is the record.
+`docs/protocols/lte-nas-s1ap-runtime.md` is the record.
 
 - **NAS stays opaque.** Encode/decode S1AP containers only; never read, decrypt
   or rewrite a NAS PDU, and never move NAS security into the eNB.
@@ -936,7 +938,7 @@ demonstrated inconsistency.
 
 ## LTE Uu endpoint configuration (B6-D)
 
-`docs/lte-uu-endpoint-configuration.md` is the record. Both UE and eNB accept an
+`docs/architecture/lte-uu-endpoint-configuration.md` is the record. Both UE and eNB accept an
 optional `uu` block; absence leaves the legacy `enbLink`/`ueLink` path only.
 
 - Opt-in, never inferred: no socket because another field looks like an
@@ -949,7 +951,7 @@ optional `uu` block; absence leaves the legacy `enbLink`/`ueLink` path only.
 ## LTE eNB SRB1 multiplexer integration (B6-D1)
 
 `EnbMultiplexer` owns the Uu socket and `EnbRrcBridge` with `uu.port`;
-`docs/lte-nas-s1ap-runtime.md` is the record.
+`docs/protocols/lte-nas-s1ap-runtime.md` is the record.
 
 - Transport is a per-UE property (`EnbUeEntry::transport`), never inferred from
   an address/pointer; never send legacy frames to a Uu UE or fall back.
@@ -993,7 +995,7 @@ live-handover, AS-SMC, UP-integrity and live-radio-execution flags.
 
 ## LTE production UE SRB1 Attach (B6-D3)
 
-`docs/lte-production-ue-srb1-attach.md` is the record.
+`docs/user-plane/lte-production-ue-srb1-attach.md` is the record.
 
 - One NAS downlink entry: legacy `NAS_DOWNLINK` and `UuNasTransport` both feed
   `handleNasDownlink` via `deliverNas`; no second state machine or double
@@ -1017,7 +1019,7 @@ live-handover, AS-SMC, UP-integrity and live-radio-execution flags.
 
 ## LTE production UE Detach and EPS lifecycle (B6-D4)
 
-`docs/lte-production-ue-srb1-detach.md` is the record.
+`docs/user-plane/lte-production-ue-srb1-detach.md` is the record.
 
 - Detach Request uses the same `sendNas`; in Uu mode a protected
   ULInformationTransfer on SRB1, and a refusal fails the run (no `enbLink`
@@ -1041,7 +1043,7 @@ live-handover, AS-SMC, UP-integrity and live-radio-execution flags.
 
 ## LTE production UE ECM-IDLE access restoration (B6-D5)
 
-`docs/lte-production-ue-ecm-idle.md` is the record.
+`docs/user-plane/lte-production-ue-ecm-idle.md` is the record.
 
 - EMM-REGISTERED, ECM-IDLE and RRC_IDLE coexist. ECM-IDLE releases only access;
   never a Detach and never clears NAS security, GUTI or EPS bearer identities.
@@ -1066,7 +1068,7 @@ live-handover, AS-SMC, UP-integrity and live-radio-execution flags.
 
 ## LTE production UE DRB user plane (B6-D6)
 
-`docs/lte-production-ue-drb.md` is the record. `DrbRuntime`/`DrbBearer` compose
+`docs/user-plane/lte-production-ue-drb.md` is the record. `DrbRuntime`/`DrbBearer` compose
 PDCP DRB12 and LTE RLC AM on DTCH; `rrc_drb_config.{hpp,cpp}` is the RRC
 configuration.
 
@@ -1096,7 +1098,7 @@ configuration.
 
 ## LTE production UE TUN user plane (D7)
 
-`docs/lte-production-ue-tun-user-plane.md` is the record; acceptance is
+`docs/user-plane/lte-production-ue-tun-user-plane.md` is the record; acceptance is
 `test/lte/production_uu_user_plane.cpp`: three real processes (production
 `lte-ue`, production `EnbMultiplexer` + deterministic MME, deterministic
 SGW-U/PGW-U) in two namespaces with real TUNs and GTP-U.
@@ -1128,7 +1130,7 @@ SGW-U/PGW-U) in two namespaces with real TUNs and GTP-U.
 - Evidence checks ICMP/UDP/TCP payloads and hashes both ways, SGW UL/DL
   counters, restored map generation and retired TEID. iperf3 is attempted; the
   local run stalled after a first interval, so the baseline is PARTIAL. PCAPs
-  go to `reports/evidence/phase-18-f-b6-d7/` only if `tcpdump` exists, else
+  go to `docs/history/evidence/tun-drb-end-to-end/` only if `tcpdump` exists, else
   NOT_GENERATED.
 - Promotion is earned: the two production DRB flags are true only because this
   acceptance passes; other flags follow the truth table above.
@@ -1142,7 +1144,7 @@ sentinels, the pass line and the evidence summary.
 
 ## LTE production UE user-plane stability (D8)
 
-`docs/lte-user-plane-stability.md` is the record.
+`docs/user-plane/lte-user-plane-stability.md` is the record.
 
 - AM timers are milliseconds: tick elapsed milliseconds with bounded catch-up,
   never once per main-loop iteration. The UE once ticked >1M/s, expiring a
@@ -1177,8 +1179,8 @@ sentinels, the pass line and the evidence summary.
 
 ## Real Open5GS EPC integration (D9)
 
-Records: `docs/lte-open5gs-epc-integration.md`,
-`docs/lte-open5gs-live-acceptance.md`.
+Records: `docs/operations/lte-open5gs-epc-integration.md`,
+`docs/operations/lte-open5gs-live-acceptance.md`.
 
 - Live acceptance is production code: real SCTP S1-MME (`src/lte/enb/app.cpp`),
   S1AP, NAS, EPS AKA, NAS security, default bearer, ICS, E-RAB, DRB12 PDCP, RLC
@@ -1213,8 +1215,8 @@ Records: `docs/lte-open5gs-epc-integration.md`,
 
 ## LTE multi-UE architecture and 512-UE isolated acceptance (D10)
 
-Records: `docs/lte-multi-ue-architecture.md`,
-`docs/lte-512-ue-scale-testing.md`. The production fleet reached **512
+Records: `docs/architecture/lte-multi-ue-architecture.md`,
+`docs/performance/lte-512-ue-scale-testing.md`. The production fleet reached **512
 simultaneous UEs** on isolated Open5GS: 512 MME sessions, per-UE default bearer,
 DRB and PDN address, 1024/1024 zero-loss probes at 512 and after 10 minutes, and
 a 512-UE production Detach to 0. The real shared-EPC portion is **256 UEs** with
@@ -1261,9 +1263,9 @@ owner-designated subscribers — separate, not a 512 real-EPC claim.
 
 ## LTE multi-UE R1: paced concurrency, peer failure and capture
 
-Records: `docs/lte-multi-ue-user-plane.md`,
-`docs/lte-multi-ue-failure-isolation.md`,
-`docs/lte-512-ue-scale-testing.md`.
+Records: `docs/performance/lte-multi-ue-user-plane.md`,
+`docs/architecture/lte-multi-ue-failure-isolation.md`,
+`docs/performance/lte-512-ue-scale-testing.md`.
 
 - `UNPACED_STRESS` is a study, never a gate. `PACED_LOSSLESS` is the gate:
   pilot-calibrated per-UE rate (50 × 1372 B/s in R1), absolute monotonic
@@ -1312,8 +1314,8 @@ Records: `docs/lte-multi-ue-user-plane.md`,
 
 ## LTE multi-UE R1A: activity-aware RLC scheduling
 
-Audit: `reports/PHASE-18-F-B6-D10-512-R1A-SCHEDULER-AUDIT.md`; records:
-`docs/lte-multi-ue-user-plane.md`, `docs/lte-512-ue-scale-testing.md`.
+Audit: `docs/history/lte-512-ue-rlc-scheduler-audit.md`; records:
+`docs/performance/lte-multi-ue-user-plane.md`, `docs/performance/lte-512-ue-scale-testing.md`.
 
 - Idle entities are not ticked: `LteAmEntity::NextTickIn` returns the nearest
   running timer in 1 ms ticks or `NeverTick` with no transmission, reordering
@@ -1346,8 +1348,8 @@ Audit: `reports/PHASE-18-F-B6-D10-512-R1A-SCHEDULER-AUDIT.md`; records:
 ## LTE multi-UE R1B: Uu drain accounting and idle wakeup backoff
 
 R1B's forensic baseline is
-`reports/PHASE-18-F-B6-D10-512-R1B-FORENSIC-BASELINE.md`; the trace design is
-`docs/lte-rlc-am-forensics.md`. The rules below are what a change must not
+`docs/history/lte-512-ue-rlc-forensic-baseline.md`; the trace design is
+`docs/protocols/lte-rlc-am-forensics.md`. The rules below are what a change must not
 weaken.
 
 - **A Uu-only turn is user-plane progress.** `EnbMultiplexer::poll` must count
@@ -1406,7 +1408,7 @@ weaken.
 
 ## LTE multi-UE R1C: residual loss attribution and receive-path fixes
 
-`reports/PHASE-18-F-B6-D10-512-R1C-FIRST-LOSS-ANALYSIS.md` is the record.
+`docs/history/lte-512-ue-first-loss-analysis.md` is the record.
 
 - **A first loss is a boundary, not a counter delta.** Sender and echo traces
   carry per-sequence sets; `tools/lte-r1c-first-loss.py` classifies a
