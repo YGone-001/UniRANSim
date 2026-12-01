@@ -10,7 +10,7 @@
 
 #include <ext/doctest/doctest.h>
 #include <test/ue/tun/fake_environment.hpp>
-#include <ue/tun/ownership.hpp>
+#include <nr/ue/tun/ownership.hpp>
 
 using nr::ue::tun::CleanupAllOwnedNamespaces;
 using nr::ue::tun::CleanupDecision;

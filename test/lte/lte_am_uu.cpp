@@ -11,9 +11,9 @@
 // actually emitted - so nothing reaches an entity except through a socket.
 #include <ext/doctest/doctest.h>
 
-#include <lte/rrc-runtime/lte_am.hpp>
-#include <lte/rrc-runtime/lte_am_bearer.hpp>
-#include <lte/rrc-runtime/uu_transport.hpp>
+#include <lte/common/rrc-runtime/lte_am.hpp>
+#include <lte/common/rrc-runtime/lte_am_bearer.hpp>
+#include <lte/common/rrc-runtime/uu_transport.hpp>
 
 #include "uu_relay.hpp"
 

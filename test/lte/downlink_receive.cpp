@@ -43,10 +43,10 @@
 
 #include <lib/udp/server.hpp>
 #include <lte/enb/runtime_metrics.hpp>
-#include <lte/ip_packet.hpp>
+#include <lte/common/user-plane/ip_packet.hpp>
 #include <lte/ue/bearer_runtime.hpp>
 #include <lte/ue/lifecycle.hpp>
-#include <lte/ue/radio_link.hpp>
+#include <lte/common/radio-link/radio_link.hpp>
 #include <lte/ue/runtime_policy.hpp>
 #include <lte/ue/types.hpp>
 

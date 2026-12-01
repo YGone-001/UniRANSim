@@ -8,7 +8,7 @@
 
 #include <ext/doctest/doctest.h>
 #include <test/support/ue_nas_harness.hpp>
-#include <ue/types.hpp>
+#include <nr/ue/types.hpp>
 
 using namespace nr::ue;
 

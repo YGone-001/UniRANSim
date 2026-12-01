@@ -19,11 +19,11 @@
 #include <lib/app/monitor.hpp>
 #include <lib/nas/msg.hpp>
 #include <test/support/fake_clock.hpp>
-#include <ue/app/task.hpp>
-#include <ue/nas/task.hpp>
-#include <ue/nts.hpp>
-#include <ue/rrc/task.hpp>
-#include <ue/types.hpp>
+#include <nr/ue/app/task.hpp>
+#include <nr/ue/nas/task.hpp>
+#include <nr/ue/nts.hpp>
+#include <nr/ue/rrc/task.hpp>
+#include <nr/ue/types.hpp>
 #include <utils/logger.hpp>
 #include <utils/octet_string.hpp>
 

@@ -14,11 +14,11 @@
 // AES-128-CTR over the TS 33.401 inputs, never by the code under test.
 #include <ext/doctest/doctest.h>
 
-#include <lte/security/as_algorithm_selection.hpp>
-#include <lte/security/as_security.hpp>
-#include <lte/security/as_security_codec.hpp>
-#include <lte/security/as_security_procedure.hpp>
-#include <lte/security/pdcp_security.hpp>
+#include <lte/common/security/as_algorithm_selection.hpp>
+#include <lte/common/security/as_security.hpp>
+#include <lte/common/security/as_security_codec.hpp>
+#include <lte/common/security/as_security_procedure.hpp>
+#include <lte/common/security/pdcp_security.hpp>
 
 #include <algorithm>
 #include <functional>

@@ -12,7 +12,7 @@
 #include "types.hpp"
 #include "user_plane.hpp"
 
-#include <lte/ue/radio_link.hpp>
+#include <lte/common/radio-link/radio_link.hpp>
 
 #include <array>
 #include <cstddef>

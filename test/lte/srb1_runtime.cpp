@@ -8,12 +8,12 @@
 // runtime over the simulated Uu.
 #include <ext/doctest/doctest.h>
 
-#include <lte/rrc-runtime/lte_am.hpp>
-#include <lte/rrc-runtime/rrc_connection_setup_complete.hpp>
-#include <lte/rrc-runtime/rrc_srb1_runtime.hpp>
-#include <lte/rrc-runtime/srb1_pdcp.hpp>
-#include <lte/rrc-runtime/srb1_rlc_config.hpp>
-#include <lte/rrc-runtime/uu_transport.hpp>
+#include <lte/common/rrc-runtime/lte_am.hpp>
+#include <lte/common/rrc-runtime/rrc_connection_setup_complete.hpp>
+#include <lte/common/rrc-runtime/rrc_srb1_runtime.hpp>
+#include <lte/common/rrc-runtime/srb1_pdcp.hpp>
+#include <lte/common/rrc-runtime/srb1_rlc_config.hpp>
+#include <lte/common/rrc-runtime/uu_transport.hpp>
 
 #include <functional>
 #include <memory>

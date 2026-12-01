@@ -11,7 +11,7 @@
 #include <atomic>
 #include <random>
 
-#include <lte/ip_packet.hpp>
+#include <lte/common/user-plane/ip_packet.hpp>
 
 namespace lte::enb
 {

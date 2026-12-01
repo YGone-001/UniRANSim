@@ -4,7 +4,7 @@
 #pragma once
 #include "lifecycle.hpp"
 #include "nas.hpp"
-#include "radio_link.hpp"
+#include <lte/common/radio-link/radio_link.hpp>
 
 #include <algorithm>
 

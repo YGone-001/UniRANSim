@@ -27,8 +27,8 @@
 //   duplicate-detach-accept send the protected Detach Accept twice
 #include <lte/enb/codec.hpp>
 #include <lte/enb/enb_rrc_bridge.hpp>
-#include <lte/rrc-runtime/rrc_connection_setup_complete.hpp>
-#include <lte/security/as_security.hpp>
+#include <lte/common/rrc-runtime/rrc_connection_setup_complete.hpp>
+#include <lte/common/security/as_security.hpp>
 #include <lte/ue/nas.hpp>
 #include <lte/ue/security.hpp>
 #include <lte/ue/types.hpp>

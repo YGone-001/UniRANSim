@@ -10,8 +10,8 @@
 
 #include <lte/enb/gtpu.hpp>
 #include <lte/enb/user_plane.hpp>
-#include <lte/ip_packet.hpp>
-#include <lte/ue/radio_link.hpp>
+#include <lte/common/user-plane/ip_packet.hpp>
+#include <lte/common/radio-link/radio_link.hpp>
 #include <lte/ue/tun.hpp>
 #include <lib/udp/server.hpp>
 

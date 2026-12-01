@@ -14,7 +14,7 @@
 #include "bearer_runtime.hpp"
 #include "nas.hpp"
 #include "paging.hpp"
-#include "radio_link.hpp"
+#include <lte/common/radio-link/radio_link.hpp>
 #include "security.hpp"
 #include "trigger.hpp"
 #include "tun.hpp"
@@ -33,10 +33,10 @@
 #include <sstream>
 
 #include <lte/enb/codec.hpp>
-#include <lte/ip_packet.hpp>
-#include <lte/rrc-runtime/drb_runtime.hpp>
-#include <lte/security/as_security.hpp>
-#include <lte/tft.hpp>
+#include <lte/common/user-plane/ip_packet.hpp>
+#include <lte/common/rrc-runtime/drb_runtime.hpp>
+#include <lte/common/security/as_security.hpp>
+#include <lte/common/tft/tft.hpp>
 
 #include <lib/udp/server.hpp>
 

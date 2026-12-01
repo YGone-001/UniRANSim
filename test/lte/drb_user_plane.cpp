@@ -18,10 +18,10 @@
 #include <lte/enb/gtpu.hpp>
 #include <lte/enb/s1u_endpoint.hpp>
 #include <lte/enb/ue_registry.hpp>
-#include <lte/ip_packet.hpp>
-#include <lte/rrc-runtime/drb_runtime.hpp>
-#include <lte/rrc-runtime/rrc_drb_config.hpp>
-#include <lte/rrc-runtime/uu_transport.hpp>
+#include <lte/common/user-plane/ip_packet.hpp>
+#include <lte/common/rrc-runtime/drb_runtime.hpp>
+#include <lte/common/rrc-runtime/rrc_drb_config.hpp>
+#include <lte/common/rrc-runtime/uu_transport.hpp>
 #include <lib/udp/server.hpp>
 
 #include <algorithm>

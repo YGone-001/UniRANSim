@@ -15,8 +15,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include <lte/ip_packet.hpp>
-#include <ue/tun/tun.hpp>
+#include <lte/common/user-plane/ip_packet.hpp>
+#include <nr/ue/tun/tun.hpp>
 
 namespace lte::ue
 {

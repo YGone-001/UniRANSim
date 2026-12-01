@@ -23,7 +23,7 @@
 
 #include <lte/enb/codec.hpp>
 #include <lte/enb/handover_live_ingress.hpp>
-#include <lte/rrc/rrc_handover.hpp>
+#include <lte/common/rrc/rrc_handover.hpp>
 
 namespace
 {

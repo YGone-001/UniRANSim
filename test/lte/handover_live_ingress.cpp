@@ -34,7 +34,7 @@
 #include <lte/enb/handover_source_release.hpp>
 #include <lte/enb/multiplexer.hpp>
 #include <lte/enb/ue_registry.hpp>
-#include <lte/ue/radio_link.hpp>
+#include <lte/common/radio-link/radio_link.hpp>
 
 namespace
 {

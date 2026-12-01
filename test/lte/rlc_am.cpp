@@ -9,7 +9,7 @@
 // TS 36.322 6.2.1.4 and 6.2.1.6, not from the encoder under test.
 #include <ext/doctest/doctest.h>
 
-#include <lte/rrc-runtime/rlc_am.hpp>
+#include <lte/common/rrc-runtime/rlc_am.hpp>
 
 #include <string>
 #include <vector>

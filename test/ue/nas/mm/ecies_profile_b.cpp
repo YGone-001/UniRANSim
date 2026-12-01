@@ -11,7 +11,7 @@
 #include <string>
 
 #include <ext/doctest/doctest.h>
-#include <ue/nas/mm/ecies_profile_b.hpp>
+#include <nr/ue/nas/mm/ecies_profile_b.hpp>
 #include <utils/octet_string.hpp>
 
 // FROM TS 33.501 v19.06.00 §C.4 — Profile B (ECIES secp256r1) test vector

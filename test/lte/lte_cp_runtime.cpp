@@ -13,8 +13,8 @@
 #include <ext/doctest/doctest.h>
 
 #include <lte/enb/enb_rrc_bridge.hpp>
-#include <lte/rrc-runtime/rrc_information_transfer.hpp>
-#include <lte/rrc-runtime/rrc_srb1_runtime.hpp>
+#include <lte/common/rrc-runtime/rrc_information_transfer.hpp>
+#include <lte/common/rrc-runtime/rrc_srb1_runtime.hpp>
 #include <lte/ue/nas.hpp>
 #include <lte/ue/types.hpp>
 

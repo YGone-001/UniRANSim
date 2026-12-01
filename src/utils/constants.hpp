@@ -16,9 +16,9 @@ struct cons
     static constexpr const uint8_t Major = 3;
     static constexpr const uint8_t Minor = 3;
     static constexpr const uint8_t Patch = 0;
-    static constexpr const char *Project = "UERANSIM";
+    static constexpr const char *Project = "UniRANSim";
     static constexpr const char *Tag = "v3.3.0";
-    static constexpr const char *Name = "UERANSIM v3.3.0";
+    static constexpr const char *Name = "UniRANSim v3.3.0";
     static constexpr const char *Owner = "ALİ GÜNGÖR";
 
     // Some port values
@@ -36,6 +36,7 @@ struct cons
 
     // Others
     static constexpr const char *CMD_SERVER_IP = "127.0.0.1";
+    // Legacy runtime path, kept so nr-cli sees nodes started by older builds.
     static constexpr const char *PROC_TABLE_DIR = "/tmp/UERANSIM.proc-table/";
     static constexpr const char *PROCESS_DIR = "/proc/";
     static constexpr const char DIR_SEPARATOR = '/';

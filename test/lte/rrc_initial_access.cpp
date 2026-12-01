@@ -7,9 +7,9 @@
 // access exchange (RRCConnectionRequest / Setup / Reject) over CCCH.
 #include <ext/doctest/doctest.h>
 
-#include <lte/rrc-runtime/rlc_tm.hpp>
-#include <lte/rrc-runtime/rrc_initial_access.hpp>
-#include <lte/rrc-runtime/uu_transport.hpp>
+#include <lte/common/rrc-runtime/rlc_tm.hpp>
+#include <lte/common/rrc-runtime/rrc_initial_access.hpp>
+#include <lte/common/rrc-runtime/uu_transport.hpp>
 
 #include <functional>
 #include <string>

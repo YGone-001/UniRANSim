@@ -37,7 +37,7 @@
 #include <lte/enb/multiplexer.hpp>
 #include <lte/enb/s1u_endpoint.hpp>
 #include <lte/enb/ue_registry.hpp>
-#include <lte/ue/radio_link.hpp>
+#include <lte/common/radio-link/radio_link.hpp>
 
 namespace
 {

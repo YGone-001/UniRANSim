@@ -75,7 +75,7 @@
 #include <lte/ue/app.hpp>
 #include <lte/ue/config.hpp>
 #include <lte/ue/nas.hpp>
-#include <lte/ue/radio_link.hpp>
+#include <lte/common/radio-link/radio_link.hpp>
 #include <lte/ue/security.hpp>
 
 namespace

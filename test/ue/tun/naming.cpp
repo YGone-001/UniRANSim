@@ -12,7 +12,7 @@
 #include <vector>
 
 #include <ext/doctest/doctest.h>
-#include <ue/tun/naming.hpp>
+#include <nr/ue/tun/naming.hpp>
 
 using nr::ue::tun::ComposeNamespaceName;
 using nr::ue::tun::CopyInterfaceName;

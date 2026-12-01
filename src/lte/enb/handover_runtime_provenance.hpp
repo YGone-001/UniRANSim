@@ -24,7 +24,7 @@
 
 #include "types.hpp"
 
-#include <lte/rrc/rrc_handover.hpp>
+#include <lte/common/rrc/rrc_handover.hpp>
 
 #include <chrono>
 #include <cstddef>

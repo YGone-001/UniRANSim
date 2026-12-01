@@ -14,8 +14,8 @@
 // no real subscriber key is used.
 #include <ext/doctest/doctest.h>
 
-#include <lte/security/as_security.hpp>
-#include <lte/security/kdf.hpp>
+#include <lte/common/security/as_security.hpp>
+#include <lte/common/security/kdf.hpp>
 
 #include <algorithm>
 #include <array>

@@ -8,7 +8,7 @@
 
 #include <ext/doctest/doctest.h>
 
-#include <lte/tft.hpp>
+#include <lte/common/tft/tft.hpp>
 
 #include <algorithm>
 #include <array>

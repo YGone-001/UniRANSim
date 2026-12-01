@@ -19,7 +19,7 @@
 #include <lte/enb/ue_registry.hpp>
 #include <lte/enb/user_plane.hpp>
 #include <lte/ue/paging.hpp>
-#include <lte/ue/radio_link.hpp>
+#include <lte/common/radio-link/radio_link.hpp>
 #include <lib/udp/server.hpp>
 
 #include <algorithm>

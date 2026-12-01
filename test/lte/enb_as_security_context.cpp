@@ -7,8 +7,8 @@
 // the UE context that derives the same KeNB from KASME.
 #include <ext/doctest/doctest.h>
 
-#include <lte/security/as_security_procedure.hpp>
-#include <lte/security/enb_as_security_context.hpp>
+#include <lte/common/security/as_security_procedure.hpp>
+#include <lte/common/security/enb_as_security_context.hpp>
 
 #include <array>
 #include <string>

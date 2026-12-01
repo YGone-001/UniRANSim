@@ -12,9 +12,9 @@
 
 #include <ext/doctest/doctest.h>
 #include <test/ue/tun/fake_environment.hpp>
-#include <ue/tun/config.hpp>
-#include <ue/tun/naming.hpp>
-#include <ue/tun/ownership.hpp>
+#include <nr/ue/tun/config.hpp>
+#include <nr/ue/tun/naming.hpp>
+#include <nr/ue/tun/ownership.hpp>
 #include <utils/libc_error.hpp>
 
 using nr::ue::tun::AllocateTun;

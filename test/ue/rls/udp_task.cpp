@@ -13,9 +13,9 @@
 
 #include <ext/doctest/doctest.h>
 #include <lib/rls/rls_pdu.hpp>
-#include <ue/nts.hpp>
-#include <ue/rls/udp_task.hpp>
-#include <ue/types.hpp>
+#include <nr/ue/nts.hpp>
+#include <nr/ue/rls/udp_task.hpp>
+#include <nr/ue/types.hpp>
 #include <utils/constants.hpp>
 #include <utils/logger.hpp>
 #include <utils/network.hpp>

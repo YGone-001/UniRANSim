@@ -7,10 +7,10 @@
 // logical channel of the simulated Uu envelope.
 #include <ext/doctest/doctest.h>
 
-#include <lte/rrc-runtime/rrc_connection_release.hpp>
-#include <lte/rrc-runtime/rrc_information_transfer.hpp>
-#include <lte/rrc-runtime/rrc_paging.hpp>
-#include <lte/rrc-runtime/uu_transport.hpp>
+#include <lte/common/rrc-runtime/rrc_connection_release.hpp>
+#include <lte/common/rrc-runtime/rrc_information_transfer.hpp>
+#include <lte/common/rrc-runtime/rrc_paging.hpp>
+#include <lte/common/rrc-runtime/uu_transport.hpp>
 
 TEST_CASE("lte/rrc: a Paging message round trips with the S-TMSI of each record")
 {

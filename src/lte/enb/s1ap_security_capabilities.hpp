@@ -14,7 +14,7 @@
 // as an algorithm bitmap. Doing it as a cast reads EEA0 as EEA15.
 #pragma once
 
-#include <lte/security/as_algorithm_selection.hpp>
+#include <lte/common/security/as_algorithm_selection.hpp>
 
 #include <array>
 #include <cstdint>

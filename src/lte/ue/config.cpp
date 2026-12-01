@@ -15,7 +15,7 @@
 #include <cstdio>
 #include <stdexcept>
 
-#include <ue/tun/naming.hpp>
+#include <nr/ue/tun/naming.hpp>
 #include <utils/yaml_utils.hpp>
 #include <utils/octet_string.hpp>
 #include <yaml-cpp/yaml.h>

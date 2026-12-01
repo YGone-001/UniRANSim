@@ -17,7 +17,7 @@
 #include <lte/enb/ue_registry.hpp>
 #include <lte/ue/config.hpp>
 #include <lte/ue/lifecycle.hpp>
-#include <lte/ue/radio_link.hpp>
+#include <lte/common/radio-link/radio_link.hpp>
 
 #include <atomic>
 #include <chrono>

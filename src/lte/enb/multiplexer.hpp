@@ -14,8 +14,8 @@
 #include "handover_preparation.hpp"
 #include "handover_source_release.hpp"
 
-#include <lte/rrc-runtime/drb_runtime.hpp>
-#include <lte/rrc-runtime/rlc_tick_scheduler.hpp>
+#include <lte/common/rrc-runtime/drb_runtime.hpp>
+#include <lte/common/rrc-runtime/rlc_tick_scheduler.hpp>
 #include "s1u_endpoint.hpp"
 #include "types.hpp"
 #include "ue_registry.hpp"
@@ -29,7 +29,7 @@
 #include <vector>
 
 #include <lib/udp/server.hpp>
-#include <lte/ue/radio_link.hpp>
+#include <lte/common/radio-link/radio_link.hpp>
 
 namespace lte::enb
 {

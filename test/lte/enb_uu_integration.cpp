@@ -11,7 +11,7 @@
 #include <ext/doctest/doctest.h>
 
 #include <lte/enb/multiplexer.hpp>
-#include <lte/rrc-runtime/rrc_srb1_runtime.hpp>
+#include <lte/common/rrc-runtime/rrc_srb1_runtime.hpp>
 #include <lte/ue/nas.hpp>
 #include <lte/ue/uu_transport.hpp>
 #include <lte/ue/types.hpp>

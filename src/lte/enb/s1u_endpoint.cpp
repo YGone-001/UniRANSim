@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-#include <lte/ue/radio_link.hpp>
+#include <lte/common/radio-link/radio_link.hpp>
 
 namespace lte::enb
 {

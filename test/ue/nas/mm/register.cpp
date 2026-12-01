@@ -13,8 +13,8 @@
 #include <ext/doctest/doctest.h>
 #include <lib/nas/msg.hpp>
 #include <test/support/ue_nas_harness.hpp>
-#include <ue/nts.hpp>
-#include <ue/types.hpp>
+#include <nr/ue/nts.hpp>
+#include <nr/ue/types.hpp>
 
 using namespace nr::ue;
 

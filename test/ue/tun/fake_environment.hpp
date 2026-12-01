@@ -26,8 +26,8 @@
 #include <utility>
 #include <vector>
 
-#include <ue/tun/env.hpp>
-#include <ue/tun/ownership.hpp>
+#include <nr/ue/tun/env.hpp>
+#include <nr/ue/tun/ownership.hpp>
 
 namespace ue_tun_test
 {

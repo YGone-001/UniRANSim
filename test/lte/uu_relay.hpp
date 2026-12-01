@@ -8,8 +8,8 @@
 // re-segments frames; it never repairs loss and never fabricates an ACK.
 #pragma once
 
-#include <lte/rrc-runtime/lte_am.hpp>
-#include <lte/rrc-runtime/uu_transport.hpp>
+#include <lte/common/rrc-runtime/lte_am.hpp>
+#include <lte/common/rrc-runtime/uu_transport.hpp>
 
 #include <algorithm>
 #include <cstdint>

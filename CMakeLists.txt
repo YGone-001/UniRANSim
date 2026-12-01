@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.17)
-project(ueransim)
+project(UniRANSim)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_C_STANDARD 11)
@@ -8,19 +8,52 @@ include_directories(src)
 
 #################### BUILD OPTIONS ####################
 
-# Builds every target with the given sanitizers, e.g. -DUERANSIM_SANITIZE=address,undefined. UBSan findings abort
+# Canonical options are UNIRANSIM_SANITIZE and UNIRANSIM_COVERAGE. The legacy
+# UERANSIM_* spellings remain accepted for compatibility, with a deprecation
+# warning; conflicting explicit values are a configure error rather than a
+# silent choice.
+
+# Builds every target with the given sanitizers, e.g. -DUNIRANSIM_SANITIZE=address,undefined. UBSan findings abort
 # instead of only being printed, so that they fail the test that triggered them.
-set(UERANSIM_SANITIZE "" CACHE STRING "Comma separated sanitizers to build with, e.g. address,undefined")
-if (UERANSIM_SANITIZE)
-    add_compile_options(-fsanitize=${UERANSIM_SANITIZE} -fno-sanitize-recover=all -fno-omit-frame-pointer)
-    add_link_options(-fsanitize=${UERANSIM_SANITIZE})
+set(_uniransim_sanitize_explicit FALSE)
+if (DEFINED CACHE{UNIRANSIM_SANITIZE})
+    set(_uniransim_sanitize_explicit TRUE)
+endif ()
+set(UNIRANSIM_SANITIZE "" CACHE STRING "Comma separated sanitizers to build with, e.g. address,undefined")
+if (DEFINED CACHE{UERANSIM_SANITIZE} AND NOT "${UERANSIM_SANITIZE}" STREQUAL "")
+    message(WARNING "UERANSIM_SANITIZE is deprecated; use UNIRANSIM_SANITIZE")
+    if (_uniransim_sanitize_explicit AND NOT "${UNIRANSIM_SANITIZE}" STREQUAL "${UERANSIM_SANITIZE}")
+        message(FATAL_ERROR "UNIRANSIM_SANITIZE=${UNIRANSIM_SANITIZE} conflicts with UERANSIM_SANITIZE=${UERANSIM_SANITIZE}")
+    endif ()
+    set(UNIRANSIM_SANITIZE "${UERANSIM_SANITIZE}" CACHE STRING
+        "Comma separated sanitizers to build with, e.g. address,undefined" FORCE)
+endif ()
+if (UNIRANSIM_SANITIZE)
+    add_compile_options(-fsanitize=${UNIRANSIM_SANITIZE} -fno-sanitize-recover=all -fno-omit-frame-pointer)
+    add_link_options(-fsanitize=${UNIRANSIM_SANITIZE})
     # Bounds checks in the standard containers as well: ASan cannot see an index past the size of a vector as long as
     # it is still within its capacity.
     add_compile_definitions(_GLIBCXX_ASSERTIONS)
 endif ()
 
 # Instruments the first-party libraries for gcov; meant for a Debug build. Applied once the targets exist, below.
-option(UERANSIM_COVERAGE "Instrument the first-party code for coverage reports" OFF)
+set(_uniransim_coverage_explicit FALSE)
+if (DEFINED CACHE{UNIRANSIM_COVERAGE})
+    set(_uniransim_coverage_explicit TRUE)
+endif ()
+option(UNIRANSIM_COVERAGE "Instrument the first-party code for coverage reports" OFF)
+if (DEFINED CACHE{UERANSIM_COVERAGE})
+    message(WARNING "UERANSIM_COVERAGE is deprecated; use UNIRANSIM_COVERAGE")
+    if (_uniransim_coverage_explicit AND UNIRANSIM_COVERAGE AND NOT UERANSIM_COVERAGE)
+        message(FATAL_ERROR "UNIRANSIM_COVERAGE=ON conflicts with UERANSIM_COVERAGE=OFF")
+    endif ()
+    if (_uniransim_coverage_explicit AND NOT UNIRANSIM_COVERAGE AND UERANSIM_COVERAGE)
+        message(FATAL_ERROR "UNIRANSIM_COVERAGE=OFF conflicts with UERANSIM_COVERAGE=ON")
+    endif ()
+    if (UERANSIM_COVERAGE)
+        set(UNIRANSIM_COVERAGE ON CACHE BOOL "Instrument the first-party code for coverage reports" FORCE)
+    endif ()
+endif ()
 
 #################### SUB DIRECTORIES ####################
 
@@ -31,13 +64,13 @@ add_subdirectory(src/asn/rrc)
 add_subdirectory(src/asn/ngap)
 add_subdirectory(src/asn/lte-rrc)
 add_subdirectory(src/lib)
-add_subdirectory(src/gnb)
-add_subdirectory(src/ue)
+add_subdirectory(src/nr/gnb)
+add_subdirectory(src/nr/ue)
 add_subdirectory(src/lte)
 
 #################### GNB EXECUTABLE ####################
 
-add_executable(nr-gnb src/gnb.cpp)
+add_executable(nr-gnb src/apps/nr-gnb/main.cpp)
 
 target_link_libraries(nr-gnb pthread)
 
@@ -50,7 +83,7 @@ target_link_libraries(nr-gnb gnb)
 
 #################### UE EXECUTABLE ####################
 
-add_executable(nr-ue src/ue.cpp)
+add_executable(nr-ue src/apps/nr-ue/main.cpp)
 target_link_libraries(nr-ue pthread)
 target_compile_options(nr-ue PRIVATE -Wall -Wextra -pedantic)
 
@@ -58,30 +91,30 @@ target_link_libraries(nr-ue common-lib)
 target_link_libraries(nr-ue ue)
 
 ###################### IF BINDER ######################
-add_library(devbnd SHARED src/binder.cpp)
+add_library(devbnd SHARED src/integrations/devbnd/binder.cpp)
 target_compile_options(devbnd PRIVATE -D_GNU_SOURCE -Wall -Wextra)
 target_link_options(devbnd PRIVATE -nostartfiles)
 target_link_libraries(devbnd dl)
-if (UERANSIM_SANITIZE)
+if (UNIRANSIM_SANITIZE)
     # devbnd is LD_PRELOADed into arbitrary programs, which cannot pull in a sanitizer runtime that way.
     target_compile_options(devbnd PRIVATE -fno-sanitize=all)
     target_link_options(devbnd PRIVATE -fno-sanitize=all)
 endif ()
 
 #################### CLI EXECUTABLE ####################
-add_executable(nr-cli src/cli.cpp)
+add_executable(nr-cli src/apps/nr-cli/main.cpp)
 target_link_libraries(nr-cli pthread)
 target_compile_options(nr-cli PRIVATE -Wall -Wextra -pedantic)
 
 target_link_libraries(nr-cli common-lib)
 
 #################### LTE ENB EXECUTABLE ####################
-add_executable(lte-enb src/lte_enb.cpp)
+add_executable(lte-enb src/apps/lte-enb/main.cpp)
 target_compile_options(lte-enb PRIVATE -Wall -Wextra -pedantic)
 target_link_libraries(lte-enb pthread lte-enb-lib)
 
 #################### LTE UE EXECUTABLE ####################
-add_executable(lte-ue src/lte_ue.cpp)
+add_executable(lte-ue src/apps/lte-ue/main.cpp)
 target_compile_options(lte-ue PRIVATE -Wall -Wextra -pedantic)
 target_link_libraries(lte-ue pthread lte-ue-lib)
 
@@ -119,8 +152,8 @@ if (BUILD_TESTS)
     target_link_libraries(lte-uu-attach-peer pthread common-lib ext lte-enb-lib lte-rrc lte-ue-lib)
     add_dependencies(nr-tests lte-uu-attach-peer)
 
-    # Phase 18-F-B6-D7: the deterministic SGW-U/PGW-U user-plane endpoint. It
-    # terminates the real GTP-U tunnel and owns a real Core-side Linux TUN.
+    # The deterministic SGW-U/PGW-U user-plane endpoint terminates the real
+    # GTP-U tunnel and owns a real Core-side Linux TUN.
     add_executable(lte-uu-sgw-peer tools/lte-uu-sgw-peer.cpp)
     target_compile_options(lte-uu-sgw-peer PRIVATE -Wall -Wextra -pedantic)
     target_include_directories(lte-uu-sgw-peer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/asn/lte-rrc
@@ -129,7 +162,7 @@ if (BUILD_TESTS)
                           lte-user-plane-common)
     add_dependencies(nr-tests lte-uu-sgw-peer)
 
-    # Phase 18-F-B6-D7: the production eNB + deterministic MME user-plane peer.
+    # The production eNB + deterministic MME user-plane peer.
     add_executable(lte-uu-user-plane-peer tools/lte-uu-user-plane-peer.cpp)
     target_compile_options(lte-uu-user-plane-peer PRIVATE -Wall -Wextra -pedantic)
     target_include_directories(lte-uu-user-plane-peer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/asn/lte-rrc
@@ -137,8 +170,8 @@ if (BUILD_TESTS)
     target_link_libraries(lte-uu-user-plane-peer pthread common-lib utils ext lte-enb-lib lte-rrc lte-ue-lib)
     add_dependencies(nr-tests lte-uu-user-plane-peer)
 
-    # Phase 18-F-B6-D7: real UDP/TCP traffic probe used inside the acceptance
-    # network namespaces. It is a test tool, not part of the production stack.
+    # Real UDP/TCP traffic probe used inside the acceptance network namespaces.
+    # It is a test tool, not part of the production stack.
     add_executable(lte-uu-traffic-probe tools/lte-uu-traffic-probe.cpp)
     target_compile_options(lte-uu-traffic-probe PRIVATE -Wall -Wextra -pedantic)
     target_link_libraries(lte-uu-traffic-probe pthread utils)
@@ -171,7 +204,7 @@ endif ()
 #################### COVERAGE ####################
 # Only the first-party libraries are instrumented. The generated ASN.1 code and the vendored libraries would dominate
 # the report and slow the build down, and they are not what the tests are written for.
-if (UERANSIM_COVERAGE)
+if (UNIRANSIM_COVERAGE)
     foreach (target utils common-lib gnb ue lte-user-plane-common lte-tft lte-radio-link lte-security lte-rrc-runtime lte-enb-lib lte-ue-lib)
         target_compile_options(${target} PRIVATE --coverage)
         target_link_options(${target} INTERFACE --coverage)

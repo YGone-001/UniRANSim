@@ -308,7 +308,7 @@ LiveHandoverReadiness AssessLiveHandoverCapabilities()
                "the live dispatcher classifies the handover family and refuses it without side effects; see the "
                "lte/handover/live cases"),
         Assess(HandoverCapability::LTE_RRC_UPER_CODEC_READY, true,
-               "src/lte/rrc/rrc_handover.{hpp,cpp} encodes and decodes HandoverPreparationInformation and the "
+               "src/lte/common/rrc/rrc_handover.{hpp,cpp} encodes and decodes HandoverPreparationInformation and the "
                "HandoverCommand payload with UPER over asn1c-generated TS 36.331 V15.6.0 types; "
                "test/lte/rrc_handover.cpp pins the vectors"),
         Assess(HandoverCapability::S1AP_TRANSPARENT_CONTAINER_CODEC_READY, true,

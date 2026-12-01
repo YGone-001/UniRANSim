@@ -16,8 +16,8 @@
 #include "codec.hpp"
 #include "types.hpp"
 
-#include <lte/rrc-runtime/rrc_srb1_runtime.hpp>
-#include <lte/rrc-runtime/uu_transport.hpp>
+#include <lte/common/rrc-runtime/rrc_srb1_runtime.hpp>
+#include <lte/common/rrc-runtime/uu_transport.hpp>
 
 #include <cstdint>
 #include <functional>

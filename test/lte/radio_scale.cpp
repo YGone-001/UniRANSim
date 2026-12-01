@@ -32,7 +32,7 @@
 #include <lte/enb/multiplexer.hpp>
 #include <lte/enb/runtime_metrics.hpp>
 #include <lte/enb/ue_registry.hpp>
-#include <lte/ue/radio_link.hpp>
+#include <lte/common/radio-link/radio_link.hpp>
 #include <utils/network.hpp>
 
 namespace

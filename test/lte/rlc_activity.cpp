@@ -1,7 +1,7 @@
 #include <doctest/doctest.h>
 
-#include <lte/rrc-runtime/lte_am_bearer.hpp>
-#include <lte/rrc-runtime/rlc_tick_scheduler.hpp>
+#include <lte/common/rrc-runtime/lte_am_bearer.hpp>
+#include <lte/common/rrc-runtime/rlc_tick_scheduler.hpp>
 
 #include <cstdint>
 #include <vector>

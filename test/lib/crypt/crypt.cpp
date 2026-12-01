@@ -15,7 +15,7 @@
 #include <lib/crypt/eea3.hpp>
 #include <utils/octet_string.hpp>
 
-// The message in a buffer that holds exactly its bytes. The NAS layer ciphers such copies (src/ue/nas/enc.cpp), and
+// The message in a buffer that holds exactly its bytes. The NAS layer ciphers such copies (src/nr/ue/nas/enc.cpp), and
 // with no spare capacity behind them a read or a write past the end of the message lands outside the allocation,
 // where ASan sees it.
 static OctetString Exact(const std::string &hex)

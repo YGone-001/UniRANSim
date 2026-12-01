@@ -10,7 +10,7 @@
 #pragma once
 
 #include "types.hpp"
-#include <lte/tft.hpp>
+#include <lte/common/tft/tft.hpp>
 
 #include <array>
 #include <cstdint>

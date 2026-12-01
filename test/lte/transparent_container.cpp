@@ -22,7 +22,7 @@
 
 #include <lte/enb/codec.hpp>
 #include <lte/enb/transparent_container.hpp>
-#include <lte/rrc/rrc_handover.hpp>
+#include <lte/common/rrc/rrc_handover.hpp>
 
 #include "AccessStratumRelease.h"
 #include "BandInfoEUTRA.h"

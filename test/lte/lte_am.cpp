@@ -6,9 +6,9 @@
 // Phase 18-F-B6-B1-R2: the LTE RLC AM entity over the LTE wire codec.
 #include <ext/doctest/doctest.h>
 
-#include <lte/rrc-runtime/lte_am.hpp>
-#include <lte/rrc-runtime/lte_am_bearer.hpp>
-#include <lte/rrc-runtime/uu_transport.hpp>
+#include <lte/common/rrc-runtime/lte_am.hpp>
+#include <lte/common/rrc-runtime/lte_am_bearer.hpp>
+#include <lte/common/rrc-runtime/uu_transport.hpp>
 
 #include <functional>
 #include <memory>

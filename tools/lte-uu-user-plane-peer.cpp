@@ -19,7 +19,7 @@
 //     --release-file <path> [--stop-file <path>] [--no-release]
 #include <lte/enb/codec.hpp>
 #include <lte/enb/multiplexer.hpp>
-#include <lte/security/as_security.hpp>
+#include <lte/common/security/as_security.hpp>
 #include <lte/ue/nas.hpp>
 #include <lte/ue/security.hpp>
 #include <lte/ue/types.hpp>

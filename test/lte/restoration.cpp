@@ -10,7 +10,7 @@
 #include <lte/enb/multiplexer.hpp>
 #include <lte/ue/bearer_runtime.hpp>
 #include <lte/ue/paging.hpp>
-#include <lte/ue/radio_link.hpp>
+#include <lte/common/radio-link/radio_link.hpp>
 #include <lte/ue/security.hpp>
 #include <iomanip>
 #include <set>

@@ -16,7 +16,7 @@
 #pragma once
 
 #include "lifecycle.hpp"
-#include "radio_link.hpp"
+#include <lte/common/radio-link/radio_link.hpp>
 #include "tai.hpp"
 #include "types.hpp"
 

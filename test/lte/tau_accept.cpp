@@ -21,7 +21,7 @@
 #include <ostream>
 #include <vector>
 
-#include <lte/tft.hpp>
+#include <lte/common/tft/tft.hpp>
 #include <lte/ue/bearer_runtime.hpp>
 #include <lte/ue/lifecycle.hpp>
 #include <lte/ue/nas.hpp>

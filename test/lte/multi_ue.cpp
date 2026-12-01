@@ -17,7 +17,7 @@
 #include <lte/enb/s1u_endpoint.hpp>
 #include <lte/enb/ue_registry.hpp>
 #include <lte/ue/config.hpp>
-#include <lte/ue/radio_link.hpp>
+#include <lte/common/radio-link/radio_link.hpp>
 #include <lib/udp/server.hpp>
 
 #include <algorithm>

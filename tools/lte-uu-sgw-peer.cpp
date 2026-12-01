@@ -20,7 +20,7 @@
 //                   [--mtu 1500] --map-file <path> --ready-file <path>
 //                   --result-file <path> [--stop-file <path>]
 #include <lte/enb/gtpu.hpp>
-#include <lte/ip_packet.hpp>
+#include <lte/common/user-plane/ip_packet.hpp>
 #include <lte/ue/tun.hpp>
 #include <lte/ue/types.hpp>
 #include <lib/udp/server.hpp>
