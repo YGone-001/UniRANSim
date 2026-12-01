@@ -911,6 +911,29 @@ project names or attribution trailer. A short body is optional and says why.
 relevant record to describe what was observed; correct one only for a
 demonstrated inconsistency.
 
+### Documentation layout and naming (applies to every agent)
+
+- A new design record goes in the topic subdirectory that matches its subject:
+  `docs/architecture/`, `docs/protocols/`, `docs/user-plane/`,
+  `docs/performance/` or `docs/operations/`. Never add a new file to the
+  `docs/` root, and keep the cross-document links updated when a file moves.
+- Historical engineering reports and their text evidence live under
+  `docs/history/` (`docs/history/evidence/<topic>/`, each with a `manifest.md`
+  that lists what was archived and what stayed local). That archive is
+  committed so development can continue from a fresh checkout.
+- **Committed file names and committed contents carry no development-stage
+  identifiers** (phase numbers, stage codes, run labels). Name a document for
+  its subject, and describe history as "an earlier investigation" or by what
+  was measured, not by when it happened. The only exceptions are operational
+  string constants that code or CI matches verbatim (for example the
+  `UNIRANSIM-PHASE18D-*` privileged-test sentinels) and local, unfetched run
+  directories quoted as evidence paths.
+- Never commit raw packet captures, experiment binaries, subscriber records or
+  authentication material, or generated acceptance evidence. `reports/` and
+  `artifacts/` are local-only and git-excluded; the committed archive holds
+  text reports, manifests and small text results only. When new evidence is
+  produced, update its `manifest.md` rather than copying captures into Git.
+
 ## LTE NAS over SRB1 and S1AP (B6-C)
 
 `enb_rrc_bridge.{hpp,cpp}` joins SRB1 to the S1AP codec;
