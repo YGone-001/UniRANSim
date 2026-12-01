@@ -25,7 +25,7 @@ MULTI_UE_REGRESSION              NOT_MEASURED (live 8-16 UE not run; no retained
 FULL_512_UE_REVALIDATION         NOT_MEASURED (not triggered; no production change)
 SHARED_EPC_INTEGRITY             PASS
 PERF_P1_SUSTAINED_STATUS         NOT_MEASURED (historical 60 s remains below target)
-EXACT_SHA_CI                     ACCEPTED for baseline a7c1930 (Test #100, 9/9); no new delivery commit
+EXACT_SHA_CI                     ACCEPTED (Test #102, run 46594000973, 9/9 on 766b6602; baseline #100 on a7c1930)
 ENGINEERING_ACCEPTANCE           PARTIALLY_ACCEPTED
 ```
 
@@ -34,6 +34,8 @@ ENGINEERING_ACCEPTANCE           PARTIALLY_ACCEPTED
 | Item | Value |
 |---|---|
 | Remote baseline | `a7c19308d377f1832faec1776502704c0f16c9bf`; CI `Test` #100, run 46568192306, 9/9 |
+| Final HEAD / `origin/develop` | `766b6602e64d43843700e0ac1602ac99a1eb9585` (documentation commits, pushed) |
+| CI run 46594000973 | `Test` #102 on `766b660`, **success, 9/9 jobs** (public API, exact SHA) |
 | Local HEAD | `37055bb5ce37d07c2138178b3d1fc38754302708` — one **unpushed documentation commit** (archived-report path references) on top of `a7c1930`; no production source difference (only `AGENTS.md`, `docs/*`, and one capability message string) |
 | Tracked worktree | clean |
 | Production binaries | `build/lte-enb` `4fa57481…`, `build/lte-ue` `6ab9ec94…` — never overwritten |
@@ -176,3 +178,35 @@ remains below target.
 - None of this changes the verdict: the runtime acceptance remains
   `BLOCKED_HOST_CO_TENANCY`, no optimisation is active, and the next action is
   the same quiet-host repetition of the prepared patch.
+
+## 11. Developer-added work outside the work order
+
+The work order covers the revalidation only. Three additional documentation
+commits were made afterwards and pushed; they change no source code, no test and
+no measurement, and they leave every status above unchanged.
+
+- **`ac3bcfbc docs: archive engineering reports and group design records`** —
+  the 46 design records moved into `docs/architecture/`, `docs/protocols/`,
+  `docs/user-plane/`, `docs/performance/` and `docs/operations/`, with all 83
+  cross-references rewritten (54 document links verified to resolve); the 59
+  engineering reports were renamed to topic names under `docs/history/`
+  (`lte-…`, `single-ue-…`, `tcp-rtt-attribution…`, `tun-scheduling-…`) with
+  development-stage identifiers removed from file names and bodies (only the
+  code-matched `UNIRANSIM-PHASE18D-*` sentinels and quoted local run paths
+  remain); text evidence up to 512 KB per file was archived per topic under
+  `docs/history/evidence/<topic>/` with a `manifest.md` each, while raw
+  captures, experiment binaries and subscriber material stay local. 4113 files,
+  44 MB of text, no non-text artifact, 1031/1031 tests passed.
+- **`c54ef2ab docs: record the documentation layout and naming rules`** — a
+  permanent `AGENTS.md` rule: new records go into the topic subdirectories, the
+  committed archive is text-only, and committed file names and contents carry
+  no development-stage identifiers.
+- **`766b6602 docs: record the revalidation evidence and archive status`** —
+  the §10 evidence/archive section of this report.
+
+**Why it is labelled developer-added:** 19-F-I-D-R authorises the candidate
+revalidation only. The archive and naming policy were requested separately by
+the owner so the repository can be carried between development devices; they
+are not part of the phase's engineering scope and do not change its verdict.
+The runtime acceptance remains `BLOCKED_HOST_CO_TENANCY` and no optimisation is
+in the production tree.
