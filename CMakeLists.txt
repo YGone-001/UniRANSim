@@ -13,6 +13,12 @@ include_directories(src)
 # warning; conflicting explicit values are a configure error rather than a
 # silent choice.
 
+option(UNIRANSIM_BUILD_LTE "Build LTE protocol libraries and executables" ON)
+option(UNIRANSIM_BUILD_NR "Build 5G NR protocol libraries and executables" ON)
+if (NOT UNIRANSIM_BUILD_LTE AND NOT UNIRANSIM_BUILD_NR)
+    message(FATAL_ERROR "At least one of UNIRANSIM_BUILD_LTE or UNIRANSIM_BUILD_NR must be ON")
+endif ()
+
 # Builds every target with the given sanitizers, e.g. -DUNIRANSIM_SANITIZE=address,undefined. UBSan findings abort
 # instead of only being printed, so that they fail the test that triggered them.
 set(_uniransim_sanitize_explicit FALSE)
@@ -60,14 +66,22 @@ endif ()
 add_subdirectory(src/ext)
 add_subdirectory(src/utils)
 add_subdirectory(src/asn/asn1c)
-add_subdirectory(src/asn/rrc)
-add_subdirectory(src/asn/ngap)
-add_subdirectory(src/asn/lte-rrc)
+if (UNIRANSIM_BUILD_NR)
+    add_subdirectory(src/asn/rrc)
+    add_subdirectory(src/asn/ngap)
+endif ()
+if (UNIRANSIM_BUILD_LTE)
+    add_subdirectory(src/asn/lte-rrc)
+endif ()
 add_subdirectory(src/lib)
 add_subdirectory(src/platform/tun)
-add_subdirectory(src/nr/gnb)
-add_subdirectory(src/nr/ue)
-add_subdirectory(src/lte)
+if (UNIRANSIM_BUILD_NR)
+    add_subdirectory(src/nr/gnb)
+    add_subdirectory(src/nr/ue)
+endif ()
+if (UNIRANSIM_BUILD_LTE)
+    add_subdirectory(src/lte)
+endif ()
 
 # Architecture gate: the CMake target graph, not a source-text search, enforces the
 # dependency direction. It runs on every configure and therefore in every CI job.
@@ -98,28 +112,33 @@ function(uniransim_require_no_target_dependency root forbidden)
     endwhile ()
 endfunction()
 
-uniransim_require_no_target_dependency(lte-ue-lib lte-enb-lib)
-uniransim_require_no_target_dependency(lte-ue-lib ue)
-uniransim_require_no_target_dependency(lte-enb-lib lte-ue-lib)
-uniransim_require_no_target_dependency(lte-identity lte-ue-lib)
-uniransim_require_no_target_dependency(lte-identity lte-enb-lib)
+if (TARGET lte-ue-lib)
+    uniransim_require_no_target_dependency(lte-ue-lib lte-enb-lib)
+    uniransim_require_no_target_dependency(lte-ue-lib ue)
+endif ()
+if (TARGET lte-enb-lib)
+    uniransim_require_no_target_dependency(lte-enb-lib lte-ue-lib)
+endif ()
+if (TARGET lte-identity)
+    uniransim_require_no_target_dependency(lte-identity lte-ue-lib)
+    uniransim_require_no_target_dependency(lte-identity lte-enb-lib)
+endif ()
 uniransim_require_no_target_dependency(tun-platform ue)
 uniransim_require_no_target_dependency(tun-platform gnb)
 uniransim_require_no_target_dependency(tun-platform lte-ue-lib)
 uniransim_require_no_target_dependency(tun-platform lte-enb-lib)
 
-#################### GNB EXECUTABLE ####################
+#################### GNB & UE EXECUTABLES ####################
 
-add_executable(nr-gnb src/apps/nr-gnb/main.cpp)
+if (UNIRANSIM_BUILD_NR)
+    add_executable(nr-gnb src/apps/nr-gnb/main.cpp)
+    target_compile_options(nr-gnb PRIVATE -Wall -Wextra -pedantic)
+    target_link_libraries(nr-gnb PRIVATE pthread gnb common-app nr-app)
 
-target_compile_options(nr-gnb PRIVATE -Wall -Wextra -pedantic)
-target_link_libraries(nr-gnb PRIVATE pthread gnb common-app nr-app)
-
-#################### UE EXECUTABLE ####################
-
-add_executable(nr-ue src/apps/nr-ue/main.cpp)
-target_compile_options(nr-ue PRIVATE -Wall -Wextra -pedantic)
-target_link_libraries(nr-ue PRIVATE pthread ue common-app nr-app)
+    add_executable(nr-ue src/apps/nr-ue/main.cpp)
+    target_compile_options(nr-ue PRIVATE -Wall -Wextra -pedantic)
+    target_link_libraries(nr-ue PRIVATE pthread ue common-app nr-app)
+endif ()
 
 ###################### IF BINDER ######################
 add_library(devbnd SHARED src/integrations/devbnd/binder.cpp)
@@ -133,25 +152,28 @@ if (UNIRANSIM_SANITIZE)
 endif ()
 
 #################### CLI EXECUTABLE ####################
-add_executable(nr-cli src/apps/nr-cli/main.cpp)
-target_compile_options(nr-cli PRIVATE -Wall -Wextra -pedantic)
-target_link_libraries(nr-cli PRIVATE pthread common-app utils)
+if (UNIRANSIM_BUILD_NR)
+    add_executable(nr-cli src/apps/nr-cli/main.cpp)
+    target_compile_options(nr-cli PRIVATE -Wall -Wextra -pedantic)
+    target_link_libraries(nr-cli PRIVATE pthread common-app utils)
+endif ()
 
-#################### LTE ENB EXECUTABLE ####################
-add_executable(lte-enb src/apps/lte-enb/main.cpp)
-target_compile_options(lte-enb PRIVATE -Wall -Wextra -pedantic)
-target_link_libraries(lte-enb PRIVATE pthread lte-enb-lib)
+#################### LTE ENB & UE EXECUTABLES ####################
+if (UNIRANSIM_BUILD_LTE)
+    add_executable(lte-enb src/apps/lte-enb/main.cpp)
+    target_compile_options(lte-enb PRIVATE -Wall -Wextra -pedantic)
+    target_link_libraries(lte-enb PRIVATE pthread lte-enb-lib)
 
-#################### LTE UE EXECUTABLE ####################
-add_executable(lte-ue src/apps/lte-ue/main.cpp)
-target_compile_options(lte-ue PRIVATE -Wall -Wextra -pedantic)
-target_link_libraries(lte-ue PRIVATE pthread lte-ue-lib)
+    add_executable(lte-ue src/apps/lte-ue/main.cpp)
+    target_compile_options(lte-ue PRIVATE -Wall -Wextra -pedantic)
+    target_link_libraries(lte-ue PRIVATE pthread lte-ue-lib)
+endif ()
 
 #################### TEST EXECUTABLE ####################
 # Built by default so the tests cannot rot, but it is not part of what `make build` installs.
 option(BUILD_TESTS "Build the nr-tests executable" ON)
 
-if (BUILD_TESTS)
+if (BUILD_TESTS AND UNIRANSIM_BUILD_LTE AND UNIRANSIM_BUILD_NR)
     # CONFIGURE_DEPENDS so that adding a test file re-runs cmake instead of silently skipping it.
     file(GLOB_RECURSE TEST_SRC_FILES CONFIGURE_DEPENDS test/*.cpp)
     add_executable(nr-tests ${TEST_SRC_FILES})
@@ -223,6 +245,8 @@ if (BUILD_TESTS)
     # minute rather than holding the run up for ctest's default of 25.
     include(src/ext/doctest/doctest.cmake)
     doctest_discover_tests(nr-tests PROPERTIES TIMEOUT 60)
+elseif (BUILD_TESTS)
+    message(STATUS "Combined nr-tests requires both UNIRANSIM_BUILD_LTE=ON and UNIRANSIM_BUILD_NR=ON; skipping test executables in standalone single-RAT build.")
 endif ()
 
 #################### OFFLINE EXPERIMENTS ####################
@@ -231,7 +255,7 @@ endif ()
 # measurement run configures with -DBUILD_EXPERIMENTS=ON.
 option(BUILD_EXPERIMENTS "Build the offline measurement tools in tools/" OFF)
 
-if (BUILD_EXPERIMENTS)
+if (BUILD_EXPERIMENTS AND UNIRANSIM_BUILD_LTE)
     add_executable(lte-downlink-experiment tools/lte-downlink-receive-experiment.cpp)
     target_compile_options(lte-downlink-experiment PRIVATE -Wall -Wextra -pedantic)
     target_link_libraries(lte-downlink-experiment PRIVATE pthread common-udp lte-ue-lib lte-enb-lib)

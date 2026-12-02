@@ -68,6 +68,8 @@ target_compile_options(common-app PRIVATE -Wall -Wextra -pedantic -Wno-unused-pa
 target_link_libraries(common-app PUBLIC utils common-udp)
 
 # NR-exclusive application control and protocol components.
+if (UNIRANSIM_BUILD_NR)
+
 add_library(nr-app
     app/cli_cmd.cpp
     app/cli_cmd.hpp
@@ -162,3 +164,5 @@ add_library(nr-rlc
 )
 target_compile_options(nr-rlc PRIVATE -Wall -Wextra -pedantic -Wno-unused-parameter)
 target_link_libraries(nr-rlc PUBLIC utils)
+
+endif ()
