@@ -116,7 +116,7 @@ std::array<uint8_t, 32> DeriveKasme(const lte::ue::Config &config, const Aka &ak
                                                       Octets(std::vector<uint8_t>(aka.sqn, aka.sqn + 6)),
                                                       Octets(config.amf));
     OctetString ckIk = OctetString::Concat(milenage.ck, milenage.ik);
-    const auto sn = EncodePlmn(config.plmn);
+    const auto sn = lte::enb::s1ap::EncodePlmn(config.plmn);
     OctetString parameters[2] = {Octets(sn), Octets(std::vector<uint8_t>(aka.autn.begin(), aka.autn.begin() + 6))};
     const auto kasme = crypto::CalculateKdfKey(ckIk, 0x10, parameters, 2);
     std::array<uint8_t, 32> out{};

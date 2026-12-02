@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-#include <lte/enb/types.hpp>
+#include <lte/common/identity/plmn.hpp>
 
 namespace lte::ue
 {
@@ -95,7 +95,7 @@ const char *ToString(BearerStatus status);
 // tracking area: the S1 Setup outcome is verified separately.
 struct RemoteCell
 {
-    enb::Plmn plmn;
+    lte::identity::Plmn plmn;
     uint16_t tac{};
     std::string radioAddress;
     uint16_t radioPort{};
@@ -209,7 +209,7 @@ struct UuConfig
 struct Config
 {
     std::string imsi;
-    enb::Plmn plmn;
+    lte::identity::Plmn plmn;
     // Simulated radio UE identity carried in every radio-link frame. Unique
     // among concurrently running lte-ue processes; defaults to the Phase 1
     // single-UE identity.

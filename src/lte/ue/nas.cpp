@@ -14,7 +14,7 @@
 
 #include <lib/crypt/crypt.hpp>
 #include <lib/crypt/milenage.hpp>
-#include <lte/enb/codec.hpp>
+#include <lte/common/identity/plmn.hpp>
 #include <utils/octet_string.hpp>
 
 namespace lte::ue::nas
@@ -341,7 +341,7 @@ AkaResult Authenticate(const Config &config, const AuthenticationRequest &reques
         auto ck = ToArray<16>(milenage.ck);
         auto ik = ToArray<16>(milenage.ik);
         OctetString ckIk = OctetString::Concat(milenage.ck, milenage.ik);
-        auto sn = enb::s1ap::EncodePlmn(config.plmn);
+        auto sn = lte::identity::EncodePlmn(config.plmn);
         OctetString parameters[2] = {ToOctets(sn.data(), sn.size()), ToOctets(request.autn.data(), 6)};
         auto kasme = crypto::CalculateKdfKey(ckIk, 0x10, parameters, 2);
         result.failure = AkaFailure::NONE;

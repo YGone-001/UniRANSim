@@ -13,19 +13,14 @@
 #include <string>
 #include <vector>
 
+#include <lte/common/identity/plmn.hpp>
+
 namespace lte::enb
 {
 
-struct Plmn
-{
-    std::string mcc;
-    std::string mnc;
-
-    [[nodiscard]] std::string toString() const
-    {
-        return mcc + "/" + mnc;
-    }
-};
+// The canonical PLMN type is owned by lte-identity. The eNB keeps this alias for its
+// existing API and wire types; LTE UE sources include the identity header directly.
+using Plmn = lte::identity::Plmn;
 
 struct RetryConfig
 {

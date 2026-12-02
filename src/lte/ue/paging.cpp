@@ -11,7 +11,7 @@
 #include "security.hpp"
 #include "tai.hpp"
 
-#include <lte/enb/codec.hpp>
+#include <lte/common/identity/plmn.hpp>
 
 namespace lte::ue
 {
@@ -38,7 +38,7 @@ std::optional<STmsi> STmsiFromGuti(const std::array<uint8_t, 11> &guti)
     return sTmsi;
 }
 
-bool TaiListContains(const std::vector<uint8_t> &taiList, const enb::Plmn &plmn, uint16_t tac)
+bool TaiListContains(const std::vector<uint8_t> &taiList, const lte::identity::Plmn &plmn, uint16_t tac)
 {
     // Membership is decided on the explicitly parsed tracking areas, never on
     // the raw octets. An unparseable assignment yields no authorized TAC at
@@ -66,7 +66,7 @@ const char *ToString(PagingMatch match)
     return "UNKNOWN";
 }
 
-PagingMatch EvaluatePaging(const MobilityContext &context, const enb::Plmn &plmn,
+PagingMatch EvaluatePaging(const MobilityContext &context, const lte::identity::Plmn &plmn,
                            const link::PagingNotification &notification)
 {
     if (context.emm != EmmState::REGISTERED)
@@ -95,7 +95,7 @@ PagingMatch EvaluatePaging(const MobilityContext &context, const enb::Plmn &plmn
     return PagingMatch::ACCEPTED;
 }
 
-std::optional<std::vector<uint8_t>> RespondToPaging(MobilityContext &context, const enb::Plmn &plmn,
+std::optional<std::vector<uint8_t>> RespondToPaging(MobilityContext &context, const lte::identity::Plmn &plmn,
                                                    const link::PagingNotification &notification,
                                                    SecurityContext &security)
 {

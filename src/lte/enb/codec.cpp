@@ -148,7 +148,7 @@ std::vector<uint8_t> EncodeGlobalEnbId(const EnbConfig &config)
     BitWriter writer;
     writer.writeBit(false); // SEQUENCE extension marker
     writer.writeBit(false); // iE-Extensions absent
-    auto plmn = EncodePlmn(config.plmn);
+    auto plmn = lte::enb::s1ap::EncodePlmn(config.plmn);
     WriteFixedOctets(writer, plmn.data(), plmn.size());
     writer.writeBit(false); // ENB-ID CHOICE extension marker
     writer.writeBit(false); // macroENB-ID
@@ -165,7 +165,7 @@ std::vector<uint8_t> EncodeSupportedTas(const EnbConfig &config)
     writer.writeBit(false); // item iE-Extensions absent
     writer.writeBits(config.tac, 16);
     WriteConstrained(writer, 1, 1, 6, true);
-    auto plmn = EncodePlmn(config.plmn);
+    auto plmn = lte::enb::s1ap::EncodePlmn(config.plmn);
     WriteFixedOctets(writer, plmn.data(), plmn.size());
     return writer.take();
 }
@@ -227,7 +227,7 @@ std::vector<uint8_t> EncodeTai(const EnbConfig &config)
     BitWriter writer;
     writer.writeBit(false); // extension marker
     writer.writeBit(false); // iE-Extensions absent
-    auto plmn = EncodePlmn(config.plmn);
+    auto plmn = lte::enb::s1ap::EncodePlmn(config.plmn);
     WriteFixedOctets(writer, plmn.data(), plmn.size());
     writer.writeBits(config.tac, 16);
     return writer.take();
@@ -238,7 +238,7 @@ std::vector<uint8_t> EncodeEutranCgi(const EnbConfig &config)
     BitWriter writer;
     writer.writeBit(false); // extension marker
     writer.writeBit(false); // iE-Extensions absent
-    auto plmn = EncodePlmn(config.plmn);
+    auto plmn = lte::enb::s1ap::EncodePlmn(config.plmn);
     WriteFixedOctets(writer, plmn.data(), plmn.size());
     // E-UTRAN Cell Identifier contains the 20-bit macro eNB identifier followed
     // by the 8-bit local cell identifier (zero for this one-cell simulator).
@@ -358,7 +358,7 @@ DecodedSetupRequest DecodeRequestIes(const std::vector<Ie> &ies)
             if (reader.readBit() || reader.readBit())
                 throw CodecError("Unsupported Global-ENB-ID extension");
             auto plmn = ReadFixedOctets(reader, 3);
-            result.plmn = DecodePlmn(plmn.data(), plmn.size());
+            result.plmn = lte::enb::s1ap::DecodePlmn(plmn.data(), plmn.size());
             if (reader.readBit() || reader.readBit())
                 throw CodecError("Only macroENB-ID is supported");
             reader.align();
@@ -387,7 +387,7 @@ DecodedSetupRequest DecodeRequestIes(const std::vector<Ie> &ies)
             for (size_t i = 0; i < plmnCount; ++i)
             {
                 auto bytes = ReadFixedOctets(reader, 3);
-                result.broadcastPlmns.push_back(DecodePlmn(bytes.data(), bytes.size()));
+                result.broadcastPlmns.push_back(lte::enb::s1ap::DecodePlmn(bytes.data(), bytes.size()));
             }
             reader.requireFinished();
             tasPresent = true;
@@ -421,7 +421,7 @@ ServedGummei DecodeServedGummeiItem(BitReader &reader)
     for (size_t i = 0; i < plmnCount; ++i)
     {
         auto bytes = ReadFixedOctets(reader, 3);
-        result.plmns.push_back(DecodePlmn(bytes.data(), bytes.size()));
+        result.plmns.push_back(lte::enb::s1ap::DecodePlmn(bytes.data(), bytes.size()));
     }
     size_t groupCount = ReadConstrained(reader, 1, 65535, true);
     result.groupIds.reserve(groupCount);
@@ -767,42 +767,6 @@ std::vector<uint8_t> EncodePdu(uint8_t choice, uint16_t procedure, Criticality p
 }
 
 } // namespace
-
-std::array<uint8_t, 3> EncodePlmn(const Plmn &plmn)
-{
-    if (plmn.mcc.size() != 3 || (plmn.mnc.size() != 2 && plmn.mnc.size() != 3))
-        throw CodecError("PLMN requires a three-digit MCC and a two- or three-digit MNC");
-    auto digit = [](char c) -> uint8_t {
-        if (c < '0' || c > '9')
-            throw CodecError("PLMN contains a non-decimal digit");
-        return static_cast<uint8_t>(c - '0');
-    };
-    uint8_t mnc3 = plmn.mnc.size() == 3 ? digit(plmn.mnc[2]) : 0x0F;
-    return {static_cast<uint8_t>((digit(plmn.mcc[1]) << 4U) | digit(plmn.mcc[0])),
-            static_cast<uint8_t>((mnc3 << 4U) | digit(plmn.mcc[2])),
-            static_cast<uint8_t>((digit(plmn.mnc[1]) << 4U) | digit(plmn.mnc[0]))};
-}
-
-Plmn DecodePlmn(const uint8_t *data, size_t length)
-{
-    if (data == nullptr || length != 3)
-        throw CodecError("PLMN identity must contain three octets");
-    std::array<uint8_t, 6> digits = {static_cast<uint8_t>(data[0] & 0x0F), static_cast<uint8_t>(data[0] >> 4U),
-                                     static_cast<uint8_t>(data[1] & 0x0F), static_cast<uint8_t>(data[2] & 0x0F),
-                                     static_cast<uint8_t>(data[2] >> 4U),  static_cast<uint8_t>(data[1] >> 4U)};
-    for (size_t i = 0; i < 5; ++i)
-        if (digits[i] > 9)
-            throw CodecError("PLMN identity contains an invalid BCD digit");
-    if (digits[5] > 9 && digits[5] != 0x0F)
-        throw CodecError("PLMN identity contains an invalid MNC digit");
-    Plmn result;
-    result.mcc = std::string{static_cast<char>('0' + digits[0]), static_cast<char>('0' + digits[1]),
-                             static_cast<char>('0' + digits[2])};
-    result.mnc = std::string{static_cast<char>('0' + digits[3]), static_cast<char>('0' + digits[4])};
-    if (digits[5] != 0x0F)
-        result.mnc.push_back(static_cast<char>('0' + digits[5]));
-    return result;
-}
 
 std::vector<uint8_t> EncodeS1SetupRequest(const EnbConfig &config)
 {
@@ -1710,7 +1674,7 @@ std::vector<uint8_t> EncodePagingTaiListValue(const std::vector<Tai> &taiList)
         BitWriter item;
         item.writeBit(false); // TAI SEQUENCE extension marker
         item.writeBit(false); // TAI iE-Extensions absent
-        auto plmn = EncodePlmn(tai.plmn);
+        auto plmn = lte::enb::s1ap::EncodePlmn(tai.plmn);
         WriteFixedOctets(item, plmn.data(), plmn.size());
         item.writeBits(tai.tac, 16);
         WriteIe(writer, IE_TAI_ITEM, Criticality::IGNORE, item.take());
@@ -1817,7 +1781,7 @@ PagingMessage DecodePaging(const uint8_t *data, size_t length)
                 if (item.readBit() || item.readBit())
                     throw CodecError("Unsupported TAI extension in Paging");
                 auto plmn = ReadFixedOctets(item, 3);
-                Tai tai{DecodePlmn(plmn.data(), plmn.size()), static_cast<uint16_t>(item.readBits(16))};
+                Tai tai{lte::enb::s1ap::DecodePlmn(plmn.data(), plmn.size()), static_cast<uint16_t>(item.readBits(16))};
                 item.requireFinished();
                 result.taiList.push_back(std::move(tai));
             }
@@ -2538,7 +2502,7 @@ void WriteEnbIdentity(BitWriter &writer, const EnbIdentity &identity)
 {
     writer.writeBit(false); // TargeteNB-ID extension marker
     writer.writeBit(false); // TargeteNB-ID iE-Extensions absent
-    auto plmn = EncodePlmn(identity.plmn);
+    auto plmn = lte::enb::s1ap::EncodePlmn(identity.plmn);
     // Global-ENB-ID
     writer.writeBit(false); // Global-ENB-ID extension marker
     writer.writeBit(false); // Global-ENB-ID iE-Extensions absent
@@ -2580,7 +2544,7 @@ EnbIdentity ReadEnbIdentity(BitReader &reader)
         throw HandoverRefused(HandoverRefusal::INVALID_CONTEXT_IDENTITY,
                               "TargetID names two different PLMN identities");
     EnbIdentity identity{};
-    identity.plmn = DecodePlmn(idPlmn.data(), idPlmn.size());
+    identity.plmn = lte::enb::s1ap::DecodePlmn(idPlmn.data(), idPlmn.size());
     identity.enbId = enbId;
     identity.tac = tac;
     return identity;
@@ -3659,14 +3623,14 @@ std::vector<uint8_t> EncodeHandoverNotify(const HandoverNotify &message)
     BitWriter cgi;
     cgi.writeBit(false); // EUTRAN-CGI extension marker
     cgi.writeBit(false); // EUTRAN-CGI iE-Extensions absent
-    auto plmn = EncodePlmn(message.cgi.plmn);
+    auto plmn = lte::enb::s1ap::EncodePlmn(message.cgi.plmn);
     WriteFixedOctets(cgi, plmn.data(), plmn.size());
     cgi.writeBits(message.cgi.cellId & 0x0FFFFFFFU, 28);
 
     BitWriter tai;
     tai.writeBit(false); // TAI extension marker
     tai.writeBit(false); // TAI iE-Extensions absent
-    auto taiPlmn = EncodePlmn(message.tai.plmn);
+    auto taiPlmn = lte::enb::s1ap::EncodePlmn(message.tai.plmn);
     WriteFixedOctets(tai, taiPlmn.data(), taiPlmn.size());
     tai.writeBits(message.tai.tac, 16);
 
@@ -3719,7 +3683,7 @@ HandoverNotify DecodeHandoverNotify(const uint8_t *data, size_t length)
                 throw HandoverRefused(HandoverRefusal::INVALID_CONTEXT_IDENTITY,
                                       "Unsupported EUTRAN-CGI extension in Handover Notify");
             auto plmn = ReadFixedOctets(reader, 3);
-            result.cgi.plmn = DecodePlmn(plmn.data(), plmn.size());
+            result.cgi.plmn = lte::enb::s1ap::DecodePlmn(plmn.data(), plmn.size());
             result.cgi.cellId = static_cast<uint32_t>(reader.readBits(28));
             reader.requireFinished();
             cgiPresent = true;
@@ -3734,7 +3698,7 @@ HandoverNotify DecodeHandoverNotify(const uint8_t *data, size_t length)
                 throw HandoverRefused(HandoverRefusal::INVALID_CONTEXT_IDENTITY,
                                       "Unsupported TAI extension in Handover Notify");
             auto plmn = ReadFixedOctets(reader, 3);
-            result.tai.plmn = DecodePlmn(plmn.data(), plmn.size());
+            result.tai.plmn = lte::enb::s1ap::DecodePlmn(plmn.data(), plmn.size());
             result.tai.tac = static_cast<uint16_t>(reader.readBits(16));
             reader.requireFinished();
             taiPresent = true;

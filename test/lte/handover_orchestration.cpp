@@ -907,7 +907,7 @@ TEST_CASE("lte/handover/orchestration: a connected source ue receives the simula
     CHECK(frames[0].ueId == lab.ue.ueId);
     const link::SimulatedHandoverCommand command =
         link::DecodeSimulatedHandoverCommand(frames[0].payload.data(), frames[0].payload.size());
-    CHECK(command.targetPlmn == EncodePlmn(TargetIdentity().plmn));
+    CHECK(command.targetPlmn == lte::enb::s1ap::EncodePlmn(TargetIdentity().plmn));
     CHECK(command.targetEnbId == TargetEnbId);
     CHECK(command.targetTac == TargetIdentity().tac);
     CHECK(command.arrivalToken == prepared.arrivalToken);
@@ -1168,10 +1168,10 @@ link::SimulatedHandoverAccess AccessFor(uint32_t arrivalToken)
 {
     link::SimulatedHandoverAccess access;
     access.arrivalToken = arrivalToken;
-    access.sourcePlmn = EncodePlmn(TestPlmn());
+    access.sourcePlmn = lte::enb::s1ap::EncodePlmn(TestPlmn());
     access.sourceEnbId = SourceEnbId;
     access.sourceTac = SourceIdentity().tac;
-    access.targetPlmn = EncodePlmn(TestPlmn());
+    access.targetPlmn = lte::enb::s1ap::EncodePlmn(TestPlmn());
     access.targetEnbId = TargetEnbId;
     access.targetTac = TargetIdentity().tac;
     access.mmeUeS1apId = MmeUeS1apId;

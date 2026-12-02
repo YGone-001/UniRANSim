@@ -10,7 +10,7 @@
 
 #include <exception>
 
-#include <lte/enb/codec.hpp>
+#include <lte/common/identity/plmn.hpp>
 
 namespace lte::ue
 {
@@ -85,7 +85,7 @@ bool Parse(const std::vector<uint8_t> &value, std::vector<Tai> &out, std::string
             if (type != static_cast<int>(TaiListForm::SeveralPlmns))
             {
                 // Types 0 and 1 carry a single PLMN ahead of the TAC field(s).
-                const enb::Plmn plmn = enb::s1ap::DecodePlmn(value.data() + offset + 1U, 3U);
+                const lte::identity::Plmn plmn = lte::identity::DecodePlmn(value.data() + offset + 1U, 3U);
                 if (type == static_cast<int>(TaiListForm::OnePlmnConsecutiveTacs))
                 {
                     const uint16_t start = ReadTac(value.data() + offset + 4U);
@@ -108,7 +108,7 @@ bool Parse(const std::vector<uint8_t> &value, std::vector<Tai> &out, std::string
                 // Type 2 pairs every PLMN with its own TAC.
                 for (size_t i = 0; i < count; ++i)
                 {
-                    const enb::Plmn plmn = enb::s1ap::DecodePlmn(value.data() + offset + 1U + 5U * i, 3U);
+                    const lte::identity::Plmn plmn = lte::identity::DecodePlmn(value.data() + offset + 1U + 5U * i, 3U);
                     sub.tais.push_back(Tai{plmn, ReadTac(value.data() + offset + 4U + 5U * i)});
                 }
             }
@@ -134,11 +134,11 @@ bool Parse(const std::vector<uint8_t> &value, std::vector<Tai> &out, std::string
 
 } // namespace
 
-bool SamePlmn(const enb::Plmn &left, const enb::Plmn &right)
+bool SamePlmn(const lte::identity::Plmn &left, const lte::identity::Plmn &right)
 {
     try
     {
-        return enb::s1ap::EncodePlmn(left) == enb::s1ap::EncodePlmn(right);
+        return lte::identity::EncodePlmn(left) == lte::identity::EncodePlmn(right);
     }
     catch (const std::exception &)
     {

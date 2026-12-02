@@ -32,7 +32,7 @@
 #include <optional>
 #include <sstream>
 
-#include <lte/enb/codec.hpp>
+#include <lte/common/identity/plmn.hpp>
 #include <lte/common/user-plane/ip_packet.hpp>
 #include <lte/common/rrc-runtime/drb_runtime.hpp>
 #include <lte/common/security/as_security.hpp>
@@ -2133,7 +2133,7 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                     throw link::DecodeError("This configuration does not state the identity of its serving cell");
                 if (target.enbId == 0)
                     throw link::DecodeError("This configuration does not state the identifier of the target cell");
-                const auto targetPlmn = enb::s1ap::EncodePlmn(target.plmn);
+                const auto targetPlmn = lte::identity::EncodePlmn(target.plmn);
                 if (command.targetPlmn != targetPlmn || command.targetEnbId != target.enbId ||
                     command.targetTac != target.tac)
                     throw link::DecodeError("The handover command names a cell this UE is not authorized to enter");
@@ -2167,7 +2167,7 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                 // same one the target's preparation was verified against.
                 link::SimulatedHandoverAccess access;
                 access.arrivalToken = command.arrivalToken;
-                access.sourcePlmn = enb::s1ap::EncodePlmn(config.plmn);
+                access.sourcePlmn = lte::identity::EncodePlmn(config.plmn);
                 access.sourceEnbId = config.link.enbId;
                 access.sourceTac = config.link.servingTac;
                 access.targetPlmn = targetPlmn;

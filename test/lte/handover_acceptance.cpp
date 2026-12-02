@@ -824,7 +824,7 @@ lifecycle:
 
     std::vector<uint8_t> AttachAccept() const
     {
-        const auto plmn = EncodePlmn(TestPlmn());
+        const auto plmn = lte::enb::s1ap::EncodePlmn(TestPlmn());
         const std::vector<uint8_t> esm{static_cast<uint8_t>((DefaultEbi << 4U) | 0x02U), 0x01, 0xC1,
                                        0x01, 0x05,
                                        0x09, 0x08, 0x69, 0x6E, 0x74, 0x65, 0x72, 0x6E, 0x65, 0x74,

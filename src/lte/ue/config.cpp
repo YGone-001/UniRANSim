@@ -36,9 +36,9 @@ std::string Digits(const YAML::Node &node, const std::string &field, size_t mini
 // root of the configuration. Both the configured PLMN and a reselection target
 // PLMN are checked here, so a target cannot smuggle in an identity the serving
 // configuration would have refused.
-enb::Plmn ParsePlmn(const YAML::Node &node, const std::string &field)
+lte::identity::Plmn ParsePlmn(const YAML::Node &node, const std::string &field)
 {
-    enb::Plmn plmn;
+    lte::identity::Plmn plmn;
     plmn.mcc = Digits(node, "mcc", 3, 3);
     plmn.mnc = Digits(node, "mnc", 2, 3);
     const int mcc = std::stoi(plmn.mcc);

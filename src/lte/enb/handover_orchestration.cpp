@@ -29,7 +29,7 @@ void Log(const char *level, const std::string &message)
 // encoded identity, never a string compare and never a substring of one.
 bool SamePlmn(const Plmn &a, const Plmn &b)
 {
-    return EncodePlmn(a) == EncodePlmn(b);
+    return lte::enb::s1ap::EncodePlmn(a) == lte::enb::s1ap::EncodePlmn(b);
 }
 
 bool SameCell(const EnbIdentity &a, const EnbIdentity &b)
@@ -844,7 +844,7 @@ CommandDelivery DeliverHandoverCommand(EnbMultiplexer &source, EnbUeEntry &entry
     // Command beyond the identity pair checked above, and no address a frame
     // names is ever used to direct the UE.
     lte::ue::link::SimulatedHandoverCommand frame;
-    frame.targetPlmn = EncodePlmn(record->target.plmn);
+    frame.targetPlmn = lte::enb::s1ap::EncodePlmn(record->target.plmn);
     frame.targetEnbId = record->target.enbId;
     frame.targetTac = record->target.tac;
     frame.arrivalToken = record->arrivalToken;

@@ -1050,7 +1050,7 @@ EutranCgi CgiOf(const EnbIdentity &cell)
 
 bool SamePlmn(const Plmn &a, const Plmn &b)
 {
-    return EncodePlmn(a) == EncodePlmn(b);
+    return lte::enb::s1ap::EncodePlmn(a) == lte::enb::s1ap::EncodePlmn(b);
 }
 
 } // namespace
@@ -1121,11 +1121,11 @@ bool HandoverPreparationOwner::acceptArrival(const TargetArrivalEvidence &eviden
     // --- target's own identity and CGI come from its configuration rather than
     // --- from anything the UE claimed.
     const EnbIdentity &source = bound->admission.source;
-    if (EncodePlmn(source.plmn) != access.sourcePlmn || source.enbId != access.sourceEnbId ||
+    if (lte::enb::s1ap::EncodePlmn(source.plmn) != access.sourcePlmn || source.enbId != access.sourceEnbId ||
         source.tac != access.sourceTac)
         return refuse(ArrivalRefusal::SOURCE_IDENTITY_MISMATCH,
                       "the arrival names a source cell this preparation was not admitted from");
-    if (EncodePlmn(evidence.target.plmn) != access.targetPlmn || evidence.target.enbId != access.targetEnbId ||
+    if (lte::enb::s1ap::EncodePlmn(evidence.target.plmn) != access.targetPlmn || evidence.target.enbId != access.targetEnbId ||
         evidence.target.tac != access.targetTac)
         return refuse(ArrivalRefusal::TARGET_IDENTITY_MISMATCH,
                       "the arrival names a target cell that is not the one receiving it");

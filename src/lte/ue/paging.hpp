@@ -25,7 +25,7 @@
 #include <optional>
 #include <vector>
 
-#include <lte/enb/types.hpp>
+#include <lte/common/identity/plmn.hpp>
 
 namespace lte::ue
 {
@@ -52,7 +52,7 @@ std::optional<STmsi> STmsiFromGuti(const std::array<uint8_t, 11> &guti);
 // validated first, so membership rests on explicit tracking areas rather than
 // on a heuristic over the octets; an unparseable or partially valid list
 // yields false and can therefore never authorize a paging response.
-bool TaiListContains(const std::vector<uint8_t> &taiList, const enb::Plmn &plmn, uint16_t tac);
+bool TaiListContains(const std::vector<uint8_t> &taiList, const lte::identity::Plmn &plmn, uint16_t tac);
 
 // Outcome of evaluating one paging notification against the live UE context.
 enum class PagingMatch
@@ -72,7 +72,7 @@ const char *ToString(PagingMatch match);
 
 // Evaluates a page against EMM/ECM state, the EPS security context, the
 // assigned GUTI and the assigned TAI list. It never mutates the context.
-PagingMatch EvaluatePaging(const MobilityContext &context, const enb::Plmn &plmn,
+PagingMatch EvaluatePaging(const MobilityContext &context, const lte::identity::Plmn &plmn,
                            const link::PagingNotification &notification);
 
 // Network-triggered Service Request. On an accepted page it enters the
@@ -80,7 +80,7 @@ PagingMatch EvaluatePaging(const MobilityContext &context, const enb::Plmn &plmn
 // advances the uplink NAS COUNT exactly once. Returns nullopt without touching
 // state or COUNT when the page must not be answered (wrong identity, already
 // connected, duplicate page while a procedure is pending, and so on).
-std::optional<std::vector<uint8_t>> RespondToPaging(MobilityContext &context, const enb::Plmn &plmn,
+std::optional<std::vector<uint8_t>> RespondToPaging(MobilityContext &context, const lte::identity::Plmn &plmn,
                                                    const link::PagingNotification &notification,
                                                    SecurityContext &security);
 

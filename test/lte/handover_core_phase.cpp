@@ -286,10 +286,10 @@ struct PhaseLab
         // The arrival, from the UE's own socket to the target's radio endpoint.
         link::SimulatedHandoverAccess access;
         access.arrivalToken = arrivalToken;
-        access.sourcePlmn = EncodePlmn(TestPlmn());
+        access.sourcePlmn = lte::enb::s1ap::EncodePlmn(TestPlmn());
         access.sourceEnbId = SourceEnbId;
         access.sourceTac = SourceIdentity().tac;
-        access.targetPlmn = EncodePlmn(TestPlmn());
+        access.targetPlmn = lte::enb::s1ap::EncodePlmn(TestPlmn());
         access.targetEnbId = TargetEnbId;
         access.targetTac = TargetIdentity().tac;
         access.mmeUeS1apId = mmeUeS1apId;

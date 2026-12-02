@@ -9,6 +9,7 @@
 #pragma once
 
 #include "types.hpp"
+#include <lte/common/identity/plmn.hpp>
 #include <lte/qos.hpp>
 
 #include <array>
@@ -30,8 +31,31 @@ class CodecError : public std::runtime_error
     }
 };
 
-std::array<uint8_t, 3> EncodePlmn(const Plmn &plmn);
-Plmn DecodePlmn(const uint8_t *data, size_t length);
+// Compatibility adapter: the identity codec owns the implementation and throws
+// identity::IdentityError. S1AP callers keep CodecError and its messages.
+inline std::array<uint8_t, 3> EncodePlmn(const Plmn &plmn)
+{
+    try
+    {
+        return lte::identity::EncodePlmn(plmn);
+    }
+    catch (const lte::identity::IdentityError &error)
+    {
+        throw CodecError(error.what());
+    }
+}
+
+inline Plmn DecodePlmn(const uint8_t *data, size_t length)
+{
+    try
+    {
+        return lte::identity::DecodePlmn(data, length);
+    }
+    catch (const lte::identity::IdentityError &error)
+    {
+        throw CodecError(error.what());
+    }
+}
 
 std::vector<uint8_t> EncodeS1SetupRequest(const EnbConfig &config);
 

@@ -233,7 +233,7 @@ lte::ue::link::SimulatedHandoverCommand CommandFor(const EnbConfig &target, uint
                                                    uint32_t mmeUeS1apId, uint32_t radioUeId)
 {
     lte::ue::link::SimulatedHandoverCommand command;
-    command.targetPlmn = EncodePlmn(target.plmn);
+    command.targetPlmn = lte::enb::s1ap::EncodePlmn(target.plmn);
     command.targetEnbId = target.enbId;
     command.targetTac = target.tac;
     command.arrivalToken = arrivalToken;
@@ -249,10 +249,10 @@ lte::ue::link::SimulatedHandoverAccess AccessFor(const EnbConfig &source, const 
 {
     lte::ue::link::SimulatedHandoverAccess access;
     access.arrivalToken = arrivalToken;
-    access.sourcePlmn = EncodePlmn(source.plmn);
+    access.sourcePlmn = lte::enb::s1ap::EncodePlmn(source.plmn);
     access.sourceEnbId = source.enbId;
     access.sourceTac = source.tac;
-    access.targetPlmn = EncodePlmn(target.plmn);
+    access.targetPlmn = lte::enb::s1ap::EncodePlmn(target.plmn);
     access.targetEnbId = target.enbId;
     access.targetTac = target.tac;
     access.mmeUeS1apId = mmeUeS1apId;

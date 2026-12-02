@@ -22,7 +22,7 @@
 #include <string>
 #include <vector>
 
-#include <lte/enb/types.hpp>
+#include <lte/common/identity/plmn.hpp>
 
 namespace lte::ue
 {
@@ -30,7 +30,7 @@ namespace lte::ue
 // One tracking area identity: a PLMN and the TAC within it.
 struct Tai
 {
-    enb::Plmn plmn;
+    lte::identity::Plmn plmn;
     uint16_t tac{};
 };
 
@@ -83,6 +83,6 @@ bool TaiListContains(const std::vector<Tai> &list, const Tai &tai);
 
 // True when both PLMNs encode to the same three octets. A PLMN that cannot be
 // encoded is never equal to anything.
-bool SamePlmn(const enb::Plmn &left, const enb::Plmn &right);
+bool SamePlmn(const lte::identity::Plmn &left, const lte::identity::Plmn &right);
 
 } // namespace lte::ue

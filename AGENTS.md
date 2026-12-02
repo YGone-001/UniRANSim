@@ -666,6 +666,34 @@ namespace ownership and cleanup.
   ordinary tests never need root, a real device or a real network namespace.
   The NR adapter has a small regression there as well.
 
+## LTE shared identity boundary
+
+`src/lte/common/identity/plmn.hpp|cpp` builds `lte-identity` and owns
+`lte::identity::Plmn`, `EncodePlmn`, `DecodePlmn` and the narrow
+`IdentityError`.
+
+- The PLMN type and TBCD codec are implemented once. Do not copy the codec into
+  the UE or the eNB, and do not make `lte-identity` depend on S1AP, UE or eNB
+  code.
+- LTE UE sources include `<lte/common/identity/plmn.hpp>` directly and must
+  contain no `<lte/enb/...>` include or `enb::` symbol.
+- The eNB keeps `enb::Plmn` as an alias of the canonical type and the inline
+  `lte::enb::s1ap::EncodePlmn`/`DecodePlmn` adapters translate
+  `lte::identity::IdentityError` to `CodecError`, so S1AP callers keep their
+  exception type and messages. Inside eNB code, call the qualified
+  `lte::enb::s1ap::EncodePlmn`/`DecodePlmn`: an unqualified call is ambiguous
+  because the canonical type's namespace also declares them.
+- `lte-ue-lib` must not link `lte-enb-lib` or `ue`; `lte-enb-lib` must not link
+  `lte-ue-lib`. Both LTE libraries link `lte-identity` directly and declare
+  the common libraries they actually use.
+- Preserve the wire rules exactly: three-octet TBCD, two- and three-digit MNC,
+  `0xF` filler for two digits, leading zeroes, invalid-digit refusal and the
+  existing messages. Reference vectors live in `test/lte/enb.cpp` and
+  `test/lte/identity.cpp`.
+- A configure-time CMake gate walks the target graph and refuses a UE/eNB
+  implementation edge, an identity-to-node edge or a TUN-platform-to-RAT edge.
+  It runs in every configure, including CI.
+
 ## LTE RLC AM entity and bearer
 
 `lte_am.{hpp,cpp}` is the entity, `rlc_am.{hpp,cpp}` the codec;

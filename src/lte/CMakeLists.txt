@@ -5,6 +5,10 @@ file(GLOB_RECURSE LTE_UE_SRC_FILES ue/*.cpp)
 add_library(lte-user-plane-common common/user-plane/ip_packet.cpp common/user-plane/ip_packet.hpp)
 target_compile_options(lte-user-plane-common PRIVATE -Wall -Wextra -pedantic)
 
+# PLMN identity representation and TBCD codec shared by LTE UE and eNB.
+add_library(lte-identity common/identity/plmn.cpp common/identity/plmn.hpp)
+target_compile_options(lte-identity PRIVATE -Wall -Wextra -pedantic)
+
 # Traffic Flow Template decoding and IPv4 classification. Shared by the eNB and
 # the UE because both sides must agree on what a filter means.
 add_library(lte-tft common/tft/tft.cpp common/tft/tft.hpp)
@@ -45,8 +49,8 @@ target_link_libraries(lte-rrc-runtime PUBLIC common-lib asn-lte-rrc lte-security
 
 add_library(lte-enb-lib ${LTE_ENB_HDR_FILES} ${LTE_ENB_SRC_FILES})
 target_compile_options(lte-enb-lib PRIVATE -Wall -Wextra -pedantic)
-target_link_libraries(lte-enb-lib PUBLIC common-lib lte-security lte-rrc-runtime lte-radio-link lte-user-plane-common lte-tft)
+target_link_libraries(lte-enb-lib PUBLIC common-lib lte-identity lte-security lte-rrc-runtime lte-radio-link lte-user-plane-common lte-tft)
 
 add_library(lte-ue-lib ${LTE_UE_HDR_FILES} ${LTE_UE_SRC_FILES})
 target_compile_options(lte-ue-lib PRIVATE -Wall -Wextra -pedantic)
-target_link_libraries(lte-ue-lib PUBLIC common-lib lte-security lte-enb-lib lte-radio-link tun-platform lte-tft)
+target_link_libraries(lte-ue-lib PUBLIC common-lib lte-identity lte-security lte-rrc-runtime lte-radio-link lte-user-plane-common tun-platform lte-tft)

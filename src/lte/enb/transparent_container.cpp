@@ -41,7 +41,7 @@ void WriteEutranCgi(BitWriter &writer, const Plmn &plmn, uint32_t cellId)
 {
     writer.writeBit(false);  // extension marker
     writer.writeBit(false);  // iE-Extensions absent
-    const auto encoded = EncodePlmn(plmn);
+    const auto encoded = lte::enb::s1ap::EncodePlmn(plmn);
     WriteFixedOctets(writer, encoded.data(), encoded.size());
     writer.writeBits(cellId, 28);
 }
@@ -53,7 +53,7 @@ void ReadEutranCgi(BitReader &reader, Plmn *plmn, uint32_t *cellId)
     if (reader.readBit())
         throw CodecError("EUTRAN-CGI carries unsupported iE-Extensions");
     const auto octets = ReadFixedOctets(reader, 3);
-    *plmn = DecodePlmn(octets.data(), octets.size());
+    *plmn = lte::enb::s1ap::DecodePlmn(octets.data(), octets.size());
     *cellId = static_cast<uint32_t>(reader.readBits(28));
 }
 
