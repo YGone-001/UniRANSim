@@ -14,6 +14,7 @@ flags and test filters are normative and reproduced exactly.
 | `src/apps/` | executable entrypoints: `nr-gnb`, `nr-ue`, `nr-cli`, `lte-enb`, `lte-ue` |
 | `src/nr/` | 5G NR implementation (`gnb/`, `ue/`) |
 | `src/lte/` | LTE implementation (`enb/`, `ue/`, `common/`) |
+| `src/platform/` | RAT-neutral platform services (`tun/`) |
 | `src/asn/` | generated and hand-maintained ASN.1 codecs |
 | `src/lib/` | shared protocol and platform libraries |
 | `src/utils/` | configuration, logging and utility code |
@@ -633,6 +634,37 @@ TS 36.413 S1AP message         APER   src/lte/enb/codec.cpp
   scheduling; it is a unique, validated simulator routing id per UE.
 - **Never duplicate NAS:** the legacy NAS_UPLINK path must not run alongside
   NAS moved into SetupComplete.
+
+## Platform TUN boundary
+
+`src/platform/tun/` builds `tun-platform` and owns Linux TUN device creation,
+interface and namespace naming, the injectable system environment, and
+namespace ownership and cleanup.
+
+- `tun-platform` is RAT-neutral: it includes no NR or LTE header, holds no RAT
+  state and builds `AllocateTun`, `ConfigureTun`, `CleanupTun`, naming and
+  `TunEnvironment`.
+- Both `ue` (NR) and `lte-ue-lib` link `tun-platform`. `lte-ue-lib` must not
+  link the NR `ue` library; that dependency existed only for TUN utilities and
+  is not reintroduced for any TUN call.
+- The NR adapter stays in `src/nr/ue/tun/`: `TunTask`, NTS delivery,
+  PDU-session association, logs and namespace semantics are unchanged. It
+  calls the platform and registers `CleanupAllOwnedNamespaces` through
+  `app::RunAtExit` on the first namespaced allocation. The platform library
+  itself has no application-lifecycle dependency.
+- The LTE adapter in `src/lte/ue/tun.{hpp,cpp}` calls the platform directly
+  without a namespace and keeps its non-blocking descriptor, route, read/write
+  and cleanup behaviour. Do not add namespace management to LTE UE.
+- Namespace ownership stays fail-closed: an existing namespace is never
+  claimed as created; only a namespace recorded as created here and still
+  identical by device and inode may be deleted; absent, unknown, replaced or
+  unowned namespaces are left intact; cleanup consumes the record so a repeat
+  is a no-op; a failed delete is never reported as success.
+- Only `src/platform/tun/env.cpp` opens `/dev/net/tun` or issues `TUNSETIFF`.
+  Never add a second TUN implementation to a RAT.
+- Platform tests live in `test/platform/tun/` and drive a fake environment;
+  ordinary tests never need root, a real device or a real network namespace.
+  The NR adapter has a small regression there as well.
 
 ## LTE RLC AM entity and bearer
 

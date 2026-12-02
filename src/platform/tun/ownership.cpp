@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace nr::ue::tun
+namespace platform::tun
 {
 namespace
 {
@@ -165,4 +165,4 @@ void ClearNamespaceRecordsForTesting()
     Records().clear();
 }
 
-} // namespace nr::ue::tun
+} // namespace platform::tun

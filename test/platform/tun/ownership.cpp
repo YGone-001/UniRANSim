@@ -9,27 +9,27 @@
 #include <string>
 
 #include <ext/doctest/doctest.h>
-#include <test/ue/tun/fake_environment.hpp>
-#include <nr/ue/tun/ownership.hpp>
+#include <test/platform/tun/fake_environment.hpp>
+#include <platform/tun/ownership.hpp>
 
-using nr::ue::tun::CleanupAllOwnedNamespaces;
-using nr::ue::tun::CleanupDecision;
-using nr::ue::tun::CleanupOutcome;
-using nr::ue::tun::CleanupOwnedNamespace;
-using nr::ue::tun::ClearNamespaceRecordsForTesting;
-using nr::ue::tun::CommandArgs;
-using nr::ue::tun::DecideNamespaceCleanup;
-using nr::ue::tun::FindNamespaceRecord;
-using nr::ue::tun::NamespaceIdentity;
-using nr::ue::tun::NamespaceOwnership;
-using nr::ue::tun::NamespacePresence;
-using nr::ue::tun::NamespaceRecord;
-using nr::ue::tun::NamespaceRecordCount;
-using nr::ue::tun::NamespaceState;
-using nr::ue::tun::RecordNamespace;
-using nr::ue::tun::TakeNamespaceRecord;
+using platform::tun::CleanupAllOwnedNamespaces;
+using platform::tun::CleanupDecision;
+using platform::tun::CleanupOutcome;
+using platform::tun::CleanupOwnedNamespace;
+using platform::tun::ClearNamespaceRecordsForTesting;
+using platform::tun::CommandArgs;
+using platform::tun::DecideNamespaceCleanup;
+using platform::tun::FindNamespaceRecord;
+using platform::tun::NamespaceIdentity;
+using platform::tun::NamespaceOwnership;
+using platform::tun::NamespacePresence;
+using platform::tun::NamespaceRecord;
+using platform::tun::NamespaceRecordCount;
+using platform::tun::NamespaceState;
+using platform::tun::RecordNamespace;
+using platform::tun::TakeNamespaceRecord;
 
-using ue_tun_test::FakeHost;
+using platform_tun_test::FakeHost;
 
 namespace
 {
@@ -60,13 +60,13 @@ NamespaceState StateAt(uint64_t inode, NamespacePresence presence = NamespacePre
 
 } // namespace
 
-TEST_CASE("ue/tun/ownership: a namespace this invocation created may be deleted")
+TEST_CASE("platform/tun/ownership: a namespace this invocation created may be deleted")
 {
     CHECK(DecideNamespaceCleanup({kOwned, NamespaceOwnership::CreatedHere, Identity(100)}, StateAt(100)) ==
           CleanupDecision::Delete);
 }
 
-TEST_CASE("ue/tun/ownership: a namespace that existed before the operation is never deleted")
+TEST_CASE("platform/tun/ownership: a namespace that existed before the operation is never deleted")
 {
     // On the books only because it was allowed to be used: the original owner is kept, so it
     // is never deleted here even though the name and the identity both match exactly.
@@ -83,7 +83,7 @@ TEST_CASE("ue/tun/ownership: a namespace that existed before the operation is ne
     CHECK(host.DeleteCount() == 0);
 }
 
-TEST_CASE("ue/tun/ownership: loopback-only status does not make a namespace disposable")
+TEST_CASE("platform/tun/ownership: loopback-only status does not make a namespace disposable")
 {
     FakeHost host;
     host.AddNamespace(kExternal, 4242, /*onlyLoopback=*/true);
@@ -99,7 +99,7 @@ TEST_CASE("ue/tun/ownership: loopback-only status does not make a namespace disp
     CHECK(host.namespaces.at(kExternal).onlyLoopback);
 }
 
-TEST_CASE("ue/tun/ownership: an occupied namespace is treated no differently from an empty one")
+TEST_CASE("platform/tun/ownership: an occupied namespace is treated no differently from an empty one")
 {
     FakeHost host;
     host.AddNamespace(kExternal, 4242, /*onlyLoopback=*/false);
@@ -109,7 +109,7 @@ TEST_CASE("ue/tun/ownership: an occupied namespace is treated no differently fro
     CHECK(host.DeleteCount() == 0);
 }
 
-TEST_CASE("ue/tun/ownership: reusing a namespace never grants deletion rights")
+TEST_CASE("platform/tun/ownership: reusing a namespace never grants deletion rights")
 {
     FakeHost host;
     host.AddNamespace(kReused, 5150);
@@ -121,7 +121,7 @@ TEST_CASE("ue/tun/ownership: reusing a namespace never grants deletion rights")
     CHECK(NamespaceRecordCount() == 0);
 }
 
-TEST_CASE("ue/tun/ownership: a namespace created here and then replaced is not deleted")
+TEST_CASE("platform/tun/ownership: a namespace created here and then replaced is not deleted")
 {
     FakeHost host;
     host.AddNamespace(kReplaced, 6260);  // a different instance than the one recorded
@@ -132,7 +132,7 @@ TEST_CASE("ue/tun/ownership: a namespace created here and then replaced is not d
     CHECK(host.namespaces.count(kReplaced) == 1);
 }
 
-TEST_CASE("ue/tun/ownership: a namespace whose identity cannot be established is left intact")
+TEST_CASE("platform/tun/ownership: a namespace whose identity cannot be established is left intact")
 {
     FakeHost host;
     host.AddNamespace(kOwned, 7070);
@@ -151,7 +151,7 @@ TEST_CASE("ue/tun/ownership: a namespace whose identity cannot be established is
     CHECK(host.DeleteCount() == 0);
 }
 
-TEST_CASE("ue/tun/ownership: a created namespace is deleted exactly once and cleanup is idempotent")
+TEST_CASE("platform/tun/ownership: a created namespace is deleted exactly once and cleanup is idempotent")
 {
     FakeHost host;
     host.AddNamespace(kOwned, 8080);
@@ -167,7 +167,7 @@ TEST_CASE("ue/tun/ownership: a created namespace is deleted exactly once and cle
     CHECK(host.DeleteCount() == 1);
 }
 
-TEST_CASE("ue/tun/ownership: a namespace that is already gone needs no delete and leaves nothing behind")
+TEST_CASE("platform/tun/ownership: a namespace that is already gone needs no delete and leaves nothing behind")
 {
     FakeHost host;
     RecordNamespace(kOwned, NamespaceOwnership::CreatedHere, Identity(9090));
@@ -177,7 +177,7 @@ TEST_CASE("ue/tun/ownership: a namespace that is already gone needs no delete an
     CHECK(NamespaceRecordCount() == 0);
 }
 
-TEST_CASE("ue/tun/ownership: a failed delete is reported as a failure and never as a success")
+TEST_CASE("platform/tun/ownership: a failed delete is reported as a failure and never as a success")
 {
     FakeHost host;
     host.AddNamespace(kOwned, 1010);
@@ -195,7 +195,7 @@ TEST_CASE("ue/tun/ownership: a failed delete is reported as a failure and never 
     CHECK(CleanupOwnedNamespace(kOwned) == CleanupOutcome::DeleteFailed);
 }
 
-TEST_CASE("ue/tun/ownership: a stale registry entry cannot cause a later deletion")
+TEST_CASE("platform/tun/ownership: a stale registry entry cannot cause a later deletion")
 {
     FakeHost host;
     // Recorded as created here, but the namespace behind the name has since been replaced.
@@ -210,7 +210,7 @@ TEST_CASE("ue/tun/ownership: a stale registry entry cannot cause a later deletio
     CHECK(NamespaceRecordCount() == 0);
 }
 
-TEST_CASE("ue/tun/ownership: shutdown cleanup deletes only what this invocation created")
+TEST_CASE("platform/tun/ownership: shutdown cleanup deletes only what this invocation created")
 {
     FakeHost host;
     host.AddNamespace(kOwned, 3333);
@@ -230,7 +230,7 @@ TEST_CASE("ue/tun/ownership: shutdown cleanup deletes only what this invocation 
     CHECK(host.namespaces.count(kReplaced) == 1);
 }
 
-TEST_CASE("ue/tun/ownership: a namespace whose creation failed is never put on the books")
+TEST_CASE("platform/tun/ownership: a namespace whose creation failed is never put on the books")
 {
     FakeHost host;
     // Nothing recorded, so nothing can be deleted later on the strength of a name alone.
@@ -239,7 +239,7 @@ TEST_CASE("ue/tun/ownership: a namespace whose creation failed is never put on t
     CHECK(host.DeleteCount() == 0);
 }
 
-TEST_CASE("ue/tun/ownership: taking a record off the books is what makes a second cleanup harmless")
+TEST_CASE("platform/tun/ownership: taking a record off the books is what makes a second cleanup harmless")
 {
     FakeHost host;
     NamespaceRecord record;
@@ -253,7 +253,7 @@ TEST_CASE("ue/tun/ownership: taking a record off the books is what makes a secon
     CHECK_FALSE(TakeNamespaceRecord(kOwned, record));
 }
 
-TEST_CASE("ue/tun/ownership: a record can be inspected without being consumed")
+TEST_CASE("platform/tun/ownership: a record can be inspected without being consumed")
 {
     FakeHost host;
     RecordNamespace(kOwned, NamespaceOwnership::CreatedHere, Identity(8888));

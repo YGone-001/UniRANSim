@@ -13,7 +13,7 @@
 #include <set>
 #include <string>
 
-namespace nr::ue::tun
+namespace platform::tun
 {
 
 // The kernel stores an interface name in an IFNAMSIZ buffer together with its terminator, so
@@ -29,7 +29,7 @@ static_assert(MaxInterfaceNameLength + 1 == IFNAMSIZ,
 // accepts, so every prefix that was valid before is still valid here.
 constexpr std::size_t MaxInterfacePrefixLength = MaxInterfaceNameLength - 1;
 
-// Namespace names live in the filesystem, and the NR caller already refuses more than 255
+// Namespace names live in the filesystem, and a caller already refuses more than 255
 // characters, so that remains the supported limit.
 constexpr std::size_t MaxNamespaceNameLength = 255;
 
@@ -70,4 +70,4 @@ bool IsUsableInterfaceName(const std::string &name);
 // shared TUN code, so this is the only way a name reaches a fixed buffer.
 bool CopyInterfaceName(char *dest, std::size_t destSize, const std::string &name);
 
-} // namespace nr::ue::tun
+} // namespace platform::tun

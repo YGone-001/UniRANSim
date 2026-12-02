@@ -12,17 +12,17 @@
 #include <vector>
 
 #include <ext/doctest/doctest.h>
-#include <nr/ue/tun/naming.hpp>
+#include <platform/tun/naming.hpp>
 
-using nr::ue::tun::ComposeNamespaceName;
-using nr::ue::tun::CopyInterfaceName;
-using nr::ue::tun::InterfacePrefixError;
-using nr::ue::tun::IsUsableInterfaceName;
-using nr::ue::tun::MaxInterfaceNameLength;
-using nr::ue::tun::MaxInterfacePrefixLength;
-using nr::ue::tun::MaxNamespaceNameLength;
-using nr::ue::tun::NamespaceNameError;
-using nr::ue::tun::NextInterfaceName;
+using platform::tun::ComposeNamespaceName;
+using platform::tun::CopyInterfaceName;
+using platform::tun::InterfacePrefixError;
+using platform::tun::IsUsableInterfaceName;
+using platform::tun::MaxInterfaceNameLength;
+using platform::tun::MaxInterfacePrefixLength;
+using platform::tun::MaxNamespaceNameLength;
+using platform::tun::NamespaceNameError;
+using platform::tun::NextInterfaceName;
 
 namespace
 {
@@ -41,18 +41,18 @@ std::set<std::string> Names(const std::vector<std::string> &values)
 
 } // namespace
 
-TEST_CASE("ue/tun/naming: an empty interface prefix is refused")
+TEST_CASE("platform/tun/naming: an empty interface prefix is refused")
 {
     CHECK_FALSE(InterfacePrefixError("").empty());
 }
 
-TEST_CASE("ue/tun/naming: the historical LTE and NR prefixes are accepted")
+TEST_CASE("platform/tun/naming: the historical LTE and NR prefixes are accepted")
 {
     CHECK(InterfacePrefixError("uniransim-lte").empty());
     CHECK(InterfacePrefixError("uesimtun").empty());
 }
 
-TEST_CASE("ue/tun/naming: a prefix at the parser maximum produces the longest usable name exactly")
+TEST_CASE("platform/tun/naming: a prefix at the parser maximum produces the longest usable name exactly")
 {
     const std::string prefix = LongestPrefix();
     REQUIRE(prefix.size() == MaxInterfacePrefixLength);
@@ -70,7 +70,7 @@ TEST_CASE("ue/tun/naming: a prefix at the parser maximum produces the longest us
     CHECK(buffer[name.size()] == '\0');
 }
 
-TEST_CASE("ue/tun/naming: a generated name never exceeds IFNAMSIZ - 1 for any accepted prefix")
+TEST_CASE("platform/tun/naming: a generated name never exceeds IFNAMSIZ - 1 for any accepted prefix")
 {
     for (std::size_t length = 1; length <= MaxInterfacePrefixLength; ++length)
     {
@@ -93,7 +93,7 @@ TEST_CASE("ue/tun/naming: a generated name never exceeds IFNAMSIZ - 1 for any ac
     }
 }
 
-TEST_CASE("ue/tun/naming: a prefix that fits index 9 but not index 10 still names index 9")
+TEST_CASE("platform/tun/naming: a prefix that fits index 9 but not index 10 still names index 9")
 {
     const std::string prefix = LongestPrefix();
     const std::string forNine = prefix + "9";
@@ -109,7 +109,7 @@ TEST_CASE("ue/tun/naming: a prefix that fits index 9 but not index 10 still name
               .empty());
 }
 
-TEST_CASE("ue/tun/naming: a prefix longer than the parser maximum cannot name an interface")
+TEST_CASE("platform/tun/naming: a prefix longer than the parser maximum cannot name an interface")
 {
     const std::string tooLong = std::string(MaxInterfacePrefixLength + 1, 'p');
     const std::string reason = InterfacePrefixError(tooLong);
@@ -118,7 +118,7 @@ TEST_CASE("ue/tun/naming: a prefix longer than the parser maximum cannot name an
     CHECK(reason.find(tooLong) == std::string::npos);
 }
 
-TEST_CASE("ue/tun/naming: existing names occupying indices 0 through 9 are skipped")
+TEST_CASE("platform/tun/naming: existing names occupying indices 0 through 9 are skipped")
 {
     std::vector<std::string> taken;
     for (int i = 0; i <= 9; ++i)
@@ -126,7 +126,7 @@ TEST_CASE("ue/tun/naming: existing names occupying indices 0 through 9 are skipp
     CHECK(NextInterfaceName("u", Names(taken)) == "u10");
 }
 
-TEST_CASE("ue/tun/naming: existing names forcing index 10 or higher still produce a fitting name")
+TEST_CASE("platform/tun/naming: existing names forcing index 10 or higher still produce a fitting name")
 {
     const std::string prefix = "uniransim-lte";  // 13 characters, as the LTE default is
     std::vector<std::string> taken;
@@ -139,7 +139,7 @@ TEST_CASE("ue/tun/naming: existing names forcing index 10 or higher still produc
     CHECK(IsUsableInterfaceName(name));
 }
 
-TEST_CASE("ue/tun/naming: exhaustion of every safe candidate returns no name rather than a long one")
+TEST_CASE("platform/tun/naming: exhaustion of every safe candidate returns no name rather than a long one")
 {
     std::set<std::string> taken;
     for (int i = 0; i < 1024; ++i)
@@ -148,7 +148,7 @@ TEST_CASE("ue/tun/naming: exhaustion of every safe candidate returns no name rat
     CHECK(NextInterfaceName("u", taken).empty());
 }
 
-TEST_CASE("ue/tun/naming: a long prefix runs out at index 10 and reports nothing rather than overflowing")
+TEST_CASE("platform/tun/naming: a long prefix runs out at index 10 and reports nothing rather than overflowing")
 {
     const std::string prefix = LongestPrefix();
     std::set<std::string> taken;
@@ -158,7 +158,7 @@ TEST_CASE("ue/tun/naming: a long prefix runs out at index 10 and reports nothing
     CHECK(NextInterfaceName(prefix, taken).empty());
 }
 
-TEST_CASE("ue/tun/naming: a prefix holding shell syntax or separators is refused")
+TEST_CASE("platform/tun/naming: a prefix holding shell syntax or separators is refused")
 {
     const std::vector<std::string> illegal = {
         "a b",   "a;b",   "a`b",   "a$(b)",  "a|b",   "a>b",    "a<b",    "a'b",    "a\"b",  "a\\b",  "a/b",
@@ -173,7 +173,7 @@ TEST_CASE("ue/tun/naming: a prefix holding shell syntax or separators is refused
     }
 }
 
-TEST_CASE("ue/tun/naming: a namespace name holding shell syntax or separators is refused")
+TEST_CASE("platform/tun/naming: a namespace name holding shell syntax or separators is refused")
 {
     const std::vector<std::string> illegal = {
         "p6ns7;x",   "p6ns7 x",   "p6ns7`x`",  "p6ns7$(x)", "p6ns7|x",   "p6ns7>x",  "p6ns7<x",  "p6ns7'x'",
@@ -188,7 +188,7 @@ TEST_CASE("ue/tun/naming: a namespace name holding shell syntax or separators is
     }
 }
 
-TEST_CASE("ue/tun/naming: an empty or over-long namespace name is refused")
+TEST_CASE("platform/tun/naming: an empty or over-long namespace name is refused")
 {
     CHECK_FALSE(NamespaceNameError("").empty());
     CHECK_FALSE(NamespaceNameError(std::string(MaxNamespaceNameLength + 1, 'n')).empty());
@@ -196,7 +196,7 @@ TEST_CASE("ue/tun/naming: an empty or over-long namespace name is refused")
     CHECK(NamespaceNameError("uesimtun-imsi460200000000007-internet-psi1").empty());
 }
 
-TEST_CASE("ue/tun/naming: a refused name is never rewritten into a different usable one")
+TEST_CASE("platform/tun/naming: a refused name is never rewritten into a different usable one")
 {
     // The rule is reject, not repair: what comes back is a reason, never a cleaned-up name
     // that could happen to belong to a real namespace.
@@ -209,7 +209,7 @@ TEST_CASE("ue/tun/naming: a refused name is never rewritten into a different usa
     }
 }
 
-TEST_CASE("ue/tun/naming: an interface name is copied into a buffer only when it fits with its terminator")
+TEST_CASE("platform/tun/naming: an interface name is copied into a buffer only when it fits with its terminator")
 {
     char buffer[IFNAMSIZ];
 
@@ -240,7 +240,7 @@ TEST_CASE("ue/tun/naming: an interface name is copied into a buffer only when it
     CHECK_FALSE(CopyInterfaceName(buffer, 0, "abc"));
 }
 
-TEST_CASE("ue/tun/naming: the same rules decide whether a name is usable at all")
+TEST_CASE("platform/tun/naming: the same rules decide whether a name is usable at all")
 {
     CHECK(IsUsableInterfaceName(std::string(MaxInterfaceNameLength, 'n')));
     CHECK_FALSE(IsUsableInterfaceName(std::string(MaxInterfaceNameLength + 1, 'n')));
@@ -248,7 +248,7 @@ TEST_CASE("ue/tun/naming: the same rules decide whether a name is usable at all"
     CHECK_FALSE(IsUsableInterfaceName("uniransim-lte with space"));
 }
 
-TEST_CASE("ue/tun/naming: a namespace name is composed the way it always has been")
+TEST_CASE("platform/tun/naming: a namespace name is composed the way it always has been")
 {
     std::string error;
     // The name a laboratory configuration has produced up to now, unchanged.
@@ -260,7 +260,7 @@ TEST_CASE("ue/tun/naming: a namespace name is composed the way it always has bee
     CHECK(error.empty());
 }
 
-TEST_CASE("ue/tun/naming: an access point that names nothing is written as the literal default")
+TEST_CASE("platform/tun/naming: an access point that names nothing is written as the literal default")
 {
     std::string error;
     // An absent or empty APN has never named anything, and it has always been written as
@@ -273,7 +273,7 @@ TEST_CASE("ue/tun/naming: an access point that names nothing is written as the l
     CHECK(error.empty());
 }
 
-TEST_CASE("ue/tun/naming: a composed name can never be a preserved laboratory namespace")
+TEST_CASE("platform/tun/naming: a composed name can never be a preserved laboratory namespace")
 {
     std::string error;
 
@@ -306,7 +306,7 @@ TEST_CASE("ue/tun/naming: a composed name can never be a preserved laboratory na
     }
 }
 
-TEST_CASE("ue/tun/naming: an unsafe part is refused and named, never rewritten into another name")
+TEST_CASE("platform/tun/naming: an unsafe part is refused and named, never rewritten into another name")
 {
     std::string error;
 
@@ -331,7 +331,7 @@ TEST_CASE("ue/tun/naming: an unsafe part is refused and named, never rewritten i
     }
 }
 
-TEST_CASE("ue/tun/naming: a composition that would not fit is refused as a whole")
+TEST_CASE("platform/tun/naming: a composition that would not fit is refused as a whole")
 {
     std::string error;
 
@@ -348,7 +348,7 @@ TEST_CASE("ue/tun/naming: a composition that would not fit is refused as a whole
     CHECK(NamespaceNameError(small).empty());
 }
 
-TEST_CASE("ue/tun/naming: no session identifier can add structure to a composed name")
+TEST_CASE("platform/tun/naming: no session identifier can add structure to a composed name")
 {
     std::string error;
 

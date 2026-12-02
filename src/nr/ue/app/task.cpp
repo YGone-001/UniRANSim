@@ -11,7 +11,7 @@
 #include <lib/nas/utils.hpp>
 #include <nr/ue/nas/task.hpp>
 #include <nr/ue/rls/task.hpp>
-#include <nr/ue/tun/naming.hpp>
+#include <platform/tun/naming.hpp>
 #include <nr/ue/tun/tun.hpp>
 #include <unistd.h>
 #include <utils/common.hpp>
@@ -29,7 +29,7 @@ static bool BuildNamespaceName(const nr::ue::UeConfig &config, const nr::ue::Pdu
 {
     // The prefix is bounded by the configuration parser, and the identity is never empty: a
     // parsed SUPI is 4 to 15 digits, and the fallback node name is a literal.
-    nsName = nr::ue::tun::ComposeNamespaceName(config.nsNamePrefix.value_or(cons::TunNamePrefix),
+    nsName = platform::tun::ComposeNamespaceName(config.nsNamePrefix.value_or(cons::TunNamePrefix),
                                                config.supi.has_value() ? config.supi->value : config.getNodeName(),
                                                pduSession.apn.value_or("default"), pduSession.psi, error);
     return !nsName.empty();

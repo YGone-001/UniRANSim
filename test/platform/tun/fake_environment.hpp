@@ -26,18 +26,18 @@
 #include <utility>
 #include <vector>
 
-#include <nr/ue/tun/env.hpp>
-#include <nr/ue/tun/ownership.hpp>
+#include <platform/tun/env.hpp>
+#include <platform/tun/ownership.hpp>
 
-namespace ue_tun_test
+namespace platform_tun_test
 {
 
-using nr::ue::tun::CommandArgs;
-using nr::ue::tun::CommandResult;
-using nr::ue::tun::NamespaceIdentity;
-using nr::ue::tun::NamespacePresence;
-using nr::ue::tun::NamespaceState;
-using nr::ue::tun::TunEnvironment;
+using platform::tun::CommandArgs;
+using platform::tun::CommandResult;
+using platform::tun::NamespaceIdentity;
+using platform::tun::NamespacePresence;
+using platform::tun::NamespaceState;
+using platform::tun::TunEnvironment;
 
 class FakeHost
 {
@@ -53,13 +53,13 @@ class FakeHost
 
     FakeHost()
     {
-        nr::ue::tun::ClearNamespaceRecordsForTesting();
-        nr::ue::tun::SetTunEnvironmentForTesting(Env());
+        platform::tun::ClearNamespaceRecordsForTesting();
+        platform::tun::SetTunEnvironmentForTesting(Env());
     }
     ~FakeHost()
     {
-        nr::ue::tun::ClearNamespaceRecordsForTesting();
-        nr::ue::tun::ResetTunEnvironmentForTesting();
+        platform::tun::ClearNamespaceRecordsForTesting();
+        platform::tun::ResetTunEnvironmentForTesting();
     }
     FakeHost(const FakeHost &) = delete;
     FakeHost &operator=(const FakeHost &) = delete;
@@ -196,4 +196,4 @@ class FakeHost
     }
 };
 
-} // namespace ue_tun_test
+} // namespace platform_tun_test

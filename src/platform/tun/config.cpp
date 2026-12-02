@@ -26,7 +26,6 @@
 #include <unistd.h>
 #include <vector>
 
-#include <lib/app/base_app.hpp>
 #include <utils/libc_error.hpp>
 
 #define ROUTING_TABLE_PREFIX "rt_"
@@ -34,9 +33,8 @@
 // Guards the device and namespace work below. Held across blocking command executions, so it
 // is not the same lock as the namespace registry, which must stay responsive during cleanup.
 static std::mutex configMutex;
-static int initialized = 0;
 
-namespace nr::ue::tun
+namespace platform::tun
 {
 namespace
 {
@@ -361,26 +359,12 @@ void PlaceInNewNamespace(const std::string &ifName, const std::string &nsName)
     }
 }
 
-void InitializeTunHandling()
-{
-    if (initialized)
-        return;
-
-    // Reuse the framework's signal/exit handling instead of installing our own handlers, which would
-    // otherwise override app::BaseSignalHandler. RunAtExit is the same mechanism proc_table uses.
-    app::RunAtExit(CleanupAllOwnedNamespaces);
-    initialized = 1;
-}
-
 } // namespace
 
 int AllocateTun(const std::string &ifPrefix, std::string &allocatedName, const std::string &nsName, bool useNamespace)
 {
     // acquire the configuration lock
     const std::lock_guard<std::mutex> lock(configMutex);
-
-    if (useNamespace)
-        InitializeTunHandling();
 
     const std::string prefixError = InterfacePrefixError(ifPrefix);
     if (!prefixError.empty())
@@ -494,4 +478,4 @@ void CleanupTun(const std::string &tunName, const std::string &nsName, bool useN
         throw LibError("Network namespace '" + nsName + "' could not be deleted.");
 }
 
-} // namespace nr::ue::tun
+} // namespace platform::tun

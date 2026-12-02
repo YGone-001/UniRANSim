@@ -12,7 +12,7 @@
 
 #include <string>
 
-namespace nr::ue::tun
+namespace platform::tun
 {
 
 // Why a namespace name is on this invocation's books.
@@ -88,4 +88,4 @@ int NamespaceRecordCount();
 // Test seam. Drops every record without deleting anything. Tests only.
 void ClearNamespaceRecordsForTesting();
 
-} // namespace nr::ue::tun
+} // namespace platform::tun

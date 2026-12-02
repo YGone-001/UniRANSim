@@ -2,8 +2,9 @@
 
 This record defines RAT ownership in the source tree, the build targets each
 directory owns, and the rules for adding modules. It describes the tree after
-the RAT-oriented reorganization; generated ASN.1 code and protocol behaviour
-were not changed by that move.
+the RAT-oriented reorganization and the later extraction of RAT-neutral Linux
+TUN services; generated ASN.1 code and protocol behaviour were not changed by
+either move.
 
 ## Layout
 
@@ -33,6 +34,7 @@ src/
 │   ├── ngap/                generated NGAP codec
 │   ├── rrc/                 generated NR RRC codec
 │   └── lte-rrc/             generated LTE RRC codec
+├── platform/tun/            RAT-neutral Linux TUN services
 ├── lib/                     shared protocol and platform libraries
 ├── utils/                   configuration, logging, utility code
 ├── ext/                     vendored third-party libraries
@@ -62,6 +64,14 @@ src/
   - `tft/` builds `lte-tft`.
 - `src/apps/lte-enb` and `src/apps/lte-ue` own only process entrypoints.
 
+### Platform
+
+- `src/platform/tun/` owns Linux TUN device creation and configuration,
+  interface and namespace naming, the injectable system environment, and
+  namespace ownership and cleanup.
+- It builds `tun-platform` and depends only on `utils` and the platform thread
+  library. It does not include NR or LTE headers and holds no RAT state.
+
 `lte/ue/radio_link` was removed as an ownership anomaly: the file was stored
 under the UE directory but compiled as a library used by both eNB and UE. It now
 lives in `lte/common/radio-link/` and keeps the same target and behaviour.
@@ -71,7 +81,7 @@ lives in `lte/common/radio-link/` and keeps the same target and behaviour.
 | Target | Sources | Public dependencies |
 |---|---|---|
 | `gnb` | `src/nr/gnb` | `asn-ngap`, `asn-rrc`, `common-lib` |
-| `ue` | `src/nr/ue` | `common-lib` |
+| `ue` | `src/nr/ue` | `common-lib`, `tun-platform` |
 | `lte-rrc` | `src/lte/common/rrc` | `asn-lte-rrc`, `asn-asn1c` |
 | `lte-security` | `src/lte/common/security` | `common-lib`, `asn-lte-rrc` |
 | `lte-rrc-runtime` | `src/lte/common/rrc-runtime` | `common-lib`, `asn-lte-rrc`, `lte-security` |
@@ -79,7 +89,8 @@ lives in `lte/common/radio-link/` and keeps the same target and behaviour.
 | `lte-user-plane-common` | `src/lte/common/user-plane` | none |
 | `lte-tft` | `src/lte/common/tft` | `lte-user-plane-common` |
 | `lte-enb-lib` | `src/lte/enb` | `common-lib`, `lte-security`, `lte-rrc-runtime`, `lte-radio-link`, `lte-user-plane-common`, `lte-tft` |
-| `lte-ue-lib` | `src/lte/ue` | `common-lib`, `lte-security`, `lte-enb-lib`, `lte-radio-link`, `ue`, `lte-tft` |
+| `lte-ue-lib` | `src/lte/ue` | `common-lib`, `lte-security`, `lte-enb-lib`, `lte-radio-link`, `tun-platform`, `lte-tft` |
+| `tun-platform` | `src/platform/tun` | `utils`, `pthread` |
 | `common-lib` | `src/lib` | `utils`, `asn-ngap`, `asn-rrc`, `sctp` |
 | `utils` | `src/utils` | `spdlog` and platform libraries |
 | `ext` | `src/ext` | vendored libraries |
@@ -97,21 +108,46 @@ couplings remain and are recorded here rather than hidden:
    RAT-neutral. LTE libraries that link `common-lib` inherit those codecs.
    Splitting `common-lib` requires a dependency audit and is not justified by
    this layout change alone.
-2. **`lte-ue-lib` links the NR `ue` library.** The LTE UE uses the NR TUN
-   naming and device utilities (`src/nr/ue/tun/`). This is a real code
-   dependency, not a name coincidence. Moving those utilities to a shared
-   library is a separate ownership change.
+2. **`lte-ue-lib` no longer links the NR `ue` library.** The former TUN
+   dependency is gone: both RATs consume `tun-platform`. This is the expected
+   end state, not a remaining coupling.
 3. **`lte-ue-lib` links `lte-enb-lib`.** This is historical LTe-internal
    coupling between the UE and eNB libraries. It is preserved because removing
    it would require moving shared types and was outside this reorganization.
 
-These couplings are candidates for a future evidence-backed split; they must
-not be removed by guesswork.
+These remaining couplings are candidates for a future evidence-backed split;
+they must not be removed by guesswork.
+
+## Platform TUN boundary
+
+```text
+              tun-platform
+                /      \
+               /        \
+          NR UE          LTE UE
+```
+
+- `tun-platform` owns `AllocateTun`, `ConfigureTun`, `CleanupTun`, naming,
+  namespace ownership and the injectable `TunEnvironment`.
+- The NR adapter `src/nr/ue/tun/` keeps `TunTask`, NTS delivery, PDU-session
+  association, logs and namespace semantics. Its `tun.cpp` calls the platform
+  and registers `CleanupAllOwnedNamespaces` through `app::RunAtExit` on the
+  first namespaced allocation.
+- The LTE adapter `src/lte/ue/tun.{hpp,cpp}` calls the platform directly,
+  without a namespace, and keeps its non-blocking descriptor, route, read/write
+  and cleanup behaviour.
+- Namespace ownership rules are unchanged: only a namespace recorded as
+  created here and still identical by device and inode may be deleted; absent,
+  unknown, replaced or unowned namespaces are left intact; cleanup consumes
+  the record so a repeat is a no-op; a failed delete is reported as a failure.
 
 ## Test organisation
 
 - `test/nr/` contains NR unit tests.
 - `test/lte/` contains LTE unit and integration tests.
+- `test/platform/tun/` contains the platform TUN unit tests and a small NR
+  adapter regression; the fake environment never creates a real device or
+  namespace.
 - `test/lib/`, `test/utils/` and `test/support/` contain shared harness code.
 - `nr-tests` links `common-lib`, `ue`, `ext`, `lte-enb-lib`, `lte-rrc` and
   `lte-ue-lib`, and includes `src/asn/lte-rrc` and `src/asn/asn1c`.
@@ -132,8 +168,9 @@ not be removed by guesswork.
 
 - Add a component to `src/lte/common/` only when both LTE eNB and LTE UE use
   it, or when the protocol specification makes it a shared layer.
-- A component shared by NR and LTE belongs in `src/lib/` only after a dependency
-  audit shows it is genuinely RAT-neutral; otherwise keep two implementations.
+- A component shared by NR and LTE belongs in `src/lib/` or
+  `src/platform/` only after a dependency audit shows it is genuinely
+  RAT-neutral; otherwise keep two implementations.
 - Never merge source files or state machines to make directories look
   symmetrical.
 - Document a new shared component's owner and dependencies in this record.

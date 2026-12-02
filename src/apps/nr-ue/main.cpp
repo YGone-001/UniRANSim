@@ -18,7 +18,7 @@
 #include <lib/app/cli_cmd.hpp>
 #include <lib/app/proc_table.hpp>
 #include <lib/app/ue_ctl.hpp>
-#include <nr/ue/tun/naming.hpp>
+#include <platform/tun/naming.hpp>
 #include <nr/ue/ue.hpp>
 #include <utils/common.hpp>
 #include <utils/concurrent_map.hpp>
@@ -188,7 +188,7 @@ static nr::ue::UeConfig *ReadConfigYaml()
         // This is the prefix the shared allocator appends an index to, so it has to satisfy
         // the same rules there. Checked here as well, so a bad name fails at startup rather
         // than when a PDU session is brought up.
-        const std::string reason = nr::ue::tun::InterfacePrefixError(*result->tunName);
+        const std::string reason = platform::tun::InterfacePrefixError(*result->tunName);
         if (!reason.empty())
             throw std::runtime_error("Field 'tunName' is not usable: " + reason);
     }
@@ -199,7 +199,7 @@ static nr::ue::UeConfig *ReadConfigYaml()
     if (yaml::HasField(config, "nsNamePrefix"))
     {
         result->nsNamePrefix = yaml::GetString(config, "nsNamePrefix", 1, 64);
-        const std::string reason = nr::ue::tun::NamespaceNameError(*result->nsNamePrefix);
+        const std::string reason = platform::tun::NamespaceNameError(*result->nsNamePrefix);
         if (!reason.empty())
             throw std::runtime_error("Field 'nsNamePrefix' is not usable: " + reason);
     }

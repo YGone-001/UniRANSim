@@ -22,7 +22,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-namespace nr::ue::tun
+namespace platform::tun
 {
 namespace
 {
@@ -194,4 +194,4 @@ void ResetTunEnvironmentForTesting()
     MutableEnv() = RealEnvironment();
 }
 
-} // namespace nr::ue::tun
+} // namespace platform::tun

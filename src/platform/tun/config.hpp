@@ -10,8 +10,12 @@
 
 #include <string>
 
-namespace nr::ue::tun
+namespace platform::tun
 {
+
+// The platform owns namespace cleanup but installs no application-lifecycle hook. A caller
+// that creates namespaces must arrange CleanupAllOwnedNamespaces() on shutdown; the NR UE
+// adapter registers it through app::RunAtExit. The LTE caller uses no namespace.
 
 // Creates a TUN device named <ifPrefix><index>, or throws with the reason it could not. When
 // useNamespace is set, the device is placed in a network namespace created by this very call;
@@ -27,4 +31,4 @@ void ConfigureTun(const std::string &tunName, const std::string &ipAddr, const s
 // owns is left alone, and calling this twice is harmless.
 void CleanupTun(const std::string &tunName, const std::string &nsName, bool useNamespace);
 
-} // namespace nr::ue::tun
+} // namespace platform::tun

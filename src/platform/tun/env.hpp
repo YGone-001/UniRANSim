@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace nr::ue::tun
+namespace platform::tun
 {
 
 // A process invocation as an argument vector. The shared TUN code never builds a shell
@@ -87,4 +87,4 @@ void SetTunEnvironmentForTesting(const TunEnvironment &env);
 // Test seam. Restores the real environment. Tests only.
 void ResetTunEnvironmentForTesting();
 
-} // namespace nr::ue::tun
+} // namespace platform::tun

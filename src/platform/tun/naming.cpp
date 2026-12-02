@@ -11,7 +11,7 @@
 #include <cctype>
 #include <cstring>
 
-namespace nr::ue::tun
+namespace platform::tun
 {
 namespace
 {
@@ -146,4 +146,4 @@ bool CopyInterfaceName(char *dest, std::size_t destSize, const std::string &name
     return true;
 }
 
-} // namespace nr::ue::tun
+} // namespace platform::tun

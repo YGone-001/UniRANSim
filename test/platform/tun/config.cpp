@@ -11,26 +11,26 @@
 #include <vector>
 
 #include <ext/doctest/doctest.h>
-#include <test/ue/tun/fake_environment.hpp>
-#include <nr/ue/tun/config.hpp>
-#include <nr/ue/tun/naming.hpp>
-#include <nr/ue/tun/ownership.hpp>
+#include <test/platform/tun/fake_environment.hpp>
+#include <platform/tun/config.hpp>
+#include <platform/tun/naming.hpp>
+#include <platform/tun/ownership.hpp>
 #include <utils/libc_error.hpp>
 
-using nr::ue::tun::AllocateTun;
-using nr::ue::tun::CleanupAllOwnedNamespaces;
-using nr::ue::tun::CleanupTun;
-using nr::ue::tun::CommandArgs;
-using nr::ue::tun::CommandResult;
-using nr::ue::tun::ConfigureTun;
-using nr::ue::tun::FindNamespaceRecord;
-using nr::ue::tun::NamespaceIdentity;
-using nr::ue::tun::NamespaceOwnership;
-using nr::ue::tun::NamespaceRecord;
-using nr::ue::tun::NamespaceRecordCount;
-using nr::ue::tun::RecordNamespace;
+using platform::tun::AllocateTun;
+using platform::tun::CleanupAllOwnedNamespaces;
+using platform::tun::CleanupTun;
+using platform::tun::CommandArgs;
+using platform::tun::CommandResult;
+using platform::tun::ConfigureTun;
+using platform::tun::FindNamespaceRecord;
+using platform::tun::NamespaceIdentity;
+using platform::tun::NamespaceOwnership;
+using platform::tun::NamespaceRecord;
+using platform::tun::NamespaceRecordCount;
+using platform::tun::RecordNamespace;
 
-using ue_tun_test::FakeHost;
+using platform_tun_test::FakeHost;
 
 namespace
 {
@@ -72,7 +72,7 @@ bool Contains(const CommandArgs &args, const std::string &value)
 
 } // namespace
 
-TEST_CASE("ue/tun/config: allocation picks the first free generated name and creates exactly one device")
+TEST_CASE("platform/tun/config: allocation picks the first free generated name and creates exactly one device")
 {
     FakeHost host;
     host.interfaces = {"lo", "eno1", "x12tun0"};
@@ -86,7 +86,7 @@ TEST_CASE("ue/tun/config: allocation picks the first free generated name and cre
     CHECK(close(fd) == 0);
 }
 
-TEST_CASE("ue/tun/config: the historical LTE and NR prefixes still produce their historical names")
+TEST_CASE("platform/tun/config: the historical LTE and NR prefixes still produce their historical names")
 {
     FakeHost host;
 
@@ -102,7 +102,7 @@ TEST_CASE("ue/tun/config: the historical LTE and NR prefixes still produce their
     CHECK(close(fd) == 0);
 }
 
-TEST_CASE("ue/tun/config: an unusable prefix is refused before anything is created")
+TEST_CASE("platform/tun/config: an unusable prefix is refused before anything is created")
 {
     FakeHost host;
 
@@ -120,7 +120,7 @@ TEST_CASE("ue/tun/config: an unusable prefix is refused before anything is creat
     }
 }
 
-TEST_CASE("ue/tun/config: an exhausted prefix is refused without creating a device")
+TEST_CASE("platform/tun/config: an exhausted prefix is refused without creating a device")
 {
     FakeHost host;
     const std::string prefix = std::string(14, 'p');
@@ -147,7 +147,7 @@ TEST_CASE("ue/tun/config: an exhausted prefix is refused without creating a devi
     }
 }
 
-TEST_CASE("ue/tun/config: an interface-enumeration failure is refused and creates nothing")
+TEST_CASE("platform/tun/config: an interface-enumeration failure is refused and creates nothing")
 {
     FakeHost host;
     host.enumerationFails = true;
@@ -159,7 +159,7 @@ TEST_CASE("ue/tun/config: an interface-enumeration failure is refused and create
     CHECK(host.commands.empty());
 }
 
-TEST_CASE("ue/tun/config: a failed device creation leaves nothing behind")
+TEST_CASE("platform/tun/config: a failed device creation leaves nothing behind")
 {
     FakeHost host;
     host.deviceCreationFails = true;
@@ -171,7 +171,7 @@ TEST_CASE("ue/tun/config: a failed device creation leaves nothing behind")
     CHECK(FakeHost::OpenFdCount() == before);
 }
 
-TEST_CASE("ue/tun/config: an existing namespace is rejected and left completely untouched")
+TEST_CASE("platform/tun/config: an existing namespace is rejected and left completely untouched")
 {
     FakeHost host;
     host.AddNamespace(kExternal, 4242, /*onlyLoopback=*/true);
@@ -189,7 +189,7 @@ TEST_CASE("ue/tun/config: an existing namespace is rejected and left completely 
     CHECK(FakeHost::OpenFdCount() == before);
 }
 
-TEST_CASE("ue/tun/config: an occupied namespace is rejected just like an empty one")
+TEST_CASE("platform/tun/config: an occupied namespace is rejected just like an empty one")
 {
     FakeHost host;
     host.AddNamespace(kExternal, 4242, /*onlyLoopback=*/false);
@@ -200,7 +200,7 @@ TEST_CASE("ue/tun/config: an occupied namespace is rejected just like an empty o
     CHECK(host.namespaces.count(kExternal) == 1);
 }
 
-TEST_CASE("ue/tun/config: a namespace that cannot be inspected is left untouched")
+TEST_CASE("platform/tun/config: a namespace that cannot be inspected is left untouched")
 {
     FakeHost host;
     host.namespaceStateUnreadable = true;
@@ -214,7 +214,7 @@ TEST_CASE("ue/tun/config: a namespace that cannot be inspected is left untouched
     CHECK(FakeHost::OpenFdCount() == before);
 }
 
-TEST_CASE("ue/tun/config: a namespace created for a new device is put on the books as created here")
+TEST_CASE("platform/tun/config: a namespace created for a new device is put on the books as created here")
 {
     FakeHost host;
     AppearOnCreate(host);
@@ -231,7 +231,7 @@ TEST_CASE("ue/tun/config: a namespace created for a new device is put on the boo
     CHECK(host.createdDevices == std::vector<std::string>{name});
 }
 
-TEST_CASE("ue/tun/config: a failed setup after namespace creation rolls back only what this invocation created")
+TEST_CASE("platform/tun/config: a failed setup after namespace creation rolls back only what this invocation created")
 {
     FakeHost host;
     host.AddNamespace(kExternal, 4242);  // somebody else's namespace, must survive untouched
@@ -264,7 +264,7 @@ TEST_CASE("ue/tun/config: a failed setup after namespace creation rolls back onl
     CHECK(FakeHost::OpenFdCount() == before);
 }
 
-TEST_CASE("ue/tun/config: a namespace whose creation fails is not registered and nothing is deleted")
+TEST_CASE("platform/tun/config: a namespace whose creation fails is not registered and nothing is deleted")
 {
     FakeHost host;
     host.commandStatus = 1;
@@ -277,7 +277,7 @@ TEST_CASE("ue/tun/config: a namespace whose creation fails is not registered and
     CHECK(FakeHost::OpenFdCount() == before);
 }
 
-TEST_CASE("ue/tun/config: an unsafe namespace name is refused before any process is started")
+TEST_CASE("platform/tun/config: an unsafe namespace name is refused before any process is started")
 {
     FakeHost host;
 
@@ -300,7 +300,7 @@ TEST_CASE("ue/tun/config: an unsafe namespace name is refused before any process
     }
 }
 
-TEST_CASE("ue/tun/config: a refused name is never echoed back and the message stays short")
+TEST_CASE("platform/tun/config: a refused name is never echoed back and the message stays short")
 {
     FakeHost host;
     const std::string hostile = std::string{"x; "} + std::string(4000, 'A');
@@ -320,7 +320,7 @@ TEST_CASE("ue/tun/config: a refused name is never echoed back and the message st
     }
 }
 
-TEST_CASE("ue/tun/config: every command is an argument vector and a name cannot change its structure")
+TEST_CASE("platform/tun/config: every command is an argument vector and a name cannot change its structure")
 {
     FakeHost host;
     AppearOnCreate(host);
@@ -355,7 +355,7 @@ TEST_CASE("ue/tun/config: every command is an argument vector and a name cannot 
     CHECK(mentionsDevice > 0);
 }
 
-TEST_CASE("ue/tun/config: a simulated cleanup of an externally owned loopback-only namespace issues zero deletes")
+TEST_CASE("platform/tun/config: a simulated cleanup of an externally owned loopback-only namespace issues zero deletes")
 {
     FakeHost host;
     host.AddNamespace(kExternal, 4242, /*onlyLoopback=*/true);
@@ -372,7 +372,7 @@ TEST_CASE("ue/tun/config: a simulated cleanup of an externally owned loopback-on
     CHECK(host.namespaces.at(kExternal).onlyLoopback);
 }
 
-TEST_CASE("ue/tun/config: cleanup deletes its own namespace once and is idempotent")
+TEST_CASE("platform/tun/config: cleanup deletes its own namespace once and is idempotent")
 {
     FakeHost host;
     host.AddNamespace(kOwned, 9090);
@@ -387,7 +387,7 @@ TEST_CASE("ue/tun/config: cleanup deletes its own namespace once and is idempote
     CHECK(NamespaceRecordCount() == 0);
 }
 
-TEST_CASE("ue/tun/config: cleanup refuses an unusable name without running anything")
+TEST_CASE("platform/tun/config: cleanup refuses an unusable name without running anything")
 {
     FakeHost host;
     CHECK_THROWS_AS(CleanupTun("a b", kOwned, true), LibError);
@@ -395,7 +395,7 @@ TEST_CASE("ue/tun/config: cleanup refuses an unusable name without running anyth
     CHECK(host.commands.empty());
 }
 
-TEST_CASE("ue/tun/config: a namespace that is no longer the one created is never configured")
+TEST_CASE("platform/tun/config: a namespace that is no longer the one created is never configured")
 {
     FakeHost host;
     host.AddNamespace(kOwned, 1111);
@@ -405,7 +405,7 @@ TEST_CASE("ue/tun/config: a namespace that is no longer the one created is never
     CHECK(host.commands.empty());
 }
 
-TEST_CASE("ue/tun/config: configuration refuses a namespace this invocation does not own")
+TEST_CASE("platform/tun/config: configuration refuses a namespace this invocation does not own")
 {
     FakeHost host;
     host.AddNamespace(kExternal, 4242);
@@ -414,7 +414,7 @@ TEST_CASE("ue/tun/config: configuration refuses a namespace this invocation does
     CHECK(host.commands.empty());
 }
 
-TEST_CASE("ue/tun/config: two lifetimes cannot both take the same namespace")
+TEST_CASE("platform/tun/config: two lifetimes cannot both take the same namespace")
 {
     FakeHost host;
     AppearOnCreate(host);
@@ -434,7 +434,7 @@ TEST_CASE("ue/tun/config: two lifetimes cannot both take the same namespace")
     CHECK(host.DeleteCount() == 1);
 }
 
-TEST_CASE("ue/tun/config: an unusable interface name is refused by the shared configuration entry point")
+TEST_CASE("platform/tun/config: an unusable interface name is refused by the shared configuration entry point")
 {
     FakeHost host;
 
@@ -447,7 +447,7 @@ TEST_CASE("ue/tun/config: an unusable interface name is refused by the shared co
     }
 }
 
-TEST_CASE("ue/tun/config: configuration refuses a bad address or netmask before touching anything")
+TEST_CASE("platform/tun/config: configuration refuses a bad address or netmask before touching anything")
 {
     FakeHost host;
 
@@ -457,7 +457,7 @@ TEST_CASE("ue/tun/config: configuration refuses a bad address or netmask before 
     CHECK(host.commands.empty());
 }
 
-TEST_CASE("ue/tun/config: the LTE path allocates a device without creating or deleting any namespace")
+TEST_CASE("platform/tun/config: the LTE path allocates a device without creating or deleting any namespace")
 {
     FakeHost host;
     host.interfaces = {"lo", "eno1", "ogstun", "ogstun1"};

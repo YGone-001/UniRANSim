@@ -49,4 +49,4 @@ target_link_libraries(lte-enb-lib PUBLIC common-lib lte-security lte-rrc-runtime
 
 add_library(lte-ue-lib ${LTE_UE_HDR_FILES} ${LTE_UE_SRC_FILES})
 target_compile_options(lte-ue-lib PRIVATE -Wall -Wextra -pedantic)
-target_link_libraries(lte-ue-lib PUBLIC common-lib lte-security lte-enb-lib lte-radio-link ue lte-tft)
+target_link_libraries(lte-ue-lib PUBLIC common-lib lte-security lte-enb-lib lte-radio-link tun-platform lte-tft)

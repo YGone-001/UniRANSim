@@ -16,7 +16,7 @@
 #include <unistd.h>
 
 #include <lte/common/user-plane/ip_packet.hpp>
-#include <nr/ue/tun/tun.hpp>
+#include <platform/tun/config.hpp>
 
 namespace lte::ue
 {
@@ -54,16 +54,26 @@ TunDevice::TunDevice(const TunConfig &config, const std::array<uint8_t, 4> &ipv4
     if (ipv4Address == std::array<uint8_t, 4>{})
         throw std::runtime_error("Cannot create LTE TUN with a zero IPv4 address");
 
-    std::string error;
-    m_fd = nr::ue::tun::TunAllocate(config.namePrefix.c_str(), m_name, {}, false, error);
-    if (m_fd < 0)
-        throw std::runtime_error("LTE TUN allocation failed: " + error);
+    try
+    {
+        m_fd = platform::tun::AllocateTun(config.namePrefix.c_str(), m_name, {}, false);
+    }
+    catch (const std::exception &e)
+    {
+        throw std::runtime_error("LTE TUN allocation failed: " + std::string(e.what()));
+    }
 
     try
     {
-        if (!nr::ue::tun::TunConfigure(m_name, Ipv4ToString(ipv4Address), "255.255.255.255", config.mtu, {}, false,
-                                       false, error))
-            throw std::runtime_error("LTE TUN configuration failed: " + error);
+        try
+        {
+            platform::tun::ConfigureTun(m_name, Ipv4ToString(ipv4Address), "255.255.255.255", config.mtu, {}, false,
+                                        false);
+        }
+        catch (const std::exception &e)
+        {
+            throw std::runtime_error("LTE TUN configuration failed: " + std::string(e.what()));
+        }
         const int flags = fcntl(m_fd, F_GETFL, 0);
         if (flags < 0 || fcntl(m_fd, F_SETFL, flags | O_NONBLOCK) < 0)
             throw std::runtime_error("Unable to make LTE TUN non-blocking");

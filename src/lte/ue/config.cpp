@@ -15,7 +15,7 @@
 #include <cstdio>
 #include <stdexcept>
 
-#include <nr/ue/tun/naming.hpp>
+#include <platform/tun/naming.hpp>
 #include <utils/yaml_utils.hpp>
 #include <utils/octet_string.hpp>
 #include <yaml-cpp/yaml.h>
@@ -70,7 +70,7 @@ void ValidateTunNamePrefix(const std::string &name)
 {
     // The shared allocator appends an index to this and measures the result against IFNAMSIZ,
     // so the prefix is held to the same rules here rather than only at allocation time.
-    const std::string reason = nr::ue::tun::InterfacePrefixError(name);
+    const std::string reason = platform::tun::InterfacePrefixError(name);
     if (!reason.empty())
         throw std::runtime_error("Field 'tun.namePrefix' is not usable: " + reason);
 }
