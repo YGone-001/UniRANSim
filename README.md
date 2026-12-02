@@ -63,16 +63,17 @@ remain deferred; see the capability truth in `AGENTS.md`.
 
 | Area | Status | Notes |
 |---|---|---|
-| NR gNB/UE core procedures | Implemented | Upstream UERANSIM behaviour, simulated radio |
-| LTE Attach/Detach/Service Request over SRB1 | Accepted | Production UE, real EPS registration evidence |
-| LTE default and dedicated bearers | Accepted | TFT, ordered restoration, QoS identity |
-| LTE DRB user plane (PDCP/RLC AM/GTP-U/TUN) | Accepted | Multi-process end-to-end acceptance |
-| LTE ECM-IDLE paging restoration | Accepted | Real PCCH paging and Service Request |
-| LTE 512-UE isolated scalability | Accepted | Isolated EPC; separate 256-UE shared-EPC campaign |
+| NR gNB/UE core procedures | Production-integrated (partially unit-tested) | Upstream UERANSIM v3.3.0 behaviour; UE NAS unit-tested (48 cases), gNB has 0 automated tests and no recorded live 5GC run |
+| NR user plane (TUN <-> RLS UDP <-> N3 GTP-U) | Production-integrated (IPv4 only, no PDCP/RLC) | Transports raw IPv4 over UDP RLS; `nr-rlc` is source-only and NR PDCP is unimplemented |
+| LTE Attach/Detach/Service Request over SRB1 | Accepted | Real Open5GS Attach/Detach/user plane on historical SHA; multi-process verified on current baseline |
+| LTE default and dedicated bearers | Accepted (IPv4 only) | TFT, ordered restoration, QoS identity metadata; bearer modify not wired in UE loop |
+| LTE DRB user plane (PDCP/RLC AM/GTP-U/TUN) | Accepted (IPv4 only) | Multi-process end-to-end acceptance; IPv6/IPv4v6 unimplemented |
+| LTE ECM-IDLE paging restoration | Accepted | Real PCCH paging and Service Request (multi-process verified) |
+| LTE 512-UE isolated scalability | Accepted (historical SHA) | Accepted on isolated EPC prior to library split; not re-run after refactorings |
 | LTE S1 handover (isolated simulator) | Implemented, bounded | Stops at the isolated core-path boundary |
 | Live S1 handover with a real MME/eNB | Deferred | Capability flags remain false |
 | AS security mode activation in a live carrier | Partial | Codec and procedure present; no live RRC carrier |
-| Single-UE 1 Gbps | Not achieved | Highest accepted result remains below the target |
+| Single-UE 1 Gbps | Not achieved | Legacy shared-EPC path reached 941/947 Mbps (PGW-U ceiling); Uu+PDCP+RLC isolated 144/154 Mbps |
 | UE TUN scheduling runtime validation | Deferred | Blocked on host co-tenancy, not hardware capacity |
 | Physical layer | Not implemented | Radio is simulated, never RF |
 
@@ -92,7 +93,7 @@ src/
 ├── lte/                  LTE implementation
 │   ├── enb/
 │   ├── ue/
-│   └── common/           RRC, RRC runtime, security, radio link, user plane, TFT
+│   └── common/           Identity, RRC, RRC runtime, security, radio link, user plane, TFT
 ├── asn/                  Generated and hand-maintained ASN.1 codecs
 ├── lib/                  Shared RAT-neutral infra (`common-*`) and NR libs (`nr-*`)
 ├── utils/                Configuration, logging, utility code
@@ -201,6 +202,8 @@ sudo unshare --net -- bash -c '
 |---|---|
 | Source tree and ownership | `docs/architecture/source-tree.md` |
 | Library dependency boundaries | `docs/architecture/library-dependency-boundaries.md` |
+| Product capability matrix | `docs/architecture/product-capability-matrix.md` |
+| Product development roadmap | `docs/architecture/product-development-roadmap.md` |
 | Architecture records | `docs/architecture/` |
 | Protocol records | `docs/protocols/` |
 | User-plane records | `docs/user-plane/` |

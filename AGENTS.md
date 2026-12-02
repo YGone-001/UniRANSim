@@ -1525,6 +1525,10 @@ demonstrated inconsistency.
 
 ## Current capability truth
 
+The maintained dual-RAT capability baseline and prioritized backlog live in
+`docs/architecture/product-capability-matrix.md` and
+`docs/architecture/product-development-roadmap.md`.
+
 Capabilities are earned by code and tests; no switch, configuration or message
 sets one. Current values:
 
