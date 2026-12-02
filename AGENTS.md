@@ -694,6 +694,29 @@ namespace ownership and cleanup.
   implementation edge, an identity-to-node edge or a TUN-platform-to-RAT edge.
   It runs in every configure, including CI.
 
+## Common infrastructure and RAT library boundaries
+
+Monolithic `common-lib` is retired; `src/lib/CMakeLists.txt` owns explicit,
+non-overlapping source lists for RAT-neutral targets (`common-crypto`,
+`common-udp`, `common-sctp`, `common-asn-utils`, `common-app`) and NR-exclusive
+targets (`nr-app`, `nr-ngap`, `nr-rrc`, `nr-nas`, `nr-rls`, `nr-rlc`).
+
+- `UNIRANSIM_BUILD_LTE` and `UNIRANSIM_BUILD_NR` both default to `ON`.
+  LTE-only (`UNIRANSIM_BUILD_NR=OFF`) builds `lte-enb` and `lte-ue` without
+  `asn-ngap`, `asn-rrc`, `ue`, `gnb` or any `nr-*` target; NR-only
+  (`UNIRANSIM_BUILD_LTE=OFF`) builds `nr-gnb`, `nr-ue` and `nr-cli` without
+  `asn-lte-rrc` or any `lte-*` target. Combined `nr-tests` requires both `ON`.
+- Never reintroduce `common-lib` or a `GLOB_RECURSE` across mixed-RAT code in
+  `src/lib/`, and never place RAT-specific headers or protocol state into a
+  `common-*` target.
+- `cmake/ArchitectureGate.cmake` enforces these boundaries on every CMake
+  configure, including generator expressions (`$<LINK_ONLY:...>`), aliases,
+  `INTERFACE_LIBRARY` and imported targets. Gate regression tests live in
+  `tools/tests/test_architecture_gate.py`.
+- Any newly added first-party library target must be added to
+  `UNIRANSIM_COVERAGE` in `CMakeLists.txt`. See
+  `docs/architecture/library-dependency-boundaries.md`.
+
 ## LTE RLC AM entity and bearer
 
 `lte_am.{hpp,cpp}` is the entity, `rlc_am.{hpp,cpp}` the codec;

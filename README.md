@@ -94,7 +94,7 @@ src/
 │   ├── ue/
 │   └── common/           RRC, RRC runtime, security, radio link, user plane, TFT
 ├── asn/                  Generated and hand-maintained ASN.1 codecs
-├── lib/                  Shared protocol and platform libraries
+├── lib/                  Shared RAT-neutral infra (`common-*`) and NR libs (`nr-*`)
 ├── utils/                Configuration, logging, utility code
 ├── ext/                  Vendored third-party libraries
 └── integrations/devbnd/  Developer binder integration
@@ -133,6 +133,8 @@ cmake --build cmake-build-release --parallel
 
 Build options:
 
+- `UNIRANSIM_BUILD_LTE=ON|OFF` and `UNIRANSIM_BUILD_NR=ON|OFF` select which RAT
+  stacks and executables are built (both `ON` by default; `nr-tests` requires both).
 - `UNIRANSIM_SANITIZE=address,undefined` builds with sanitizers.
 - `UNIRANSIM_COVERAGE=ON` instruments the first-party libraries for coverage.
 - The legacy `UERANSIM_SANITIZE` and `UERANSIM_COVERAGE` names are accepted as
@@ -198,6 +200,7 @@ sudo unshare --net -- bash -c '
 | Topic | Location |
 |---|---|
 | Source tree and ownership | `docs/architecture/source-tree.md` |
+| Library dependency boundaries | `docs/architecture/library-dependency-boundaries.md` |
 | Architecture records | `docs/architecture/` |
 | Protocol records | `docs/protocols/` |
 | User-plane records | `docs/user-plane/` |

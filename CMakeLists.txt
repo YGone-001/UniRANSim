@@ -83,50 +83,7 @@ if (UNIRANSIM_BUILD_LTE)
     add_subdirectory(src/lte)
 endif ()
 
-# Architecture gate: the CMake target graph, not a source-text search, enforces the
-# dependency direction. It runs on every configure and therefore in every CI job.
-function(uniransim_require_no_target_dependency root forbidden)
-    set(_pending "${root}")
-    set(_visited "")
-    while (_pending)
-        list(POP_FRONT _pending _target)
-        if (_target STREQUAL "${forbidden}")
-            message(FATAL_ERROR "Architecture violation: '${root}' must not depend on '${forbidden}'")
-        endif ()
-        if (_target IN_LIST _visited)
-            continue()
-        endif ()
-        list(APPEND _visited "${_target}")
-        if (TARGET "${_target}")
-            foreach (_property LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
-                get_target_property(_deps "${_target}" ${_property})
-                if (_deps)
-                    foreach (_dep IN LISTS _deps)
-                        if (NOT _dep MATCHES "^\\$<")
-                            list(APPEND _pending "${_dep}")
-                        endif ()
-                    endforeach ()
-                endif ()
-            endforeach ()
-        endif ()
-    endwhile ()
-endfunction()
-
-if (TARGET lte-ue-lib)
-    uniransim_require_no_target_dependency(lte-ue-lib lte-enb-lib)
-    uniransim_require_no_target_dependency(lte-ue-lib ue)
-endif ()
-if (TARGET lte-enb-lib)
-    uniransim_require_no_target_dependency(lte-enb-lib lte-ue-lib)
-endif ()
-if (TARGET lte-identity)
-    uniransim_require_no_target_dependency(lte-identity lte-ue-lib)
-    uniransim_require_no_target_dependency(lte-identity lte-enb-lib)
-endif ()
-uniransim_require_no_target_dependency(tun-platform ue)
-uniransim_require_no_target_dependency(tun-platform gnb)
-uniransim_require_no_target_dependency(tun-platform lte-ue-lib)
-uniransim_require_no_target_dependency(tun-platform lte-enb-lib)
+include(cmake/ArchitectureGate.cmake)
 
 #################### GNB & UE EXECUTABLES ####################
 
@@ -168,6 +125,86 @@ if (UNIRANSIM_BUILD_LTE)
     target_compile_options(lte-ue PRIVATE -Wall -Wextra -pedantic)
     target_link_libraries(lte-ue PRIVATE pthread lte-ue-lib)
 endif ()
+
+
+#################### ARCHITECTURE REGRESSION GATE ####################
+if (TARGET common-lib)
+    message(FATAL_ERROR "Architecture violation: monolithic 'common-lib' must not exist")
+endif ()
+
+set(_uniransim_shared_targets
+    utils
+    tun-platform
+    common-crypto
+    common-udp
+    common-sctp
+    common-asn-utils
+    common-app
+)
+set(_uniransim_nr_targets
+    gnb
+    ue
+    nr-gnb
+    nr-ue
+    nr-cli
+    asn-ngap
+    asn-rrc
+    nr-ngap
+    nr-rrc
+    nr-nas
+    nr-rls
+    nr-rlc
+    nr-app
+)
+set(_uniransim_lte_targets
+    lte-enb
+    lte-ue
+    lte-enb-lib
+    lte-ue-lib
+    lte-identity
+    lte-security
+    lte-rrc-runtime
+    lte-rrc
+    lte-radio-link
+    lte-tft
+    lte-user-plane-common
+    asn-lte-rrc
+)
+
+# Shared infrastructure must not depend on either RAT's node or protocol targets.
+foreach (_shared IN LISTS _uniransim_shared_targets)
+    foreach (_rat_target IN LISTS _uniransim_nr_targets _uniransim_lte_targets)
+        uniransim_require_no_target_dependency(${_shared} ${_rat_target})
+    endforeach ()
+endforeach ()
+
+# LTE targets must not depend on NR node or NR protocol/codec targets.
+foreach (_lte_target IN LISTS _uniransim_lte_targets)
+    foreach (_nr_target IN LISTS _uniransim_nr_targets)
+        uniransim_require_no_target_dependency(${_lte_target} ${_nr_target})
+    endforeach ()
+endforeach ()
+
+# NR targets must not depend on LTE node or LTE protocol/codec targets.
+foreach (_nr_target IN LISTS _uniransim_nr_targets)
+    foreach (_lte_target IN LISTS _uniransim_lte_targets)
+        uniransim_require_no_target_dependency(${_nr_target} ${_lte_target})
+    endforeach ()
+endforeach ()
+
+# CLI must not pull in NR node implementations or protocol codecs.
+foreach (_cli_forbidden IN ITEMS gnb ue asn-ngap asn-rrc nr-ngap nr-rrc nr-nas nr-rls nr-rlc)
+    uniransim_require_no_target_dependency(nr-cli ${_cli_forbidden})
+endforeach ()
+
+# Intra-LTE node and identity boundaries.
+uniransim_require_no_target_dependency(lte-ue lte-enb-lib)
+uniransim_require_no_target_dependency(lte-ue-lib lte-enb-lib)
+uniransim_require_no_target_dependency(lte-enb lte-ue-lib)
+uniransim_require_no_target_dependency(lte-enb-lib lte-ue-lib)
+uniransim_require_no_target_dependency(lte-identity lte-ue-lib)
+uniransim_require_no_target_dependency(lte-identity lte-enb-lib)
+uniransim_require_no_target_dependency(lte-identity asn-lte-rrc)
 
 #################### TEST EXECUTABLE ####################
 # Built by default so the tests cannot rot, but it is not part of what `make build` installs.

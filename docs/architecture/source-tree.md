@@ -82,46 +82,52 @@ lives in `lte/common/radio-link/` and keeps the same target and behaviour.
 
 | Target | Sources | Public dependencies |
 |---|---|---|
-| `gnb` | `src/nr/gnb` | `asn-ngap`, `asn-rrc`, `common-lib` |
-| `ue` | `src/nr/ue` | `common-lib`, `tun-platform` |
+| `gnb` | `src/nr/gnb` | `utils`, `common-app`, `common-asn-utils`, `common-sctp`, `common-udp`, `nr-app`, `nr-nas`, `nr-ngap`, `nr-rrc`, `nr-rls`, `asn-ngap`, `asn-rrc` |
+| `ue` | `src/nr/ue` | `utils`, `common-app`, `common-asn-utils`, `common-crypto`, `common-udp`, `nr-app`, `nr-nas`, `nr-rrc`, `nr-rls`, `asn-rrc`, `tun-platform` |
+| `nr-app` | `src/lib/app/{cli_cmd,monitor,ue_ctl}` | `utils` |
+| `nr-ngap` | `src/lib/asn/{ngap,ngap_msg}` | `common-asn-utils`, `asn-ngap`, `utils` |
+| `nr-rrc` | `src/lib/asn/rrc`, `src/lib/rrc` | `common-asn-utils`, `asn-rrc`, `utils` |
+| `nr-nas` | `src/lib/nas` | `utils` |
+| `nr-rls` | `src/lib/rls` | `nr-rrc`, `utils` |
+| `nr-rlc` | `src/lib/rlc` | `utils` |
 | `lte-identity` | `src/lte/common/identity` | none |
 | `lte-rrc` | `src/lte/common/rrc` | `asn-lte-rrc`, `asn-asn1c` |
-| `lte-security` | `src/lte/common/security` | `common-lib`, `asn-lte-rrc` |
-| `lte-rrc-runtime` | `src/lte/common/rrc-runtime` | `common-lib`, `asn-lte-rrc`, `lte-security` |
+| `lte-security` | `src/lte/common/security` | `common-crypto`, `utils`, `asn-lte-rrc` |
+| `lte-rrc-runtime` | `src/lte/common/rrc-runtime` | `asn-lte-rrc`, `lte-security` |
 | `lte-radio-link` | `src/lte/common/radio-link` | none |
 | `lte-user-plane-common` | `src/lte/common/user-plane` | none |
 | `lte-tft` | `src/lte/common/tft` | `lte-user-plane-common` |
-| `lte-enb-lib` | `src/lte/enb` | `common-lib`, `lte-identity`, `lte-security`, `lte-rrc-runtime`, `lte-radio-link`, `lte-user-plane-common`, `lte-tft` |
-| `lte-ue-lib` | `src/lte/ue` | `common-lib`, `lte-identity`, `lte-security`, `lte-rrc-runtime`, `lte-radio-link`, `lte-user-plane-common`, `tun-platform`, `lte-tft` |
-| `tun-platform` | `src/platform/tun` | `utils`, `pthread` |
-| `common-lib` | `src/lib` | `utils`, `asn-ngap`, `asn-rrc`, `sctp` |
-| `utils` | `src/utils` | `spdlog` and platform libraries |
+| `lte-enb-lib` | `src/lte/enb` | `utils`, `common-sctp`, `common-udp`, `lte-identity`, `lte-security`, `lte-rrc-runtime`, `lte-radio-link`, `lte-user-plane-common`, `lte-tft` |
+| `lte-ue-lib` | `src/lte/ue` | `utils`, `common-crypto`, `common-udp`, `lte-identity`, `lte-security`, `lte-rrc-runtime`, `lte-radio-link`, `lte-user-plane-common`, `tun-platform`, `lte-tft` |
+| `common-crypto` | `src/lib/crypt` | `utils` (`PRIVATE ext`) |
+| `common-udp` | `src/lib/udp` | `utils` |
+| `common-sctp` | `src/lib/sctp` | `utils` (`PRIVATE sctp`) |
+| `common-asn-utils` | `src/lib/asn/utils` | `utils`, `asn-asn1c` |
+| `common-app` | `src/lib/app/{base_app,cli_base,proc_table}` | `utils`, `common-udp` |
+| `tun-platform` | `src/platform/tun` | `PRIVATE utils pthread` |
+| `utils` | `src/utils` | `ext` (spdlog, yaml-cpp and platform utilities) |
 | `ext` | `src/ext` | vendored libraries |
 
 Executables are `nr-gnb`, `nr-ue`, `nr-cli`, `lte-enb`, `lte-ue` and
 `libdevbnd.so`. Their names describe node roles and remain stable.
 
-## Known dependency coupling
+## Dependency boundary status
 
-The reorganizations did not split libraries merely to obtain symmetry. The
-remaining coupling and the two removed couplings are recorded here rather than
-hidden:
+Monolithic `common-lib` has been split into RAT-neutral infrastructure
+libraries (`common-crypto`, `common-udp`, `common-sctp`, `common-asn-utils`,
+`common-app`) and NR-exclusive libraries (`nr-app`, `nr-ngap`, `nr-rrc`,
+`nr-nas`, `nr-rls`, `nr-rlc`). See
+`docs/architecture/library-dependency-boundaries.md` for the complete target
+graph and standalone `UNIRANSIM_BUILD_LTE` / `UNIRANSIM_BUILD_NR` modes:
 
-1. **`common-lib` links NR ASN.1.** `src/lib/` contains code used by both RATs,
-   but its link interface includes `asn-ngap` and `asn-rrc`. It is therefore not
-   RAT-neutral. LTE libraries that link `common-lib` inherit those codecs.
-   Splitting `common-lib` requires a dependency audit and is not justified by
-   this layout change alone.
-2. **`lte-ue-lib` no longer links the NR `ue` library.** The former TUN
-   dependency is gone: both RATs consume `tun-platform`. This is the expected
-   end state, not a remaining coupling.
-3. **`lte-ue-lib` no longer links `lte-enb-lib`.** The PLMN type and codec are
-   owned by `lte-identity`; both LTE nodes include it directly. The eNB keeps
-   `enb::Plmn` as an alias and inline S1AP adapters that translate the identity
-   error to `CodecError`. This is the expected end state.
-
-The remaining `common-lib` coupling is a future evidence-backed split; it must
-not be removed by guesswork.
+1. **LTE builds without NR codecs or nodes.** `lte-ue` and `lte-enb` link only
+   LTE targets, `common-*`, `tun-platform`, `utils`, `ext`, `asn-lte-rrc` and
+   `asn-asn1c`. They no longer link `asn-ngap`, `asn-rrc`, `ue` or `gnb`.
+2. **NR builds without LTE codecs or nodes.** `nr-gnb`, `nr-ue` and `nr-cli`
+   do not link `asn-lte-rrc` or any `lte-*` library.
+3. **`lte-ue-lib` and `lte-enb-lib` remain independent.** Both consume
+   `lte-identity` and `lte-*` shared components directly, and both RATs consume
+   `tun-platform` independently.
 
 ## Platform TUN boundary
 
@@ -161,10 +167,12 @@ not be removed by guesswork.
   reference vectors.
 - The intended target direction is `lte-ue-lib -> lte-identity` and
   `lte-enb-lib -> lte-identity`, with no UE/eNB implementation edge.
-- A configure-time CMake gate walks `LINK_LIBRARIES` and
-  `INTERFACE_LINK_LIBRARIES` and refuses `lte-ue-lib -> lte-enb-lib`,
-  `lte-ue-lib -> ue`, `lte-enb-lib -> lte-ue-lib`, identity-to-node edges and
-  TUN-platform-to-RAT edges. It runs in every configure, including CI.
+- A configure-time CMake gate (`cmake/ArchitectureGate.cmake`) walks
+  `LINK_LIBRARIES` and `INTERFACE_LINK_LIBRARIES` (resolving aliases,
+  `INTERFACE_LIBRARY`, imported targets and generator expressions) and refuses
+  `common-lib`, cross-RAT edges, shared-to-RAT edges, `lte-ue-lib <-> lte-enb-lib`,
+  identity-to-node edges and TUN-platform-to-RAT edges. It runs in every
+  configure, including CI.
 
 ## Test organisation
 
@@ -176,8 +184,8 @@ not be removed by guesswork.
 - `test/lte/identity.cpp` covers PLMN bytes, both MNC lengths, leading zeroes,
   malformed input and the eNB adapter compatibility.
 - `test/lib/`, `test/utils/` and `test/support/` contain shared harness code.
-- `nr-tests` links `common-lib`, `ue`, `ext`, `lte-enb-lib`, `lte-rrc` and
-  `lte-ue-lib`, and includes `src/asn/lte-rrc` and `src/asn/asn1c`.
+- `nr-tests` links `utils`, `ext`, `common-*`, `nr-*`, `ue`, `lte-enb-lib`,
+  `lte-rrc` and `lte-ue-lib`, and includes `src/asn/lte-rrc` and `src/asn/asn1c`.
 - Tests include headers through the tree root (`#include <nr/ue/...>`,
   `#include <lte/...>`), never through a build-directory path.
 
