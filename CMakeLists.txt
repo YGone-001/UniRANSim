@@ -112,23 +112,14 @@ uniransim_require_no_target_dependency(tun-platform lte-enb-lib)
 
 add_executable(nr-gnb src/apps/nr-gnb/main.cpp)
 
-target_link_libraries(nr-gnb pthread)
-
 target_compile_options(nr-gnb PRIVATE -Wall -Wextra -pedantic)
-
-target_link_libraries(nr-gnb asn-rrc)
-target_link_libraries(nr-gnb asn-ngap)
-target_link_libraries(nr-gnb common-lib)
-target_link_libraries(nr-gnb gnb)
+target_link_libraries(nr-gnb PRIVATE pthread gnb common-app nr-app)
 
 #################### UE EXECUTABLE ####################
 
 add_executable(nr-ue src/apps/nr-ue/main.cpp)
-target_link_libraries(nr-ue pthread)
 target_compile_options(nr-ue PRIVATE -Wall -Wextra -pedantic)
-
-target_link_libraries(nr-ue common-lib)
-target_link_libraries(nr-ue ue)
+target_link_libraries(nr-ue PRIVATE pthread ue common-app nr-app)
 
 ###################### IF BINDER ######################
 add_library(devbnd SHARED src/integrations/devbnd/binder.cpp)
@@ -143,20 +134,18 @@ endif ()
 
 #################### CLI EXECUTABLE ####################
 add_executable(nr-cli src/apps/nr-cli/main.cpp)
-target_link_libraries(nr-cli pthread)
 target_compile_options(nr-cli PRIVATE -Wall -Wextra -pedantic)
-
-target_link_libraries(nr-cli common-lib)
+target_link_libraries(nr-cli PRIVATE pthread common-app utils)
 
 #################### LTE ENB EXECUTABLE ####################
 add_executable(lte-enb src/apps/lte-enb/main.cpp)
 target_compile_options(lte-enb PRIVATE -Wall -Wextra -pedantic)
-target_link_libraries(lte-enb pthread lte-enb-lib)
+target_link_libraries(lte-enb PRIVATE pthread lte-enb-lib)
 
 #################### LTE UE EXECUTABLE ####################
 add_executable(lte-ue src/apps/lte-ue/main.cpp)
 target_compile_options(lte-ue PRIVATE -Wall -Wextra -pedantic)
-target_link_libraries(lte-ue pthread lte-ue-lib)
+target_link_libraries(lte-ue PRIVATE pthread lte-ue-lib)
 
 #################### TEST EXECUTABLE ####################
 # Built by default so the tests cannot rot, but it is not part of what `make build` installs.
@@ -171,16 +160,27 @@ if (BUILD_TESTS)
     # absolute path: ctest runs the binary from the build directory, so a path
     # relative to the source tree would not resolve.
     target_compile_definitions(nr-tests PRIVATE UNIRANSIM_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(nr-tests pthread)
     target_compile_options(nr-tests PRIVATE -Wall -Wextra -pedantic)
-    target_link_libraries(nr-tests common-lib)
-    target_link_libraries(nr-tests ue)
-    target_link_libraries(nr-tests ext)
-    target_link_libraries(nr-tests lte-enb-lib)
-    target_link_libraries(nr-tests lte-rrc)
     target_include_directories(nr-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/asn/lte-rrc
                                                 ${CMAKE_CURRENT_SOURCE_DIR}/src/asn/asn1c)
-    target_link_libraries(nr-tests lte-ue-lib)
+    target_link_libraries(nr-tests PRIVATE
+        pthread
+        utils
+        ext
+        common-crypto
+        common-udp
+        common-sctp
+        common-asn-utils
+        common-app
+        nr-app
+        nr-nas
+        nr-rrc
+        nr-rls
+        ue
+        lte-enb-lib
+        lte-rrc
+        lte-ue-lib
+    )
 
     # The deterministic EPC peer for the two-process Attach acceptance. It is a
     # test artifact, never installed, and it links the production eNB bridge and
@@ -189,7 +189,7 @@ if (BUILD_TESTS)
     target_compile_options(lte-uu-attach-peer PRIVATE -Wall -Wextra -pedantic)
     target_include_directories(lte-uu-attach-peer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/asn/lte-rrc
                                                         ${CMAKE_CURRENT_SOURCE_DIR}/src/asn/asn1c)
-    target_link_libraries(lte-uu-attach-peer pthread common-lib ext lte-enb-lib lte-rrc lte-ue-lib)
+    target_link_libraries(lte-uu-attach-peer PRIVATE pthread common-crypto utils ext lte-enb-lib lte-rrc lte-ue-lib)
     add_dependencies(nr-tests lte-uu-attach-peer)
 
     # The deterministic SGW-U/PGW-U user-plane endpoint terminates the real
@@ -198,7 +198,7 @@ if (BUILD_TESTS)
     target_compile_options(lte-uu-sgw-peer PRIVATE -Wall -Wextra -pedantic)
     target_include_directories(lte-uu-sgw-peer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/asn/lte-rrc
                                                       ${CMAKE_CURRENT_SOURCE_DIR}/src/asn/asn1c)
-    target_link_libraries(lte-uu-sgw-peer pthread common-lib utils ext lte-enb-lib lte-ue-lib
+    target_link_libraries(lte-uu-sgw-peer PRIVATE pthread common-udp utils ext lte-enb-lib lte-ue-lib
                           lte-user-plane-common)
     add_dependencies(nr-tests lte-uu-sgw-peer)
 
@@ -207,14 +207,14 @@ if (BUILD_TESTS)
     target_compile_options(lte-uu-user-plane-peer PRIVATE -Wall -Wextra -pedantic)
     target_include_directories(lte-uu-user-plane-peer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/asn/lte-rrc
                                                              ${CMAKE_CURRENT_SOURCE_DIR}/src/asn/asn1c)
-    target_link_libraries(lte-uu-user-plane-peer pthread common-lib utils ext lte-enb-lib lte-rrc lte-ue-lib)
+    target_link_libraries(lte-uu-user-plane-peer PRIVATE pthread common-crypto utils ext lte-enb-lib lte-rrc lte-ue-lib)
     add_dependencies(nr-tests lte-uu-user-plane-peer)
 
     # Real UDP/TCP traffic probe used inside the acceptance network namespaces.
     # It is a test tool, not part of the production stack.
     add_executable(lte-uu-traffic-probe tools/lte-uu-traffic-probe.cpp)
     target_compile_options(lte-uu-traffic-probe PRIVATE -Wall -Wextra -pedantic)
-    target_link_libraries(lte-uu-traffic-probe pthread utils)
+    target_link_libraries(lte-uu-traffic-probe PRIVATE pthread utils)
     add_dependencies(nr-tests lte-uu-traffic-probe)
 
     enable_testing()
@@ -234,19 +234,52 @@ option(BUILD_EXPERIMENTS "Build the offline measurement tools in tools/" OFF)
 if (BUILD_EXPERIMENTS)
     add_executable(lte-downlink-experiment tools/lte-downlink-receive-experiment.cpp)
     target_compile_options(lte-downlink-experiment PRIVATE -Wall -Wextra -pedantic)
-    target_link_libraries(lte-downlink-experiment pthread common-lib lte-ue-lib)
+    target_link_libraries(lte-downlink-experiment PRIVATE pthread common-udp lte-ue-lib lte-enb-lib)
 
     add_executable(lte-socket-buffer-experiment tools/lte-socket-buffer-experiment.cpp)
     target_compile_options(lte-socket-buffer-experiment PRIVATE -Wall -Wextra -pedantic)
-    target_link_libraries(lte-socket-buffer-experiment pthread common-lib lte-enb-lib)
+    target_link_libraries(lte-socket-buffer-experiment PRIVATE pthread common-udp lte-enb-lib)
 endif ()
 
 #################### COVERAGE ####################
 # Only the first-party libraries are instrumented. The generated ASN.1 code and the vendored libraries would dominate
 # the report and slow the build down, and they are not what the tests are written for.
 if (UNIRANSIM_COVERAGE)
-    foreach (target utils common-lib tun-platform lte-identity gnb ue lte-user-plane-common lte-tft lte-radio-link lte-security lte-rrc-runtime lte-enb-lib lte-ue-lib)
-        target_compile_options(${target} PRIVATE --coverage)
-        target_link_options(${target} INTERFACE --coverage)
+    foreach (target
+             utils
+             tun-platform
+             common-crypto
+             common-udp
+             common-sctp
+             common-asn-utils
+             common-app
+             nr-app
+             nr-ngap
+             nr-rrc
+             nr-nas
+             nr-rls
+             nr-rlc
+             gnb
+             ue
+             lte-identity
+             lte-user-plane-common
+             lte-tft
+             lte-radio-link
+             lte-security
+             lte-rrc-runtime
+             lte-enb-lib
+             lte-ue-lib)
+        if (TARGET ${target})
+            target_compile_options(${target} PRIVATE --coverage)
+            target_link_options(${target} INTERFACE --coverage)
+        endif ()
     endforeach ()
+    if (TARGET nr-tests)
+        if (TARGET nr-ngap)
+            add_dependencies(nr-tests nr-ngap)
+        endif ()
+        if (TARGET nr-rlc)
+            add_dependencies(nr-tests nr-rlc)
+        endif ()
+    endif ()
 endif ()
