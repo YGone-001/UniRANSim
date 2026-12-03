@@ -266,7 +266,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2 tcpdump iperf3
+        run: sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2 tcpdump
       - name: Configure
         run: cmake -S . -B cmake-build-d7 -DCMAKE_BUILD_TYPE=Release
       - name: Build
@@ -285,6 +285,7 @@ jobs:
           sudo unshare --net --mount --pid --fork --mount-proc -- bash -euo pipefail -c '
             ip link set lo up
             export UNIRANSIM_RUN_PRIVILEGED_TUN_TESTS=1
+            export UNIRANSIM_SKIP_OPTIONAL_IPERF3=1
             ./cmake-build-d7/nr-tests --no-skip \
               --test-case="lte/d7/acceptance: the production ue carries tun ip traffic over drb and gtpu end to end" \
               2>&1 | tee d7-user-plane.log

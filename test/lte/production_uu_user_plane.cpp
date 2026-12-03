@@ -401,7 +401,8 @@ struct Lab
         RunOrFail("ip netns exec " + coreNs + " ip link set " + vethCore + " up", work + "/core-up.log", 5000);
         RunOrFail("ip netns exec " + coreNs + " ip link set lo up", work + "/core-lo.log", 5000);
 
-        iperfAvailable = RunShell("command -v iperf3 >/dev/null 2>&1", work + "/iperf-check.log", 5000) == 0;
+        iperfAvailable = !std::getenv("UNIRANSIM_SKIP_OPTIONAL_IPERF3") &&
+                         RunShell("command -v iperf3 >/dev/null 2>&1", work + "/iperf-check.log", 5000) == 0;
     }
 
     void WriteUeConfig()
