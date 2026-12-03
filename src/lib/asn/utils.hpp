@@ -30,6 +30,27 @@
 namespace asn
 {
 
+inline const asn_codec_ctx_t *PerDecodeContext()
+{
+#if defined(__SANITIZE_ADDRESS__)
+    constexpr bool addressSanitized = true;
+#elif defined(__has_feature)
+    constexpr bool addressSanitized = __has_feature(address_sanitizer);
+#else
+    constexpr bool addressSanitized = false;
+#endif
+    // asn1c's default guard subtracts two stack addresses. ASan can put
+    // either frame on its fake stack, so that subtraction cannot measure
+    // recursion depth. Keep the sanitizer active and omit the heuristic
+    // for the bounded protocol PDUs decoded by these callers.
+    if constexpr (addressSanitized)
+    {
+        static constexpr asn_codec_ctx_t context{};
+        return &context;
+    }
+    return nullptr;
+}
+
 template <typename T>
 inline T *New()
 {

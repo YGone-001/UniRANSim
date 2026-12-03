@@ -34,7 +34,7 @@ void GnbRrcTask::onStart()
 
 void GnbRrcTask::onQuit()
 {
-    // todo
+    m_ueCtx.clear();
 }
 
 void GnbRrcTask::onLoop()

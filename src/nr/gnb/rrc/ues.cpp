@@ -16,16 +16,16 @@ namespace nr::gnb
 
 RrcUeContext *GnbRrcTask::createUe(int id)
 {
-    auto *ctx = new RrcUeContext(id);
-    m_ueCtx[id] = ctx;
-    return ctx;
+    auto context = std::make_unique<RrcUeContext>(id);
+    auto *ue = context.get();
+    m_ueCtx[id] = std::move(context);
+    return ue;
 }
 
 RrcUeContext *GnbRrcTask::tryFindUe(int id)
 {
-    if (m_ueCtx.count(id))
-        return m_ueCtx[id];
-    return nullptr;
+    auto ue = m_ueCtx.find(id);
+    return ue == m_ueCtx.end() ? nullptr : ue->second.get();
 }
 
 RrcUeContext *GnbRrcTask::findUe(int id)

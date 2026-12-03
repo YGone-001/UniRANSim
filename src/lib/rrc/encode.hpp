@@ -56,7 +56,7 @@ template <typename T>
 inline T *Decode(asn_TYPE_descriptor_t &desc, const uint8_t *buffer, size_t size)
 {
     auto *pdu = asn::New<T>();
-    auto res = uper_decode(nullptr, &desc, reinterpret_cast<void **>(&pdu), buffer, size, 0, 0);
+    auto res = uper_decode(asn::PerDecodeContext(), &desc, reinterpret_cast<void **>(&pdu), buffer, size, 0, 0);
 
     if (res.code != RC_OK)
     {
@@ -70,7 +70,7 @@ inline T *Decode(asn_TYPE_descriptor_t &desc, const uint8_t *buffer, size_t size
 template <typename T>
 inline bool DecodeInPlace(asn_TYPE_descriptor_t &desc, uint8_t *buffer, size_t size, T **outPdu)
 {
-    auto res = aper_decode(nullptr, &desc, reinterpret_cast<void **>(outPdu), buffer, size, 0, 0);
+    auto res = aper_decode(asn::PerDecodeContext(), &desc, reinterpret_cast<void **>(outPdu), buffer, size, 0, 0);
     return res.code == RC_OK;
 }
 

@@ -45,7 +45,7 @@ class GnbRrcTask : public NtsTask
     GnbConfig *m_config;
     std::unique_ptr<Logger> m_logger;
 
-    std::unordered_map<int, RrcUeContext *> m_ueCtx;
+    std::unordered_map<int, std::unique_ptr<RrcUeContext>> m_ueCtx;
     int m_tidCounter;
 
     bool m_isBarred = true;

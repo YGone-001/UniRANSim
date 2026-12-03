@@ -182,12 +182,15 @@ entry points:
 ```bash
 make test
 ./cmake-build-release/nr-tests --no-version --test-case="lte/drb/*"
+./cmake-build-release/nr-tests --no-version --test-case="nr/gnb/*"
 ```
 
-CI runs nine jobs on the exact pushed commit: GCC and Clang builds, ASan+UBSan,
-coverage, the production UE EPS lifecycle, the deterministic DRB user plane,
-the multi-process privileged TUN user plane, the privileged LTE mobility TUN
-integration, and the harness resource tests.
+CI verifies the exact pushed commit. GCC and Clang exercise the combined
+build, and separate jobs check the LTE-only and NR-only binaries and archives.
+The ASan+UBSan and coverage jobs run the isolated production NR profile with
+real SCTP and TUN. LTE retains its production EPS lifecycle, DRB user plane and
+privileged mobility gates. The Python job checks the harness and architecture
+rules.
 
 Privileged cases require root, a real `/dev/net/tun` and a private network
 namespace:
@@ -196,7 +199,7 @@ namespace:
 sudo unshare --net -- bash -c '
   ip link set lo up
   export UNIRANSIM_RUN_PRIVILEGED_TUN_TESTS=1
-  ./build/nr-tests --no-skip --test-case="<exact title>"
+  ./cmake-build-release/nr-tests --no-skip --test-case="<exact title>"
 '
 ```
 
