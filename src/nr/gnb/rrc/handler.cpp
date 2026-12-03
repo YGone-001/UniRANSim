@@ -121,7 +121,7 @@ void GnbRrcTask::handlePaging(const asn::Unique<ASN_NGAP_FiveG_S_TMSI> &tmsi,
     OctetString tmsiOctets{};
     tmsiOctets.appendOctet2(bits::Ranged16({
         {10, asn::GetBitStringInt<10>(tmsi->aMFSetID)},
-        {6, asn::GetBitStringInt<10>(tmsi->aMFPointer)},
+        {6, asn::GetBitStringInt<6>(tmsi->aMFPointer)},
     }));
     tmsiOctets.append(asn::GetOctetString(tmsi->fiveG_TMSI));
 

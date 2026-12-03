@@ -239,7 +239,8 @@ static void SkipUnknownIe(const OctetView &stream)
 }
 
 template <typename T>
-static T *DecodeViaBuilder(const OctetView &stream)
+static T *DecodeViaBuilder(const OctetView &stream, int trackedIei = -1,
+                           std::vector<std::pair<size_t, size_t>> *ranges = nullptr)
 {
     // Owned until it is complete, so that a decoder that throws does not leak it.
     auto p = std::make_unique<T>();
@@ -252,6 +253,7 @@ static T *DecodeViaBuilder(const OctetView &stream)
 
     while (stream.hasNext())
     {
+        const auto begin = stream.currentIndex();
         int iei = stream.peekI();
         // Type 1 IEs are identified by the upper half of their octet alone, and those are the only keys below 0x10.
         if (iei >= 0x10 && builder.optionalDecoders.count(iei))
@@ -260,9 +262,23 @@ static T *DecodeViaBuilder(const OctetView &stream)
             builder.optionalDecoders[(iei >> 4) & 0xF](stream);
         else
             SkipUnknownIe(stream);
+        if (ranges && iei == trackedIei)
+            ranges->emplace_back(begin, stream.currentIndex());
     }
 
     return p.release();
+}
+
+std::unique_ptr<RegistrationRequest> DecodeRegistrationRequestWithRequestedNssai(
+    const OctetView &stream, std::vector<std::pair<size_t, size_t>> &ranges)
+{
+    if (stream.remainingSize() < 3 ||
+        stream.readI() != static_cast<int>(EExtendedProtocolDiscriminator::MOBILITY_MANAGEMENT_MESSAGES) ||
+        stream.readI() != static_cast<int>(ESecurityHeaderType::NOT_PROTECTED) ||
+        stream.readI() != static_cast<int>(EMessageType::REGISTRATION_REQUEST))
+        return nullptr;
+
+    return std::unique_ptr<RegistrationRequest>{DecodeViaBuilder<RegistrationRequest>(stream, 0x2f, &ranges)};
 }
 
 static PlainMmMessage *DecodePlainMmMessage(const OctetView &stream, EMessageType messageType)

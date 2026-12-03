@@ -20,69 +20,44 @@
 #include <asn/ngap/ASN_NGAP_ProtocolIE-Field.h>
 #include <asn/ngap/ASN_NGAP_RerouteNASRequest.h>
 #include <asn/ngap/ASN_NGAP_UplinkNASTransport.h>
-#include <nr/ue/nas/enc.hpp>
-#include "encode.hpp"
+#include <lib/nas/encode.hpp>
 #include <stdexcept>
 
 namespace nr::gnb
 {
 
-// Reads the requested NSSAI out of an Initial NAS message so that an AMF can be selected
-// for it, and strips that IE from the PDU.
-//
-// The PDU is re-encoded only when the requested NSSAI was actually removed. A decode /
-// re-encode round trip is not lossless: IEUeSecurityCapability::Decode accepts the 1..8
-// octet forms TS 24.501 allows, while Encode always writes 4, so a UE sending the 2-octet
-// form would have that IE silently rewritten here. The AMF replays it in the Security Mode
-// Command and the UE compares it against what it sent, so rewriting a PDU the gNB did not
-// otherwise change can only break it.
-//
-// Only a plain Registration Request can carry a requested NSSAI, so anything with a
-// security header is passed through without being decoded at all. That keeps a Service
-// Request answering a Paging, and any security-protected re-registration, off the decoder.
+// Use Requested NSSAI for AMF selection and remove only that optional IE from
+// a plain Registration Request. In particular, the UE security capability is
+// replayed during NAS Security Mode and its original encoding matters.
 int32_t extractSliceInfoAndModifyPdu(OctetString &nasPdu, Logger &logger)
 {
-    // Extended protocol discriminator and security header type. Anything shorter than
-    // that is not a NAS message this can inspect.
-    if (nasPdu.length() < 2)
-        return -1;
-
-    if (nasPdu.data()[0] !=
-            static_cast<uint8_t>(nas::EExtendedProtocolDiscriminator::MOBILITY_MANAGEMENT_MESSAGES) ||
-        nasPdu.data()[1] != static_cast<uint8_t>(nas::ESecurityHeaderType::NOT_PROTECTED))
-        return -1;
-
-    std::unique_ptr<nas::NasMessage> nasMessage;
+    std::unique_ptr<nas::RegistrationRequest> request;
+    std::vector<std::pair<size_t, size_t>> ranges;
     try
     {
-        OctetView octetView(nasPdu.data(), static_cast<size_t>(nasPdu.length()));
-        nasMessage = nas::DecodeNasMessage(octetView);
+        request = nas::DecodeRegistrationRequestWithRequestedNssai(OctetView{nasPdu}, ranges);
     }
     catch (const std::exception &e)
     {
-        // DecodeNasMessage throws on a message type or an IEI it does not model. Nothing
-        // in this task catches it and NtsTask runs onLoop on a bare thread, so letting it
-        // escape would terminate the gNB. Forward the PDU untouched instead and let the
-        // AMF decide what to make of it.
         logger.debug("Initial NAS message could not be decoded for AMF selection: %s", e.what());
         return -1;
     }
 
-    auto *regRequest = dynamic_cast<nas::RegistrationRequest *>(nasMessage.get());
-    if (regRequest == nullptr || !regRequest->requestedNSSAI.has_value())
+    if (!request || !request->requestedNSSAI)
         return -1;
 
-    int32_t requestedSliceType = -1;
-    if (!regRequest->requestedNSSAI->sNssais.empty())
-        requestedSliceType = static_cast<int32_t>(regRequest->requestedNSSAI->sNssais[0].sst);
+    OctetString modified;
+    int previousEnd = 0;
+    for (const auto &[begin, end] : ranges)
+    {
+        modified.append(nasPdu.subCopy(previousEnd, static_cast<int>(begin) - previousEnd));
+        previousEnd = static_cast<int>(end);
+    }
+    modified.append(nasPdu.subCopy(previousEnd));
+    nasPdu = std::move(modified);
 
-    regRequest->requestedNSSAI = std::nullopt;
-
-    OctetString modifiedNasPdu;
-    nas::EncodeNasMessage(*nasMessage, modifiedNasPdu);
-    nasPdu = std::move(modifiedNasPdu);
-
-    return requestedSliceType;
+    const auto &slices = request->requestedNSSAI->sNssais;
+    return slices.empty() ? -1 : static_cast<int32_t>(slices.front().sst);
 }
 
 void NgapTask::handleInitialNasTransport(int ueId, OctetString &nasPdu, int64_t rrcEstablishmentCause,

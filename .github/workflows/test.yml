@@ -47,16 +47,26 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsctp-dev
+        run: sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2
       # The ASan runtime of GCC 13 fails at startup under the 32-bit mmap randomisation of newer kernels.
       - name: Reduce mmap randomisation
         run: sudo sysctl -w vm.mmap_rnd_bits=28
       - name: Configure
         run: cmake -S . -B cmake-build-asan -DCMAKE_BUILD_TYPE=Debug -DUNIRANSIM_SANITIZE=address,undefined
       - name: Build
-        run: cmake --build cmake-build-asan --target nr-tests --parallel "$(nproc)"
+        run: cmake --build cmake-build-asan --target nr-tests nr-gnb nr-ue nr-integration-peer --parallel "$(nproc)"
       - name: Test
         run: ctest --test-dir cmake-build-asan --output-on-failure --no-tests=error
+      - name: Run isolated NR production registration and TUN acceptance
+        run: |
+          sudo modprobe tun
+          sudo test -c /dev/net/tun
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-integration-asan --repeat 1
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nr-integration-asan
+          path: nr-integration-asan/
 
   coverage:
     name: Coverage
@@ -64,20 +74,33 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install dependencies
-        run: sudo apt-get update && sudo apt-get install -y libsctp-dev gcovr
+        run: sudo apt-get update && sudo apt-get install -y libsctp-dev iproute2 gcovr
       - name: Configure
         run: cmake -S . -B cmake-build-coverage -DCMAKE_BUILD_TYPE=Debug -DUNIRANSIM_COVERAGE=ON
       - name: Build
-        run: cmake --build cmake-build-coverage --target nr-tests --parallel "$(nproc)"
+        run: cmake --build cmake-build-coverage --target nr-tests nr-gnb nr-ue nr-integration-peer --parallel "$(nproc)"
       - name: Test
         run: ctest --test-dir cmake-build-coverage --output-on-failure --no-tests=error
+      - name: Run isolated NR production registration and TUN acceptance
+        run: |
+          sudo modprobe tun
+          sudo test -c /dev/net/tun
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage nr-integration-coverage --repeat 3
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: nr-integration-coverage
+          path: nr-integration-coverage/
       - name: Report
         run: |
+          # This file can only be emitted by the production gNB process.
+          test -s cmake-build-coverage/src/nr/gnb/CMakeFiles/gnb.dir/rls/udp_task.cpp.gcda
           report=cmake-build-coverage/report
           mkdir -p "$report"
           gcovr --root . --filter src/ --exclude 'src/(asn|ext)/' \
                 --gcov-ignore-parse-errors=negative_hits.warn \
                 --print-summary \
+                --json-summary "$report/summary.json" \
                 --html-details "$report/index.html" cmake-build-coverage | tee "$report/summary.txt"
           { echo '```'; cat "$report/summary.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
@@ -527,3 +550,44 @@ jobs:
           python-version: '3.x'
       - name: Run harness unit tests
         run: python3 -m unittest discover -s tools/tests -v
+
+  standalone-rat:
+    name: Standalone ${{ matrix.rat }} closure
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rat: LTE
+            lte: "ON"
+            nr: "OFF"
+            binaries: "lte-enb lte-ue"
+            forbidden: "libgnb.a|libue.a|libnr-*.a|libasn-ngap.a|libasn-rrc.a"
+          - rat: NR
+            lte: "OFF"
+            nr: "ON"
+            binaries: "nr-gnb nr-ue nr-cli"
+            forbidden: "liblte-*.a|libasn-lte-rrc.a"
+    env:
+      BUILD_LTE: ${{ matrix.lte }}
+      BUILD_NR: ${{ matrix.nr }}
+      REQUIRED_BINARIES: ${{ matrix.binaries }}
+      FORBIDDEN_ARCHIVES: ${{ matrix.forbidden }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y libsctp-dev
+      - name: Build standalone production targets
+        run: |
+          cmake -S . -B cmake-build-standalone -DCMAKE_BUILD_TYPE=Release \
+            -DUNIRANSIM_BUILD_LTE="$BUILD_LTE" -DUNIRANSIM_BUILD_NR="$BUILD_NR"
+          cmake --build cmake-build-standalone --parallel "$(nproc)"
+      - name: Verify executable and archive closure
+        run: |
+          for binary in $REQUIRED_BINARIES; do
+            test -x "cmake-build-standalone/$binary"
+          done
+          IFS='|' read -r -a forbidden <<< "$FORBIDDEN_ARCHIVES|libcommon-lib.a"
+          for archive in "${forbidden[@]}"; do
+            test -z "$(find cmake-build-standalone -name "$archive" -print)"
+          done

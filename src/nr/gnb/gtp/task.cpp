@@ -40,8 +40,11 @@ void GtpTask::onStart()
 
 void GtpTask::onQuit()
 {
-    m_udpServer->quit();
-    delete m_udpServer;
+    if (m_udpServer)
+    {
+        m_udpServer->quit();
+        delete m_udpServer;
+    }
 
     m_ueContexts.clear();
 }
@@ -67,7 +70,7 @@ void GtpTask::onLoop()
             break;
         }
         case NmGnbNgapToGtp::SESSION_CREATE: {
-            handleSessionCreate(w.resource);
+            handleSessionCreate(std::move(w.resource));
             break;
         }
         case NmGnbNgapToGtp::SESSION_RELEASE: {
@@ -108,20 +111,26 @@ void GtpTask::handleUeContextUpdate(const GtpUeContextUpdate &msg)
     updateAmbrForUe(ue->ueId);
 }
 
-void GtpTask::handleSessionCreate(PduSessionResource *session)
+void GtpTask::handleSessionCreate(std::unique_ptr<PduSessionResource> session)
 {
+    if (!session)
+        return;
+
     if (!m_ueContexts.count(session->ueId))
     {
         m_logger->err("PDU session resource could not be created, UE context with ID[%d] not found", session->ueId);
         return;
     }
 
-    uint64_t sessionInd = MakeSessionResInd(session->ueId, session->psi);
-    m_pduSessions[sessionInd] = std::unique_ptr<PduSessionResource>(session);
+    const auto sessionInd = MakeSessionResInd(session->ueId, session->psi);
+    if (!m_sessionTree.insert(sessionInd, session->downTunnel.teid))
+    {
+        m_logger->err("Duplicate or invalid PDU session or downlink TEID for UE[%d] PSI[%d]", session->ueId,
+                      session->psi);
+        return;
+    }
 
-    m_sessionTree.insert(sessionInd, session->downTunnel.teid);
-
-    updateAmbrForUe(session->ueId);
+    m_pduSessions.emplace(sessionInd, std::move(session));
     updateAmbrForSession(sessionInd);
 }
 
@@ -133,42 +142,23 @@ void GtpTask::handleSessionRelease(int ueId, int psi)
         return;
     }
 
-    uint64_t sessionInd = MakeSessionResInd(ueId, psi);
+    const auto sessionInd = MakeSessionResInd(ueId, psi);
+    auto session = m_pduSessions.find(sessionInd);
+    if (session == m_pduSessions.end())
+        return;
 
-    // Remove all session information from rate limiter
     m_rateLimiter->updateSessionUplinkLimit(sessionInd, 0);
-    m_rateLimiter->updateUeDownlinkLimit(ueId, 0);
-
-    // And remove from PDU session table
-    if (m_pduSessions.count(sessionInd))
-    {
-        uint32_t teid = m_pduSessions[sessionInd]->downTunnel.teid;
-        m_pduSessions.erase(sessionInd);
-
-        // And remove from the tree
-        m_sessionTree.remove(sessionInd, teid);
-    }
+    m_rateLimiter->updateSessionDownlinkLimit(sessionInd, 0);
+    m_sessionTree.remove(sessionInd, session->second->downTunnel.teid);
+    m_pduSessions.erase(session);
 }
 
 void GtpTask::handleUeContextDelete(int ueId)
 {
-    // Find PDU sessions of the UE
-    std::vector<uint64_t> sessions{};
+    std::vector<uint64_t> sessions;
     m_sessionTree.enumerateByUe(ueId, sessions);
-
-    for (auto &session : sessions)
-    {
-        // Remove all session information from rate limiter
-        m_rateLimiter->updateSessionUplinkLimit(session, 0);
-        m_rateLimiter->updateUeDownlinkLimit(ueId, 0);
-
-        // And remove from PDU session table
-        uint32_t teid = m_pduSessions[session]->downTunnel.teid;
-        m_pduSessions.erase(session);
-
-        // And remove from the tree
-        m_sessionTree.remove(session, teid);
-    }
+    for (const auto session : sessions)
+        handleSessionRelease(ueId, GetPsi(session));
 
     // Remove all user information from rate limiter
     m_rateLimiter->updateUeUplinkLimit(ueId, 0);
@@ -178,12 +168,21 @@ void GtpTask::handleUeContextDelete(int ueId)
     m_ueContexts.erase(ueId);
 }
 
+static bool IsCompleteIpv4(const OctetString &packet)
+{
+    if (packet.length() < 20)
+        return false;
+
+    const auto *data = packet.data();
+    const int headerLength = (data[0] & 0x0f) * 4;
+    const int totalLength = (data[2] << 8) | data[3];
+    return (data[0] >> 4) == 4 && headerLength >= 20 && totalLength >= headerLength &&
+        totalLength <= packet.length();
+}
+
 void GtpTask::handleUplinkData(int ueId, int psi, OctetString &&pdu)
 {
-    const uint8_t *data = pdu.data();
-
-    // ignore non IPv4 packets
-    if ((data[0] >> 4 & 0xF) != 4)
+    if (!IsCompleteIpv4(pdu) || !m_udpServer)
         return;
 
     uint64_t sessionInd = MakeSessionResInd(ueId, psi);
@@ -195,6 +194,9 @@ void GtpTask::handleUplinkData(int ueId, int psi, OctetString &&pdu)
     }
 
     auto &pduSession = m_pduSessions[sessionInd];
+    const auto &flows = pduSession->qosFlows;
+    if (!flows || flows->list.count == 0 || !flows->list.array || !flows->list.array[0])
+        return;
 
     if (m_rateLimiter->allowUplinkPacket(sessionInd, static_cast<int64_t>(pdu.length())))
     {
@@ -205,7 +207,7 @@ void GtpTask::handleUplinkData(int ueId, int psi, OctetString &&pdu)
 
         auto ul = std::make_unique<gtp::UlPduSessionInformation>();
         // TODO: currently using first QSI
-        ul->qfi = static_cast<int>(pduSession->qosFlows->list.array[0]->qosFlowIdentifier);
+        ul->qfi = static_cast<int>(flows->list.array[0]->qosFlowIdentifier);
 
         auto cont = std::make_unique<gtp::PduSessionContainerExtHeader>();
         cont->pduSessionInformation = std::move(ul);
@@ -224,9 +226,18 @@ void GtpTask::handleUdpReceive(const udp::NwUdpServerReceive &msg)
     OctetView buffer{msg.packet};
     auto gtp = gtp::DecodeGtpMessage(buffer);
 
+    if (!gtp)
+    {
+        m_logger->warn("Ignoring malformed GTP-U packet");
+        return;
+    }
+
     switch (gtp->msgType)
     {
     case gtp::GtpMessage::MT_G_PDU: {
+        if (!IsCompleteIpv4(gtp->payload))
+            return;
+
         auto sessionInd = m_sessionTree.findByDownTeid(gtp->teid);
         if (sessionInd == 0)
         {
@@ -245,6 +256,9 @@ void GtpTask::handleUdpReceive(const udp::NwUdpServerReceive &msg)
         return;
     }
     case gtp::GtpMessage::MT_ECHO_REQUEST: {
+        if (!m_udpServer)
+            return;
+
         gtp::GtpMessage gtpResponse{};
         gtpResponse.msgType = gtp::GtpMessage::MT_ECHO_RESPONSE;
         gtpResponse.seq = gtp->seq;

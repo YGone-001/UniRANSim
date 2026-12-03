@@ -227,7 +227,7 @@ struct NmGnbNgapToGtp : NtsMessage
     std::unique_ptr<GtpUeContextUpdate> update{};
 
     // SESSION_CREATE
-    PduSessionResource *resource{};
+    std::unique_ptr<PduSessionResource> resource{};
 
     // UE_CONTEXT_RELEASE
     // SESSION_RELEASE

@@ -236,6 +236,7 @@ if (BUILD_TESTS AND UNIRANSIM_BUILD_LTE AND UNIRANSIM_BUILD_NR)
         nr-rrc
         nr-rls
         ue
+        gnb
         lte-enb-lib
         lte-rrc
         lte-ue-lib
@@ -275,6 +276,10 @@ if (BUILD_TESTS AND UNIRANSIM_BUILD_LTE AND UNIRANSIM_BUILD_NR)
     target_compile_options(lte-uu-traffic-probe PRIVATE -Wall -Wextra -pedantic)
     target_link_libraries(lte-uu-traffic-probe PRIVATE pthread utils)
     add_dependencies(nr-tests lte-uu-traffic-probe)
+
+    add_executable(nr-integration-peer tools/nr-integration-peer.cpp)
+    target_compile_options(nr-integration-peer PRIVATE -Wall -Wextra -pedantic)
+    target_link_libraries(nr-integration-peer PRIVATE gnb ue common-crypto)
 
     enable_testing()
     # Registers each doctest test case as its own ctest test, as listed by the built binary, so a failure or a crash

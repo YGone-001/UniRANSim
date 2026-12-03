@@ -1,0 +1,35 @@
+# NR GTP-U session lifecycle
+
+Production IPv4 uplink goes from Linux TUN through the UE's `TunTask`,
+`UeAppTask` and `NasSm`, then over UDP RLS to the gNB's RLS and GTP tasks and
+out over N3 GTP-U. Downlink follows the reverse path. The RLS data PDU carries
+the PSI and the IPv4 packet. Uplink N3 uses the signalled UPF address and TEID
+and places the first configured QoS flow's QFI in the PDU Session Container.
+
+| Owner | State and cleanup |
+| --- | --- |
+| NGAP UE context | Associates RAN and AMF UE NGAP IDs with a gNB UE context and records its active PSIs. A duplicate active PSI fails setup. |
+| NGAP session setup | Decodes the resource and allocates a gNB downlink TEID. It transfers ownership to GTP through an NTS message after encoding the response transfer. |
+| GTP task | Owns each resource by gNB UE ID and PSI. The downlink TEID index resolves to the same resource as the reverse UE/PSI index. Duplicate PSI for one UE or duplicate downlink TEID leaves the live resource in place. |
+| Single-session release | Removes both indexes for that resource, the resource itself, and its UL and DL buckets. The enclosing UE's UL/DL buckets and sibling session state remain in place. |
+| UE context release | Enumerates its reverse index, releases all associated sessions, removes the UE's UL and DL buckets, then removes the GTP UE context. Repeated cleanup is safe. |
+| UE application | Handles the NAS session transition and starts or closes the per-session TUN. |
+
+The NGAP UE and session AMBR IEs carry bits per second. NGAP divides by eight
+before sending rates to the GTP task. The resulting values are capacities in
+bytes replenished over the limiter's existing one-second refill period. A zero
+value removes the corresponding bucket. The production fixture exercises a
+128-byte session UL capacity and a 120-byte UE DL capacity. A packet larger
+than either cap provides a deterministic rejection check independent of refill
+timing.
+
+GTP-U decoding checks the datagram and extension boundaries before forwarding.
+The GTP task requires a complete IPv4 packet and drops a G-PDU whose downlink
+TEID is unknown or released. A test of session recreation verifies the new
+mapping and verifies that the old TEID still drops. The gNB responds to a
+bounded Echo Request with the original sequence number.
+
+The verified data path is IPv4 over simulated RLS, with nr-rlc source only and
+NR PDCP absent. QFI selection uses the first configured flow. Multi-QFI packet
+classification, real 5GC interoperation and full 5GS QoS enforcement are outside
+the verified profile.

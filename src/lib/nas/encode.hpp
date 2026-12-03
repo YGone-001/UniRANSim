@@ -48,4 +48,9 @@ struct NasDecodeError : std::runtime_error
 void EncodeNasMessage(const NasMessage &msg, OctetString &stream);
 std::unique_ptr<NasMessage> DecodeNasMessage(const OctetView &stream);
 
+// Decodes a plain Registration Request and reports the original Requested NSSAI
+// IE's byte ranges, including IEI and length, for callers preserving wire bytes.
+std::unique_ptr<RegistrationRequest> DecodeRegistrationRequestWithRequestedNssai(
+    const OctetView &stream, std::vector<std::pair<size_t, size_t>> &ranges);
+
 } // namespace nas

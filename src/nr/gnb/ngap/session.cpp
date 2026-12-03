@@ -242,7 +242,7 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
             }
 
             auto *resourcePtr = resource.get();
-            auto error = setupPduSessionResource(ue, resourcePtr);
+            auto error = preparePduSessionResource(ue, resourcePtr);
 
             if (error.has_value())
             {
@@ -250,11 +250,6 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
             }
             else
             {
-                resource.release();
-
-                if (item->pDUSessionNAS_PDU)
-                    deliverDownlinkNas(ue->ctxId, asn::GetOctetString(*item->pDUSessionNAS_PDU));
-
                 auto *tr = asn::New<ASN_NGAP_PDUSessionResourceSetupResponseTransfer>();
                 auto &qosList = resourcePtr->qosFlows->list;
 
@@ -298,6 +293,10 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
                 asn::SetOctetString(res->pDUSessionResourceSetupResponseTransfer, encodedTr);
 
                 successList.push_back(res);
+                commitPduSessionResource(ue, std::move(resource));
+
+                if (item->pDUSessionNAS_PDU)
+                    deliverDownlinkNas(ue->ctxId, asn::GetOctetString(*item->pDUSessionNAS_PDU));
             }
 
             asn::Free(asn_DEF_ASN_NGAP_PDUSessionResourceSetupRequestTransfer, transfer);
@@ -351,7 +350,7 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
                       static_cast<int>(successList.size()), static_cast<int>(failedList.size()));
 }
 
-std::optional<NgapCause> NgapTask::setupPduSessionResource(NgapUeContext *ue, PduSessionResource *resource)
+std::optional<NgapCause> NgapTask::preparePduSessionResource(NgapUeContext *ue, PduSessionResource *resource)
 {
     if (ue->pduSessions.count(resource->psi) != 0)
     {
@@ -382,13 +381,15 @@ std::optional<NgapCause> NgapTask::setupPduSessionResource(NgapUeContext *ue, Pd
     resource->downTunnel.address = utils::IpToOctetString(gtpIp);
     resource->downTunnel.teid = ++m_downlinkTeidCounter;
 
-    auto w = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::SESSION_CREATE);
-    w->resource = resource;
-    m_base->gtpTask->push(std::move(w));
-
-    ue->pduSessions.insert(resource->psi);
-
     return {};
+}
+
+void NgapTask::commitPduSessionResource(NgapUeContext *ue, std::unique_ptr<PduSessionResource> resource)
+{
+    ue->pduSessions.insert(resource->psi);
+    auto w = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::SESSION_CREATE);
+    w->resource = std::move(resource);
+    m_base->gtpTask->push(std::move(w));
 }
 
 void NgapTask::receiveSessionResourceReleaseCommand(int amfId, ASN_NGAP_PDUSessionResourceReleaseCommand *msg)

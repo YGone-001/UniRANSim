@@ -19,7 +19,7 @@ namespace nr::gnb
 
 inline uint64_t MakeSessionResInd(int ueId, int psi)
 {
-    return (static_cast<int64_t>(ueId) << 32LL) | static_cast<int64_t>(psi);
+    return (static_cast<uint64_t>(static_cast<uint32_t>(ueId)) << 32) | static_cast<uint32_t>(psi);
 }
 
 inline int GetUeId(uint64_t sessionResInd)
@@ -39,7 +39,7 @@ class PduSessionTree
 
   public:
     PduSessionTree();
-    void insert(uint64_t session, uint32_t downTeid);
+    bool insert(uint64_t session, uint32_t downTeid);
     uint64_t findByDownTeid(uint32_t teid);
     uint64_t findBySessionId(int ue, int psi);
     void remove(uint64_t session, uint32_t downTeid);
@@ -68,6 +68,7 @@ class TokenBucket
 class IRateLimiter
 {
   public:
+    virtual ~IRateLimiter() = default;
     virtual bool allowDownlinkPacket(uint64_t pduSession, uint64_t packetSize) = 0;
     virtual bool allowUplinkPacket(uint64_t pduSession, uint64_t packetSize) = 0;
     virtual void updateUeUplinkLimit(int ueId, uint64_t limit) = 0;

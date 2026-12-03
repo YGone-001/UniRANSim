@@ -20,7 +20,7 @@ static bool EncodeExtensionHeader(const GtpExtHeader &header, OctetString &strea
         OctetString inner;
 
         auto &pduSession = ((const PduSessionContainerExtHeader &)header).pduSessionInformation;
-        if (!PduSessionInformation::Encode(*pduSession, inner))
+        if (!pduSession || !PduSessionInformation::Encode(*pduSession, inner))
             return false;
 
         stream.appendOctet((inner.length() + 2) / 4);
@@ -47,6 +47,7 @@ static bool EncodeExtensionHeader(const GtpExtHeader &header, OctetString &strea
         stream.appendOctet(num >> 16 & 0b11);
         stream.appendOctet(num >> 8 & 0xFF);
         stream.appendOctet(num & 0xFF);
+        stream.appendPadding(3);
     }
     else if (header.type == ExtHeaderType::NrRanContainerExtHeader)
     {
@@ -124,24 +125,15 @@ static std::unique_ptr<LongPdcpPduNumberExtHeader> DecodeLongPdcpPduNumberExtHea
     return res;
 }
 
-static std::unique_ptr<NrRanContainerExtHeader> DecodeNrRanContainerExtHeader(int len, const OctetView &stream)
+static std::unique_ptr<PduSessionContainerExtHeader> DecodePduSessionContainerExtHeader(const OctetView &stream)
 {
-    // obtain actual length in octets. (but not used)
-    len = 4 * len - 2;
+    auto information = PduSessionInformation::Decode(stream);
+    if (!information || stream.hasNext())
+        return nullptr;
 
-    // TODO: See 38.425, NrRanContainerExtHeader not implemented yet
-    return nullptr;
-}
-
-static std::unique_ptr<PduSessionContainerExtHeader> DecodePduSessionContainerExtHeader(int len,
-                                                                                        const OctetView &stream)
-{
-    // obtain actual length in octets. (but not used)
-    len = 4 * len - 2;
-
-    auto res = std::make_unique<PduSessionContainerExtHeader>();
-    res->pduSessionInformation = PduSessionInformation::Decode(stream);
-    return res;
+    auto result = std::make_unique<PduSessionContainerExtHeader>();
+    result->pduSessionInformation = std::move(information);
+    return result;
 }
 
 static std::unique_ptr<PdcpPduNumberExtHeader> DecodePdcpPduNumberExtHeader(int len, const OctetView &stream)
@@ -156,90 +148,80 @@ static std::unique_ptr<PdcpPduNumberExtHeader> DecodePdcpPduNumberExtHeader(int 
 
 std::unique_ptr<GtpMessage> DecodeGtpMessage(const OctetView &stream)
 {
-    auto res = std::make_unique<GtpMessage>();
-
-    size_t fistIndex = stream.currentIndex();
-
-    uint8_t flags = stream.read();
-
-    int version = bits::BitRange8<5, 7>(flags);
-    if (version != 1)
-    {
-        // "GTP-U version not implemented"
+    if (stream.remainingSize() < 8)
         return nullptr;
-    }
 
-    int protocolType = bits::BitAt<4>(flags);
-    if (protocolType != 1)
-    {
-        // GTP' not implemented
+    const uint8_t flags = stream.read();
+    if ((flags & 0xf0) != 0x30)
         return nullptr;
-    }
 
-    bool nextExtensionHeaderPresent = bits::BitAt<2>(flags);
-    bool sequenceNumberPresent = bits::BitAt<1>(flags);
-    bool nPduNumberPresent = bits::BitAt<0>(flags);
+    auto result = std::make_unique<GtpMessage>();
+    result->msgType = stream.read();
+    const auto length = stream.read2US();
+    result->teid = stream.read4UI();
+    if (length != stream.remainingSize())
+        return nullptr;
 
-    res->msgType = stream.read();
-    int gtpLen = stream.read2I();
-    res->teid = stream.read4UI();
-
-    if (sequenceNumberPresent || nPduNumberPresent || nextExtensionHeaderPresent)
+    const bool hasExtension = bits::BitAt<2>(flags);
+    const bool hasSequence = bits::BitAt<1>(flags);
+    const bool hasNpdu = bits::BitAt<0>(flags);
+    try
     {
-        auto seq = stream.read2I();
-        auto nPduNum = stream.read();
-        auto nextExtHeaderType = stream.readI();
-
-        if (sequenceNumberPresent)
-            res->seq = seq;
-        if (nPduNumberPresent)
-            res->nPduNum = nPduNum;
-        if (nextExtensionHeaderPresent)
+        if (hasExtension || hasSequence || hasNpdu)
         {
-            while (nextExtHeaderType != 0)
+            const auto sequence = stream.read2US();
+            const auto npdu = stream.read();
+            auto extensionType = stream.read();
+            if (hasSequence)
+                result->seq = sequence;
+            if (hasNpdu)
+                result->nPduNum = npdu;
+
+            while (hasExtension && extensionType != 0)
             {
-                int len = stream.readI(); // NOTE: len is actually 4 times length
+                const int lengthUnits = stream.readI();
+                if (lengthUnits == 0)
+                    return nullptr;
 
-                std::unique_ptr<GtpExtHeader> header = nullptr;
-
-                switch (nextExtHeaderType)
+                const auto content = stream.subView(4 * lengthUnits - 2);
+                std::unique_ptr<GtpExtHeader> header;
+                switch (extensionType)
                 {
-                case 0b01000000:
-                    header = DecodeUdpPortExtHeader(len, stream);
+                case 0x40:
+                    header = DecodeUdpPortExtHeader(lengthUnits, content);
                     break;
-                case 0b10000010:
-                    header = DecodeLongPdcpPduNumberExtHeader(len, stream);
+                case 0x82:
+                    header = DecodeLongPdcpPduNumberExtHeader(lengthUnits, content);
                     break;
-                case 0b10000100:
-                    header = DecodeNrRanContainerExtHeader(len, stream);
+                case 0x85:
+                    header = DecodePduSessionContainerExtHeader(content);
                     break;
-                case 0b10000101:
-                    header = DecodePduSessionContainerExtHeader(len, stream);
+                case 0xc0:
+                    header = DecodePdcpPduNumberExtHeader(lengthUnits, content);
                     break;
-                case 0b11000000:
-                    header = DecodePdcpPduNumberExtHeader(len, stream);
-                    break;
-                case 0b10000001: // Not used in gNB
-                case 0b10000011: // Not used in gNB
-                    break;
+                case 0x81:
+                case 0x83:
+                case 0x84:
+                    // Recognized extension types unused by this gNB.
+                    extensionType = stream.read();
+                    continue;
                 default:
-                    // GTP next extension header type is invalid
                     return nullptr;
                 }
+                if (!header)
+                    return nullptr;
 
-                if (header != nullptr)
-                    res->extHeaders.push_back(std::move(header));
-
-                nextExtHeaderType = stream.readI();
+                result->extHeaders.push_back(std::move(header));
+                extensionType = stream.read();
             }
         }
+        result->payload = stream.readOctetString();
     }
-
-    size_t read = stream.currentIndex() - fistIndex;
-    size_t rem = gtpLen - (read - 8);
-    res->payload = stream.readOctetString(rem);
-
-    return res;
+    catch (const std::out_of_range &)
+    {
+        return nullptr;
+    }
+    return result;
 }
 
 std::unique_ptr<PduSessionInformation> PduSessionInformation::Decode(const OctetView &stream)
@@ -297,7 +279,7 @@ std::unique_ptr<PduSessionInformation> PduSessionInformation::Decode(const Octet
         res->qmp = bits::BitAt<3>(octet);
 
         octet = stream.read();
-        res->qfi = bits::BitRange8<5, 7>(octet);
+        res->qfi = bits::BitRange8<0, 5>(octet);
 
         if (res->qmp)
         {

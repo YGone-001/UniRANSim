@@ -61,10 +61,14 @@ remain deferred; see the capability truth in `AGENTS.md`.
 
 ## Current implementation status
 
+The [NR deterministic integration guide](docs/operations/nr-deterministic-integration-testing.md)
+reproduces the isolated production-process profile. Real 5GC verification
+remains open.
+
 | Area | Status | Notes |
 |---|---|---|
-| NR gNB/UE core procedures | Production-integrated (partially unit-tested) | Upstream UERANSIM v3.3.0 behaviour; UE NAS unit-tested (48 cases), gNB has 0 automated tests and no recorded live 5GC run |
-| NR user plane (TUN <-> RLS UDP <-> N3 GTP-U) | Production-integrated (IPv4 only, no PDCP/RLC) | Transports raw IPv4 over UDP RLS; `nr-rlc` is source-only and NR PDCP is unimplemented |
+| NR gNB/UE core procedures | Deterministically verified with production processes | Initial registration, 5G-AKA with NIA2/NEA2, and IPv4 PDU session setup and release with isolated test peers |
+| NR user plane (TUN <-> RLS UDP <-> N3 GTP-U) | Deterministically verified with a Linux TUN | Two IPv4 sessions exercised over UDP RLS and N3. `nr-rlc` is source-only and NR PDCP is unimplemented |
 | LTE Attach/Detach/Service Request over SRB1 | Accepted | Real Open5GS Attach/Detach/user plane on historical SHA; multi-process verified on current baseline |
 | LTE default and dedicated bearers | Accepted (IPv4 only) | TFT, ordered restoration, QoS identity metadata; bearer modify not wired in UE loop |
 | LTE DRB user plane (PDCP/RLC AM/GTP-U/TUN) | Accepted (IPv4 only) | Multi-process end-to-end acceptance; IPv6/IPv4v6 unimplemented |

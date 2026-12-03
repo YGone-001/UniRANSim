@@ -49,7 +49,7 @@ class GtpTask : public NtsTask
   private:
     void handleUdpReceive(const udp::NwUdpServerReceive &msg);
     void handleUeContextUpdate(const GtpUeContextUpdate &msg);
-    void handleSessionCreate(PduSessionResource *session);
+    void handleSessionCreate(std::unique_ptr<PduSessionResource> session);
     void handleSessionRelease(int ueId, int psi);
     void handleUeContextDelete(int ueId);
     void handleUplinkData(int ueId, int psi, OctetString &&data);

@@ -44,6 +44,8 @@ class GnbRrcTask;
 class GtpTask;
 class GnbAppTask;
 
+int32_t extractSliceInfoAndModifyPdu(OctetString &nasPdu, Logger &logger);
+
 class NgapTask : public NtsTask
 {
   private:
@@ -109,7 +111,8 @@ class NgapTask : public NtsTask
     /* PDU session management */
     void receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSessionResourceSetupRequest *msg);
     void receiveSessionResourceReleaseCommand(int amfId, ASN_NGAP_PDUSessionResourceReleaseCommand *msg);
-    std::optional<NgapCause> setupPduSessionResource(NgapUeContext *ue, PduSessionResource *resource);
+    std::optional<NgapCause> preparePduSessionResource(NgapUeContext *ue, PduSessionResource *resource);
+    void commitPduSessionResource(NgapUeContext *ue, std::unique_ptr<PduSessionResource> resource);
 
     /* UE context management */
     void receiveInitialContextSetup(int amfId, ASN_NGAP_InitialContextSetupRequest *msg);

@@ -15,10 +15,6 @@ identifiers:
 
 | Priority | Gap | Classification | Cause / Ownership |
 |---|---|---|---|
-| **P0** | `src/nr/gnb/` has 0 automated tests and 0% coverage | Missing regression evidence | UniRANSim NR |
-| **P0** | No deterministic NR UE <-> gNB registration & PDU-session acceptance test | Missing regression evidence | UniRANSim NR / Test harness |
-| **P0** | `GtpTask::handleSessionRelease` clears UE-wide DL rate limit (`updateUeDownlinkLimit(ueId, 0)`) | Incomplete procedure / defect | UniRANSim NR |
-| **P0** | Standalone `UNIRANSIM_BUILD_LTE` / `UNIRANSIM_BUILD_NR` builds not exercised in CI | Architectural maintenance | Test harness / CI |
 | **P1** | NR RLC (`nr-rlc`) is `SOURCE_ONLY` and NR PDCP is `NOT_IMPLEMENTED` | Runtime integration gap | UniRANSim NR |
 | **P1** | IPv6 / IPv4v6 user-plane unimplemented across LTE and NR (YAML fields dormant) | Missing product functionality | UniRANSim LTE + NR |
 | **P1** | LTE `ModifyEpsBearerContextRequest` not wired into `src/lte/ue/app.cpp`; live S1 HO & live AS SMC incomplete | Incomplete procedure / runtime gap | UniRANSim LTE / Missing auth |
@@ -31,36 +27,34 @@ identifiers:
 
 ## 2. Candidate work packages
 
-### Package 1 (Selected Primary Next Package — P0/P1): NR gNB Verification, Deterministic NR End-to-End Harness, and Standalone RAT CI Closure
+### NR production baseline and independent RAT builds
 
-- **Existing evidence**: `ue` NAS unit tests (48 cases), `nr-gnb`/`nr-ue` compile cleanly in both combined and NR-only builds, `UNIRANSIM_BUILD_LTE`/`UNIRANSIM_BUILD_NR` exist in `CMakeLists.txt`.
-- **Missing capability**: Automated unit/integration tests for `src/nr/gnb/` (NGAP, `extractSliceInfoAndModifyPdu`, GTP-U session/AMBR lifecycle, gNB RRC), deterministic NR UE <-> gNB registration + PDU-session + N3 GTP-U test, fix for `GtpTask::handleSessionRelease` (`src/nr/gnb/gtp/task.cpp:140`), and CI verification of standalone LTE-only and NR-only builds.
-- **Proposed outcome**: First deterministic automated test coverage for `nr-gnb` and end-to-end NR control/data plane, defect fix in multi-session DL rate limiting, and continuous CI enforcement of standalone single-RAT build closure.
-- **Implementation scope**:
-  - `src/nr/gnb/gtp/task.cpp` (fix `handleSessionRelease` rate-limiter call)
-  - New NR unit/integration suites under `test/` (NGAP codec/dispatch, `extractSliceInfoAndModifyPdu`, GTP-U session/AMBR/QFI, gNB RRC, deterministic NR UE <-> gNB Attach + PDU Session + TUN/GTP-U)
-  - `.github/workflows/test.yml` (add standalone `UNIRANSIM_BUILD_NR=OFF` and `UNIRANSIM_BUILD_LTE=OFF` configure/build steps)
-- **Dependencies**: None (all NR libraries and `tun-platform` are already isolated).
-- **Acceptance strategy**: CTest Release, ASan+UBSan, Coverage, deterministic NR E2E test, and hosted CI green without touching live 5GC/EPC.
-- **Host & authorization**: Runs 100% locally on the shared host with zero external core-network authorization required.
-- **Estimated complexity**: Medium.
-- **Why first**: Directly closes P0 blind spots (0% gNB coverage, untested `extractSliceInfoAndModifyPdu`, real multi-session GTP-U bug, unguarded standalone RAT CI) and establishes the test harness required before touching NR PDCP/RLC or IPv6.
+The deterministic baseline exercises production NR registration, NAS security,
+two IPv4 PDU sessions, TUN/N3 traffic and session and UE context release.
+The gNB regression suite covers NGAP dispatch, Initial NAS byte preservation,
+RRC paging identity and GTP-U lifecycle. CI gates both standalone RAT builds
+and runs the NR production profile in coverage and sanitizer configurations.
+
+The [integration record](../operations/nr-deterministic-integration-testing.md)
+describes the verified profile. Real 5GC verification and paging-triggered
+service restoration remain open. NR RLC remains source-only and NR PDCP remains
+unimplemented.
 
 ### Package 2 (P1): LTE Bearer Modification Runtime & Interoperability Hardening
 
 - **Scope**: Wire `ModifyEpsBearerContextRequest` (`src/lte/ue/nas.cpp`) and `ErabModifyRequest` (`src/lte/enb/codec.cpp`) into production UE/eNB loops; separately prepare live AS SMC over Uu and live S1 handover prerequisites behind explicit authorization.
 - **Dependencies**: Deterministic bearer-modify work needs no live EPC; live AS SMC and live S1 handover require separate Open5GS authorization.
-- **Why after Package 1**: LTE already has 893 automated tests and real-EPC attach/user-plane acceptance, whereas NR gNB has zero automated test coverage.
+- **Evidence available**: LTE has historical real-EPC attach and user-plane acceptance plus deterministic regression coverage.
 
 ### Package 3 (P1): NR PDCP & NR RLC (`nr-rlc`) Runtime Integration
 
 - **Scope**: Design TS 38.323 NR PDCP entity, integrate `src/lib/rlc/` (`nr-rlc`) into `nr-ue`/`nr-gnb` (replacing raw IP-over-RLS transport or making profile explicit), and implement RRC `SecurityModeCommand` / `RRCReconfiguration`.
-- **Dependencies**: Must follow Package 1 so regressions in gNB RRC/NGAP/GTP-U are caught deterministically. High complexity.
+- **Dependencies**: Requires the NR production baseline so regressions in gNB RRC/NGAP/GTP-U are caught deterministically. High complexity.
 
 ### Package 4 (P1/P2): Dual-Stack IPv6 / IPv4v6 User Plane (LTE & NR)
 
 - **Scope**: Extend `lte::ip::Validate`, `lte::tft`, `tun-platform` IPv6 address/route setup, LTE `app.cpp` / `S1uEndpoint`, and NR `NasSm` / `UeAppTask` / `GtpTask` to handle IPv6 and IPv4v6 sessions.
-- **Dependencies**: Package 1 (for NR verification) and deterministic IPv6 peer tests. Medium-High complexity.
+- **Dependencies**: The NR production baseline and deterministic IPv6 peer tests. Medium-High complexity.
 
 ### Package 5 (P2): Operational Observability, QoS Enforcement & Multi-RAT Control
 

@@ -83,6 +83,31 @@ code.
   publishes TAU Complete under a mutex and waits on a bounded condition
   variable; a timeout fails.
 
+## NR GTP-U and deterministic production acceptance
+
+- The NR gNB GTP task owns each UE/PSI resource and both its downlink TEID and
+  reverse UE/PSI indexes. Session release removes both session AMBR buckets
+  and both indexes. UE context release enumerates and releases every session
+  before clearing the UE AMBR buckets. A duplicate PSI or downlink TEID
+  preserves the existing resource.
+- NGAP AMBR is in bits per second. The GTP limiter receives byte capacity for
+  its existing one-second refill period. The first configured flow still
+  supplies the uplink QFI.
+- Initial NAS slice selection may remove only Requested NSSAI from a decoded
+  plain Registration Request. Preserve all other bytes, including the form of
+  the UE security capability, and pass protected NAS through untouched.
+- The production fixture uses SCTP N2, UDP RLS/N3 and a real IPv4 TUN in a
+  fresh anonymous namespace per run. Keep it on test-owned loopback and TUN
+  links with synthetic credentials. Require verified registration, both
+  sessions, exact UL/DL UDP payloads, old-TEID drops and cleanup before the
+  completion sentinel. The coverage job requires three fresh repetitions.
+- Keep both standalone RAT CI builds and the blocking NR coverage and
+  sanitizer integration steps. NR RLC is source-only, NR PDCP is unimplemented,
+  and the deterministic profile carries no real-5GC claim.
+- Records: `docs/user-plane/nr-gtpu-session-lifecycle.md`,
+  `docs/protocols/nr-registration-pdu-session-runtime.md` and
+  `docs/operations/nr-deterministic-integration-testing.md`.
+
 ## GTP-U receive path
 
 `S1uEndpoint::handleDatagram` is a safety boundary.

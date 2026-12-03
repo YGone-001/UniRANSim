@@ -17,9 +17,16 @@ PduSessionTree::PduSessionTree() : mapByDownTeid{}, mapByUeId{}
 {
 }
 
-void PduSessionTree::insert(uint64_t session, uint32_t downTeid)
+bool PduSessionTree::insert(uint64_t session, uint32_t downTeid)
 {
-    mapByDownTeid[downTeid] = session;
+    const int ue = GetUeId(session);
+    const int psi = GetPsi(session);
+    if (session == 0 || downTeid == 0 || findBySessionId(ue, psi) || findByDownTeid(downTeid))
+        return false;
+
+    mapByDownTeid.emplace(downTeid, session);
+    mapByUeId[ue].emplace(psi, session);
+    return true;
 }
 
 uint64_t PduSessionTree::findByDownTeid(uint32_t teid)
@@ -46,16 +53,15 @@ void PduSessionTree::remove(uint64_t session, uint32_t downTeid)
     int ueId = GetUeId(session);
     int psi = GetPsi(session);
 
-    mapByDownTeid.erase(downTeid);
+    auto tunnel = mapByDownTeid.find(downTeid);
+    if (tunnel == mapByDownTeid.end() || tunnel->second != session)
+        return;
 
-    if (mapByUeId.count(ueId))
-    {
-        auto &map = mapByUeId[ueId];
-        if (map.count(psi))
-            map.erase(psi);
-        if (map.empty())
-            mapByUeId.erase(ueId);
-    }
+    mapByDownTeid.erase(tunnel);
+    auto ue = mapByUeId.find(ueId);
+    ue->second.erase(psi);
+    if (ue->second.empty())
+        mapByUeId.erase(ue);
 }
 
 void PduSessionTree::enumerateByUe(int ue, std::vector<uint64_t> &output)
