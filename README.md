@@ -68,8 +68,10 @@ remains open.
 | Area | Status | Notes |
 |---|---|---|
 | NR gNB/UE core procedures | Deterministically verified with production processes | Initial registration, 5G-AKA with NIA2/NEA2, and IPv4 PDU session setup and release with isolated test peers |
-| NR user plane (TUN <-> RLS UDP <-> N3 GTP-U) | Deterministically verified with a Linux TUN | Two IPv4 sessions exercised over UDP RLS and N3. Production RLC integration and NR PDCP are unimplemented |
+| NR user plane (TUN <-> RLS UDP <-> N3 GTP-U) | Deterministically verified with a Linux TUN | Two IPv4 sessions exercised over UDP RLS and N3. Production PDCP/RLC integration is unimplemented |
 | NR RLC engine | Deterministically verified in isolation | TM, UM with 6/12-bit SN and AM with 12/18-bit SN. Supported wire formats, timers, segmentation and recovery are covered in `nr-tests` |
+| NR PDCP and AS security foundation | Deterministically verified in isolation | SRB12, DRB12 and DRB18 with initial key derivation and NEA2/NIA2; production RRC AS activation is unimplemented |
+| NR PDCP/RLC composition | Deterministically verified in isolation | Bidirectional AM, UM loss and reordering, protected retransmission, backpressure and generation fencing |
 | LTE Attach/Detach/Service Request over SRB1 | Accepted | Real Open5GS Attach/Detach/user plane on historical SHA; multi-process verified on current baseline |
 | LTE default and dedicated bearers | Accepted (IPv4 only) | TFT, ordered restoration, QoS identity metadata; bearer modify not wired in UE loop |
 | LTE DRB user plane (PDCP/RLC AM/GTP-U/TUN) | Accepted (IPv4 only) | Multi-process end-to-end acceptance; IPv6/IPv4v6 unimplemented |
@@ -216,6 +218,7 @@ sudo unshare --net -- bash -c '
 | Architecture records | `docs/architecture/` |
 | Protocol records | `docs/protocols/` |
 | NR RLC engine and bearer contract | `docs/protocols/nr-rlc-engine.md`, `docs/protocols/nr-rlc-bearer-integration-contract.md` |
+| NR PDCP, AS security and bearer composition | `docs/protocols/nr-pdcp-engine.md`, `docs/protocols/nr-as-security-foundation.md`, `docs/protocols/nr-pdcp-rlc-bearer-integration-contract.md` |
 | User-plane records | `docs/user-plane/` |
 | Performance records | `docs/performance/` |
 | Operations and live EPC | `docs/operations/` |

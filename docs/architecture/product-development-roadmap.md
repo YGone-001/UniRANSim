@@ -15,7 +15,7 @@ identifiers:
 
 | Priority | Gap | Classification | Cause / Ownership |
 |---|---|---|---|
-| **P1** | NR RLC (`nr-rlc`) engine is `DETERMINISTICALLY_VERIFIED`. Production RLC integration and NR PDCP are `NOT_IMPLEMENTED` | Runtime integration gap | UniRANSim NR |
+| **P1** | NR RLC, NR PDCP and NR AS security foundations are `DETERMINISTICALLY_VERIFIED`. Production bearer integration and RRC AS activation are `NOT_IMPLEMENTED` | Runtime integration gap | UniRANSim NR |
 | **P1** | IPv6 / IPv4v6 user-plane unimplemented across LTE and NR (YAML fields dormant) | Missing product functionality | UniRANSim LTE + NR |
 | **P1** | LTE `ModifyEpsBearerContextRequest` not wired into `src/lte/ue/app.cpp`; live S1 HO & live AS SMC incomplete | Incomplete procedure / runtime gap | UniRANSim LTE / Missing auth |
 | **P1** | NR NGAP missing PDU Session Modify / N2 HO / Path Switch; NR RRC missing AS security / reconfig | Incomplete protocol procedure | UniRANSim NR |
@@ -55,13 +55,18 @@ integration. Production NR continues to use the existing UDP RLS data path.
 
 ### NR PDCP, AS security and bearer integration
 
-- **Next NR work** begins with an isolated TS 38.323 PDCP engine and AS
-  security profile and their independent vectors. Define radio bearer and
-  logical channel ownership, RRC configuration and release semantics before
-  connecting an SRB or DRB to production.
-- **Dependencies** include the NR production regression suite and the
-  verified RLC bearer contract. Production activation has its own acceptance
-  scope.
+The isolated [PDCP engine](../protocols/nr-pdcp-engine.md) and
+[AS security foundation](../protocols/nr-as-security-foundation.md) include
+independent vectors and verified [PDCP/RLC composition](../protocols/nr-pdcp-rlc-bearer-integration-contract.md).
+
+- **Production prerequisites** include peer transport and logical-channel
+  mapping, event-driven scheduling, SRB0/RLC TM and SRB1/SRB2 ownership, RRC
+  AS security activation, and network-configured DRBs with SDAP/QFI
+  ownership. Establish key refresh and mode-specific release and
+  reestablishment before enabling bearers in either production node.
+- **Deferred protocol work** includes status reporting, PDCP discard and
+  data recovery, split/duplicated bearers, ROHC, DAPS, mobility and NR MAC.
+  Production bearer activation needs separate acceptance through both nodes.
 
 ### Package 4 (P1/P2): Dual-Stack IPv6 / IPv4v6 User Plane (LTE & NR)
 

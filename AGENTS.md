@@ -103,7 +103,8 @@ code.
   completion sentinel. The coverage job requires three fresh repetitions.
 - Keep both standalone RAT CI builds and the blocking NR coverage and
   sanitizer integration steps. The NR RLC engine has isolated deterministic
-  verification. Production NR RLC integration and NR PDCP are unimplemented.
+  verification. Production NR PDCP and RLC integration and NR RRC AS security
+  activation are unimplemented.
   The deterministic profile carries no real-5GC claim.
 - Records: `docs/user-plane/nr-gtpu-session-lifecycle.md`,
   `docs/protocols/nr-registration-pdu-session-runtime.md` and
@@ -128,6 +129,31 @@ code.
   sanitizer and coverage jobs exercise those cases. See
   `docs/protocols/nr-rlc-engine.md` and
   `docs/protocols/nr-rlc-bearer-integration-contract.md`.
+
+## NR PDCP and AS security boundary
+
+- `nr-pdcp` and `nr-security` belong to NR under `src/nr/common/`. The
+  combined `nr-tests` links them with `nr-rlc`. The CMake gates keep these
+  isolated engines outside `nr-gnb`, `nr-ue`, `nr-cli` and LTE-only builds.
+- Preserve the TS 38.323 V18.4.0 data-PDU profile: SRB12, DRB12 and DRB18.
+  SRB has no D/C and always carries a 4-octet MAC-I field. DRB D/C=0 is
+  unsupported. TX clears reserved bits; RX ignores reserved bits for header
+  decoding and verifies the full received header when integrity is active.
+- TS 33.501 V18.8.0 initial 3GPP AS derivation and NEA2/NIA2 are verified.
+  RRC and UP keys are separate. The BEARER field is RRC RB identity minus
+  one. Preserve explicit protection selection and reject unsupported IDs.
+  No key, NAS context or subscriber credential is logged or passed from the
+  UE NAS owner into PDCP. A gNB's future source is the NGAP Security Key.
+- One owner serializes direction state. RLC admission uses `tryReceiveSdu`.
+  Preserve the one pending sealed PDU and its COUNT across retries. Reject
+  exhaustion instead of wrapping. Authentication failure, duplicate and
+  stale traffic cannot update receive state.
+- Replace and release using generation fencing on transport, timers and
+  callbacks. Changing a bearer generation does not permit same-key COUNT
+  reset. The isolated security context does not execute RRC activation.
+- Run `--test-case="nr/security/*,nr/pdcp/*"`. See
+  `docs/protocols/nr-pdcp-engine.md`, `docs/protocols/nr-as-security-foundation.md`
+  and `docs/protocols/nr-pdcp-rlc-bearer-integration-contract.md`.
 
 ## GTP-U receive path
 

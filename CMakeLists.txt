@@ -76,6 +76,7 @@ endif ()
 add_subdirectory(src/lib)
 add_subdirectory(src/platform/tun)
 if (UNIRANSIM_BUILD_NR)
+    add_subdirectory(src/nr/common)
     add_subdirectory(src/nr/gnb)
     add_subdirectory(src/nr/ue)
 endif ()
@@ -154,6 +155,8 @@ set(_uniransim_nr_targets
     nr-nas
     nr-rls
     nr-rlc
+    nr-security
+    nr-pdcp
     nr-app
 )
 set(_uniransim_lte_targets
@@ -193,13 +196,20 @@ foreach (_nr_target IN LISTS _uniransim_nr_targets)
 endforeach ()
 
 # CLI must not pull in NR node implementations or protocol codecs.
-foreach (_cli_forbidden IN ITEMS gnb ue asn-ngap asn-rrc nr-ngap nr-rrc nr-nas nr-rls nr-rlc)
+foreach (_cli_forbidden IN ITEMS gnb ue asn-ngap asn-rrc nr-ngap nr-rrc nr-nas nr-rls nr-rlc nr-security nr-pdcp)
     uniransim_require_no_target_dependency(nr-cli ${_cli_forbidden})
 endforeach ()
 
-# The NR RLC engine is exercised in nr-tests until bearer integration exists.
-uniransim_require_no_target_dependency(nr-gnb nr-rlc)
-uniransim_require_no_target_dependency(nr-ue nr-rlc)
+# Isolated NR engines remain outside the production bearer paths.
+foreach (_engine IN ITEMS nr-rlc nr-security nr-pdcp)
+    foreach (_node IN ITEMS nr-gnb nr-ue gnb ue)
+        uniransim_require_no_target_dependency(${_node} ${_engine})
+        uniransim_require_no_target_dependency(${_engine} ${_node})
+    endforeach ()
+endforeach ()
+uniransim_require_no_target_dependency(nr-pdcp nr-rlc)
+uniransim_require_no_target_dependency(nr-security nr-rlc)
+uniransim_require_no_target_dependency(nr-security nr-pdcp)
 
 # Intra-LTE node and identity boundaries.
 uniransim_require_no_target_dependency(lte-ue lte-enb-lib)
@@ -240,6 +250,8 @@ if (BUILD_TESTS AND UNIRANSIM_BUILD_LTE AND UNIRANSIM_BUILD_NR)
         nr-rrc
         nr-rls
         nr-rlc
+        nr-security
+        nr-pdcp
         ue
         gnb
         lte-enb-lib
@@ -330,6 +342,8 @@ if (UNIRANSIM_COVERAGE)
              nr-nas
              nr-rls
              nr-rlc
+             nr-security
+             nr-pdcp
              gnb
              ue
              lte-identity
