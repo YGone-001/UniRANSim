@@ -8,289 +8,215 @@
 
 #include "encoder.hpp"
 
-#include <utils/bit_buffer.hpp>
-#include <utils/bits.hpp>
+#include "func.hpp"
+
+#include <memory>
 
 namespace rlc
 {
-
-UmdPdu *RlcEncoder::DecodeUmd(uint8_t *data, int size, bool isShortSn)
+namespace
 {
-    auto *pdu = new UmdPdu();
-    pdu->si = static_cast<ESegmentInfo>(bits::BitRange8<6, 7>(data[0]));
-    pdu->so = 0;
-    pdu->sn = 0;
-    pdu->isProcessed = false;
 
-    int index = 1;
+int read16(const uint8_t *data)
+{
+    return (data[0] << 8) | data[1];
+}
 
-    if (pdu->si != ESegmentInfo::FULL)
-    {
-        if (isShortSn)
-        {
-            pdu->sn = bits::BitRange8<0, 5>(data[index]);
-        }
-        else
-        {
-            pdu->sn = bits::BitRange8<0, 3>(data[index]);
-            pdu->sn <<= 8;
-            index++;
-            pdu->sn |= bits::BitRange8<0, 7>(data[index]);
-        }
+void write16(uint8_t *data, int value)
+{
+    data[0] = value >> 8;
+    data[1] = value & 0xff;
+}
 
-        if (si::requiresSo(pdu->si))
-        {
-            pdu->so = (data[index] << 8) | data[index + 1];
-            index += 2;
-        }
-    }
+bool validData(const uint8_t *data, int size, ESegmentInfo si, int so)
+{
+    return data && size > 0 && so >= 0 && so < MaxSduSize && size <= MaxSduSize - so &&
+           (si::requiresSo(si) ? so != 0 : so == 0);
+}
 
-    pdu->size = size - index;
-    pdu->data = new uint8_t[pdu->size];
-    std::memcpy(pdu->data, data + index, pdu->size);
+template <typename T>
+std::unique_ptr<T> decodeData(const uint8_t *data, int size, int header, ESegmentInfo si, int sn)
+{
+    if (size <= header)
+        return nullptr;
 
+    const int so = si::requiresSo(si) ? read16(data + header - 2) : 0;
+    const int length = size - header;
+    if (!validData(data + header, length, si, so))
+        return nullptr;
+
+    auto pdu = std::make_unique<T>();
+    pdu->si = si;
+    pdu->so = so;
+    pdu->sn = sn;
+    pdu->size = length;
+    pdu->data = new uint8_t[length];
+    std::memcpy(pdu->data, data + header, length);
     return pdu;
 }
 
-int RlcEncoder::EncodeUmd(uint8_t *buffer, bool isShortSn, ESegmentInfo si, int so, int sn, uint8_t *data, int size)
+bool canEncodeData(const uint8_t *buffer, int capacity, const uint8_t *data, int size, int header, ESegmentInfo si,
+                   int so)
 {
-    int index = 0;
+    const int segment = static_cast<int>(si);
+    return buffer && capacity >= header && size <= capacity - header && segment >= 0 && segment <= 3 &&
+           validData(data, size, si, so);
+}
 
-    uint8_t octet0 = ((int)si) << 6;
+} // namespace
 
-    int remainingSn = -1;
+UmdPdu *RlcEncoder::DecodeUmd(const uint8_t *data, int size, bool shortSn)
+{
+    if (!data || size <= 1)
+        return nullptr;
+    const auto si = static_cast<ESegmentInfo>(data[0] >> 6);
+    const int header = func::UmdPduHeaderSize(shortSn ? 6 : 12, si);
+    if (size <= header)
+        return nullptr;
+    int sn = 0;
+    if (si != ESegmentInfo::FULL)
+        sn = shortSn ? data[0] & 0x3f : ((data[0] & 0xf) << 8) | data[1];
+    return decodeData<UmdPdu>(data, size, header, si, sn).release();
+}
 
+int RlcEncoder::EncodeUmd(uint8_t *buffer, int capacity, bool shortSn, ESegmentInfo si, int so, int sn,
+                          const uint8_t *data, int size)
+{
+    const int width = shortSn ? 6 : 12;
+    const int header = func::UmdPduHeaderSize(width, si);
+    if (!canEncodeData(buffer, capacity, data, size, header, si, so) ||
+        (si != ESegmentInfo::FULL && (sn < 0 || sn >= (1 << width))))
+        return 0;
+
+    buffer[0] = static_cast<int>(si) << 6;
     if (si != ESegmentInfo::FULL)
     {
-        if (isShortSn)
-        {
-            octet0 |= sn & 0b11111;
-        }
-        else
-        {
-            octet0 |= (sn >> 8) & 0b111;
-            remainingSn = sn & 0b11111111;
-        }
+        buffer[0] |= shortSn ? sn : sn >> 8;
+        if (!shortSn)
+            buffer[1] = sn & 0xff;
     }
-
-    buffer[index++] = octet0;
-
-    if (remainingSn != -1)
-        buffer[index++] = remainingSn & 0xFF;
-
     if (si::requiresSo(si))
-    {
-        buffer[index++] = (so >> 8) & 0xFF;
-        buffer[index++] = so & 0xFF;
-    }
-
-    std::memcpy(buffer + index, data, size);
-    index += size;
-
-    return index;
+        write16(buffer + header - 2, so);
+    std::memcpy(buffer + header, data, size);
+    return header + size;
 }
 
-AmdPdu *RlcEncoder::DecodeAmd(uint8_t *data, int size, bool isShortSn)
+AmdPdu *RlcEncoder::DecodeAmd(const uint8_t *data, int size, bool shortSn)
 {
-    uint8_t octet = data[0];
-
-    if (octet >> 7 != 1)
-    {
-        // it is control pdu.
+    if (!data || size <= 0 || (data[0] & 0x80) == 0)
         return nullptr;
-    }
-
-    auto *pdu = new AmdPdu();
-    pdu->isProcessed = false;
-    pdu->so = 0;
-
-    pdu->p = (octet >> 6) & 0b1;
-    pdu->si = static_cast<ESegmentInfo>(bits::BitRange8<4, 5>(octet));
-    pdu->sn = isShortSn ? bits::BitRange8<0, 3>(octet) : bits::BitRange8<0, 1>(octet);
-
-    int index = 1;
-    octet = data[index++];
-    pdu->sn <<= 8;
-    pdu->sn |= octet;
-
-    if (!isShortSn)
-    {
-        octet = data[index++];
-
-        pdu->sn <<= 8;
-        pdu->sn |= octet;
-    }
-
-    if (si::requiresSo(pdu->si))
-    {
-        pdu->so = (data[index] << 8) | data[index + 1];
-        index += 2;
-    }
-
-    pdu->size = size - index;
-    pdu->data = new uint8_t[pdu->size];
-    std::memcpy(pdu->data, data + index, pdu->size);
-
-    return pdu;
+    const auto si = static_cast<ESegmentInfo>((data[0] >> 4) & 3);
+    const int header = func::AmdPduHeaderSize(shortSn ? 12 : 18, si);
+    if (size <= header)
+        return nullptr;
+    const int sn = shortSn ? ((data[0] & 0xf) << 8) | data[1] : ((data[0] & 3) << 16) | read16(data + 1);
+    auto pdu = decodeData<AmdPdu>(data, size, header, si, sn);
+    if (pdu)
+        pdu->p = (data[0] & 0x40) != 0;
+    return pdu.release();
 }
 
-int RlcEncoder::EncodeAmd(uint8_t *buffer, bool isShortSn, ESegmentInfo si, int so, int sn, uint8_t *data, int size,
-                          bool p)
+int RlcEncoder::EncodeAmd(uint8_t *buffer, int capacity, bool shortSn, ESegmentInfo si, int so, int sn,
+                          const uint8_t *data, int size, bool poll)
 {
-    uint8_t octet = p ? 0b11000000 : 0b10000000;
-    octet |= ((int)si) << 4;
-
-    if (isShortSn)
-        octet |= (sn >> 8) & 0b1111;
+    const int width = shortSn ? 12 : 18;
+    const int header = func::AmdPduHeaderSize(width, si);
+    if (!canEncodeData(buffer, capacity, data, size, header, si, so) || sn < 0 || sn >= (1 << width))
+        return 0;
+    buffer[0] = 0x80 | (poll ? 0x40 : 0) | (static_cast<int>(si) << 4) | (sn >> (shortSn ? 8 : 16));
+    if (shortSn)
+        buffer[1] = sn & 0xff;
     else
-        octet |= (sn >> 16) & 0b111;
-
-    int index = 0;
-    buffer[index++] = octet;
-
-    if (!isShortSn)
-        buffer[index++] = (sn >> 8) & 0xFF;
-    buffer[index++] = sn & 0xFF;
-
+        write16(buffer + 1, sn);
     if (si::requiresSo(si))
-    {
-        buffer[index++] = (so >> 8) & 0xFF;
-        buffer[index++] = so & 0xFF;
-    }
-
-    std::memcpy(buffer + index, data, size);
-    index += size;
-    return index;
+        write16(buffer + header - 2, so);
+    std::memcpy(buffer + header, data, size);
+    return header + size;
 }
 
-StatusPdu *RlcEncoder::DecodeStatus(uint8_t *data, int size, bool isShortSn)
+StatusPdu *RlcEncoder::DecodeStatus(const uint8_t *data, int size, bool shortSn)
 {
-    BitBuffer buffer{data};
-
-    if (buffer.read() != 0)
-    {
-        // it is data pdu.
+    if (!data || size < StatusHeaderSize || size > MaxStatusSize || (data[0] & 0xf0) != 0)
         return nullptr;
-    }
-
-    int pduType = buffer.readBits(3);
-    if (pduType != 0)
+    auto status = std::make_unique<StatusPdu>();
+    status->ackSn = shortSn ? ((data[0] & 0xf) << 8) | data[1]
+                            : ((data[0] & 0xf) << 14) | (data[1] << 6) | (data[2] >> 2);
+    bool more = (data[2] & (shortSn ? 0x80 : 2)) != 0;
+    int cursor = StatusHeaderSize;
+    const int fixedSize = shortSn ? 2 : 3;
+    while (more)
     {
-        // it is not a STATUS PDU
-        return nullptr;
-    }
-
-    auto *pdu = new StatusPdu();
-    pdu->ackSn = buffer.readBits(isShortSn ? 12 : 18);
-
-    bool e1 = buffer.read();
-
-    // consume reserved
-    buffer.readBits(isShortSn ? 7 : 1);
-
-    while (e1)
-    {
-        int nackSn = buffer.readBits(isShortSn ? 12 : 18);
-        e1 = buffer.read();
-        bool e2 = buffer.read();
-        bool e3 = buffer.read();
-
-        // consume reserved
-        buffer.readBits(isShortSn ? 1 : 3);
-
-        int soStart = -1;
-        int soEnd = -1;
-        int nackRange = -1;
-
-        if (e2)
+        if (size - cursor < fixedSize)
+            return nullptr;
+        const int nackSn = shortSn ? (data[cursor] << 4) | (data[cursor + 1] >> 4)
+                                   : (read16(data + cursor) << 2) | (data[cursor + 2] >> 6);
+        const int flags = data[cursor + fixedSize - 1] >> (shortSn ? 1 : 3);
+        more = (flags & 4) != 0;
+        const bool offsets = (flags & 2) != 0;
+        const bool range = (flags & 1) != 0;
+        cursor += fixedSize;
+        if (size - cursor < (offsets ? 4 : 0) + (range ? 1 : 0))
+            return nullptr;
+        NackBlock block{nackSn, -1, -1, -1};
+        if (offsets)
         {
-            soStart = buffer.readBits(16);
-            soEnd = buffer.readBits(16);
+            block.soStart = read16(data + cursor);
+            block.soEnd = read16(data + cursor + 2);
+            cursor += 4;
         }
-
-        if (e3)
-            nackRange = buffer.readBits(8);
-
-        NackBlock nackBlock{};
-        nackBlock.nackSn = nackSn;
-        nackBlock.soStart = soStart;
-        nackBlock.soEnd = soEnd;
-        nackBlock.nackRange = nackRange;
-
-        pdu->nackBlocks.push_back(nackBlock);
+        if (range)
+            block.nackRange = data[cursor++];
+        if (block.encodedSize(shortSn) == 0)
+            return nullptr;
+        status->nackBlocks.push_back(block);
     }
-
-    return pdu;
+    return cursor == size ? status.release() : nullptr;
 }
 
-int RlcEncoder::EncodeStatus(uint8_t *buf, const StatusPdu &pdu, bool isShortSn)
+int RlcEncoder::EncodeStatus(uint8_t *buffer, int capacity, const StatusPdu &status, bool shortSn)
 {
-    BitBuffer buffer{buf};
-
-    buffer.write(false);
-    buffer.writeBits(0, 3); // STATUS PDU
-    buffer.writeBits(pdu.ackSn, isShortSn ? 12 : 18);
-
-    if (pdu.nackBlocks.empty())
+    const int size = status.calculatedSize(shortSn);
+    if (!buffer || size == 0 || size > capacity)
+        return 0;
+    const int e1 = status.nackBlocks.empty() ? 0 : 1;
+    if (shortSn)
     {
-        buffer.write(false);
-
-        // insert reserved bits
-        buffer.writeBits(0, isShortSn ? 7 : 1);
-
-        buffer.octetAlign();
-        return buffer.writtenOctets();
+        write16(buffer, status.ackSn);
+        buffer[2] = e1 << 7;
     }
-
-    buffer.write(true);
-
-    // insert reserved bits
-    buffer.writeBits(0, isShortSn ? 7 : 1);
-
-    for (size_t i = 0; i < pdu.nackBlocks.size(); i++)
+    else
     {
-        auto block = pdu.nackBlocks[i];
-
-        buffer.writeBits(block.nackSn, isShortSn ? 12 : 18);
-        buffer.write(i != pdu.nackBlocks.size() - 1); // E1
-
-        bool e2, e3;
-
-        if (block.soEnd == -1 || block.soStart == -1)
+        write16(buffer, status.ackSn >> 6);
+        buffer[2] = ((status.ackSn & 0x3f) << 2) | (e1 << 1);
+    }
+    int cursor = StatusHeaderSize;
+    for (size_t i = 0; i < status.nackBlocks.size(); ++i)
+    {
+        const auto &block = status.nackBlocks[i];
+        const bool offsets = block.soStart >= 0;
+        const bool range = block.nackRange >= 0;
+        const int flags = ((i + 1 < status.nackBlocks.size()) << 2) | (offsets << 1) | range;
+        if (shortSn)
         {
-            if (block.soEnd != -1 || block.soStart != -1)
-            {
-                // Bug found. Must be all -1 or no one -1.
-                assert(false);
-            }
-
-            e2 = false;
-            buffer.write(false);
+            write16(buffer + cursor, (block.nackSn << 4) | (flags << 1));
+            cursor += 2;
         }
         else
         {
-            e2 = true;
-            buffer.write(true);
+            write16(buffer + cursor, block.nackSn >> 2);
+            buffer[cursor + 2] = ((block.nackSn & 3) << 6) | (flags << 3);
+            cursor += 3;
         }
-
-        e3 = block.nackRange != -1;
-        buffer.write(e3);
-
-        // insert reserved bits
-        buffer.writeBits(0, isShortSn ? 1 : 3);
-
-        if (e2)
+        if (offsets)
         {
-            buffer.writeBits(block.soStart, 16);
-            buffer.writeBits(block.soEnd, 16);
+            write16(buffer + cursor, block.soStart);
+            write16(buffer + cursor + 2, block.soEnd);
+            cursor += 4;
         }
-
-        if (e3)
-            buffer.writeBits(block.nackRange, 8);
+        if (range)
+            buffer[cursor++] = block.nackRange;
     }
-
-    buffer.octetAlign();
-    return buffer.writtenOctets();
+    return size;
 }
 
 } // namespace rlc

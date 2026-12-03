@@ -102,11 +102,32 @@ code.
   sessions, exact UL/DL UDP payloads, old-TEID drops and cleanup before the
   completion sentinel. The coverage job requires three fresh repetitions.
 - Keep both standalone RAT CI builds and the blocking NR coverage and
-  sanitizer integration steps. NR RLC is source-only, NR PDCP is unimplemented,
-  and the deterministic profile carries no real-5GC claim.
+  sanitizer integration steps. The NR RLC engine has isolated deterministic
+  verification. Production NR RLC integration and NR PDCP are unimplemented.
+  The deterministic profile carries no real-5GC claim.
 - Records: `docs/user-plane/nr-gtpu-session-lifecycle.md`,
   `docs/protocols/nr-registration-pdu-session-runtime.md` and
   `docs/operations/nr-deterministic-integration-testing.md`.
+
+## NR RLC engine and bearer boundary
+
+- `nr-rlc` belongs to NR and links into the combined test executable. Production
+  `nr-ue` and `nr-gnb` still use the existing RLS framing and data path. CMake
+  gates keep `nr-rlc` outside both production targets and LTE-only closure.
+- TS 38.322 V18.2.0 defines the tested wire formats. TM has no SN. UM supports
+  6/12 bits and AM supports 12/18 bits. Keep independent vectors and checked
+  codec extents. Set reserved bits to zero on transmit and ignore them on receive.
+- An insufficient grant never acknowledges over a missing SN. AM only applies
+  feedback to submitted data and never reuses released payload. UM/AM discard
+  only SDUs that have not started transmission. Protect the receive window,
+  byte ranges, buffer charges and timer semantics in deterministic tests.
+- Future bearer callers use `tryReceiveSdu` for backpressure, supply writable
+  grant extents, drive deadlines with a monotonic clock and fence stale
+  transport by bearer generation. One owner serializes calls and callbacks.
+- Run `--test-case="lib/rlc/*"` for the codec and entity suite. The ordinary
+  sanitizer and coverage jobs exercise those cases. See
+  `docs/protocols/nr-rlc-engine.md` and
+  `docs/protocols/nr-rlc-bearer-integration-contract.md`.
 
 ## GTP-U receive path
 

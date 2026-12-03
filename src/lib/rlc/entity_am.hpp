@@ -8,124 +8,92 @@
 
 #pragma once
 
+#include "func.hpp"
 #include "rlc.hpp"
-#include "utils.hpp"
 
-#include <bitset>
-
-#include <utils/linked_list.hpp>
+#include <set>
 
 namespace rlc
 {
 
 class AmEntity : public IRlcEntity
 {
-    using Snset = std::bitset<262144>;
+    struct SentSdu
+    {
+        int id;
+        int length;
+        std::vector<uint8_t> data;
+        int submitted{};
+        int retryCount{-1};
+        std::vector<ByteRange> outstanding;
+        std::vector<ByteRange> pending;
+    };
 
-    // Configurations
-    int snLength;
-    int snModulus;
-    int windowSize;
-    int txMaxSize;
-    int rxMaxSize;
-    int pollPdu;  // -1 means inf
-    int pollByte; // -1 means inf
-    int maxRetThreshold;
+    const int snLength;
+    const int snModulus;
+    const int windowSize;
+    const int txMaxSize;
+    const int rxMaxSize;
+    const int pollPdu;
+    const int pollByte;
+    const int maxRetThreshold;
 
-    // TX state variables
-    int txNext;
-    int txNextAck;
-    int pollSn;
-    int pduWithoutPoll;
-    int byteWithoutPoll;
+    int txNext{};
+    int txNextAck{};
+    int pollSn{};
+    int pduWithoutPoll{};
+    int byteWithoutPoll{};
+    int txCurrentSize{};
+    std::deque<func::QueuedSdu> txBuffer;
+    std::map<int, SentSdu> sent;
+    std::optional<int> sending;
 
-    // TX buffer
-    int txCurrentSize;
-    LinkedList<RlcSduSegment> txBuffer;
+    int rxNext{};
+    int rxNextHighest{};
+    int rxHighestStatus{};
+    int rxNextStatusTrigger{};
+    func::RxBuffer rxBuffer;
+    std::set<int> delayedPolls;
+    bool statusTriggered{};
+    bool forcePoll{};
 
-    // RX buffer
-    int rxCurrentSize;
-    LinkedList<AmdPdu> rxBuffer;
-
-    // Other Buffers
-    LinkedList<RlcSduSegment> retBuffer;
-    LinkedList<RlcSduSegment> waitBuffer;
-    LinkedList<RlcSduSegment> ackBuffer;
-
-    // RX state variables
-    int rxNext;
-    int rxNextHighest;
-    int rxHighestStatus;
-    int rxNextStatusTrigger;
-
-    // Custom state variables
-    bool statusTriggered;
-    bool forcePoll;
-
-    // Timers
-    int64_t tCurrent;
+    int64_t tCurrent{};
     RlcTimer pollRetransmitTimer;
     RlcTimer reassemblyTimer;
     RlcTimer statusProhibitTimer;
 
+    [[nodiscard]] int txPosition(int sn) const;
+    [[nodiscard]] int rxPosition(int sn) const;
+    [[nodiscard]] bool windowStalled() const;
+    [[nodiscard]] bool canSendNew() const;
+    [[nodiscard]] bool statusReady() const;
+
+    void receiveData(const AmdPdu &pdu);
+    void receiveStatus(const StatusPdu &pdu);
+    bool validateFeedback(const StatusPdu &pdu, std::map<int, std::vector<ByteRange>> &missing) const;
+    void checkDelayedPolls();
+    void updateReassemblyTimer();
+    void onPollExpiry();
+    void onReassemblyExpiry();
+    bool scheduleRetry(SentSdu &sdu, std::vector<ByteRange> ranges);
+    std::map<int, SentSdu>::iterator nextRetransmission();
+    StatusPdu buildStatus(int capacity) const;
+    int createTxPdu(uint8_t *buffer, int capacity);
+    int createRetryPdu(uint8_t *buffer, int capacity, int sn, SentSdu &sdu);
+    int encodeAmd(uint8_t *buffer, int capacity, int sn, const SentSdu &sdu, ByteRange range, bool poll);
+
   public:
     AmEntity(IRlcConsumer *consumer, int snLength, int txMaxSize, int rxMaxSize, int pollPdu, int pollByte,
              int maxRetThreshold, int pollRetransmitPeriod, int reassemblyPeriod, int statusProhibitPeriod);
-    ~AmEntity() override;
-
-  private:
-    /* Initialization related */
-    void clearEntity();
-
-    /* Utils */
-    [[nodiscard]] int modulusRx(int a) const;
-    [[nodiscard]] int modulusTx(int a) const;
-    [[nodiscard]] int snCompareRx(int a, int b) const;
-    [[nodiscard]] int snCompareTx(int a, int b) const;
-    bool isInReceiveWindow(int sn);
-    bool windowStalling();
-    bool pollControlForTransmissionOrRetransmission();
-
-    /* Internal */
-    bool areAllSegmentsInAck(int sn);
-    int sduListCompare(const RlcSduSegment &a, const RlcSduSegment &b);
-    void insertToList(LinkedList<RlcSduSegment> &list, RlcSduSegment *segment);
-
-    /* PDU receive related */
-    void receiveAmdPdu(AmdPdu *pdu);
-    void actionsOnReception(AmdPdu &pdu);
-    void receiveStatusPdu(StatusPdu *pdu);
-    void ackReceived(int ackSn);
-    void nackReceived(int nackSn, int soStart, int soEnd, Snset &alreadyRetIncremented);
-    void considerRetransmission(RlcSduSegment *segment, bool updateRetX);
-    void checkForSuccessIndication();
-
-    /* PDU construct related */
-    int createStatusPdu(uint8_t *buffer, int maxSize, bool noSideEffect);
-    int createRetPdu(uint8_t *buffer, int maxSize);
-    int createTxPdu(uint8_t *buffer, int maxSize);
-    int generateAmdForSdu(const RlcSduSegment &segment, bool includePoll, uint8_t *buffer);
-
-    /* Timer related */
-    void actionsOnReassemblyTimerExpired();
-    void actionsOnPollRetransmitTimerExpired();
-
-    /* Data volume related */
-    int estimateStatusSize();
-
-  public:
     void receivePdu(uint8_t *data, int size) override;
+    bool tryReceiveSdu(const uint8_t *data, int size, int sduId) override;
     int createPdu(uint8_t *buffer, int maxSize) override;
     void timerCycle(int64_t currentTime) override;
-    void receiveSdu(uint8_t *data, int size, int sduId) override;
+    std::optional<int64_t> nextTimerDeadline() const override;
     void discardSdu(int sduId) override;
     void reestablishment() override;
     void calculateDataVolume(RlcDataVolume &volume) override;
-
-    int64_t debug_getCurrentTime() override
-    {
-        return tCurrent;
-    }
+    int64_t debug_getCurrentTime() override { return tCurrent; }
 };
 
 } // namespace rlc

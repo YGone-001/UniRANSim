@@ -68,7 +68,8 @@ remains open.
 | Area | Status | Notes |
 |---|---|---|
 | NR gNB/UE core procedures | Deterministically verified with production processes | Initial registration, 5G-AKA with NIA2/NEA2, and IPv4 PDU session setup and release with isolated test peers |
-| NR user plane (TUN <-> RLS UDP <-> N3 GTP-U) | Deterministically verified with a Linux TUN | Two IPv4 sessions exercised over UDP RLS and N3. `nr-rlc` is source-only and NR PDCP is unimplemented |
+| NR user plane (TUN <-> RLS UDP <-> N3 GTP-U) | Deterministically verified with a Linux TUN | Two IPv4 sessions exercised over UDP RLS and N3. Production RLC integration and NR PDCP are unimplemented |
+| NR RLC engine | Deterministically verified in isolation | TM, UM with 6/12-bit SN and AM with 12/18-bit SN. Supported wire formats, timers, segmentation and recovery are covered in `nr-tests` |
 | LTE Attach/Detach/Service Request over SRB1 | Accepted | Real Open5GS Attach/Detach/user plane on historical SHA; multi-process verified on current baseline |
 | LTE default and dedicated bearers | Accepted (IPv4 only) | TFT, ordered restoration, QoS identity metadata; bearer modify not wired in UE loop |
 | LTE DRB user plane (PDCP/RLC AM/GTP-U/TUN) | Accepted (IPv4 only) | Multi-process end-to-end acceptance; IPv6/IPv4v6 unimplemented |
@@ -183,6 +184,7 @@ entry points:
 make test
 ./cmake-build-release/nr-tests --no-version --test-case="lte/drb/*"
 ./cmake-build-release/nr-tests --no-version --test-case="nr/gnb/*"
+./cmake-build-release/nr-tests --no-version --test-case="lib/rlc/*"
 ```
 
 CI verifies the exact pushed commit. GCC and Clang exercise the combined
@@ -213,6 +215,7 @@ sudo unshare --net -- bash -c '
 | Product development roadmap | `docs/architecture/product-development-roadmap.md` |
 | Architecture records | `docs/architecture/` |
 | Protocol records | `docs/protocols/` |
+| NR RLC engine and bearer contract | `docs/protocols/nr-rlc-engine.md`, `docs/protocols/nr-rlc-bearer-integration-contract.md` |
 | User-plane records | `docs/user-plane/` |
 | Performance records | `docs/performance/` |
 | Operations and live EPC | `docs/operations/` |

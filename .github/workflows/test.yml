@@ -95,6 +95,10 @@ jobs:
         run: |
           # This file can only be emitted by the production gNB process.
           test -s cmake-build-coverage/src/nr/gnb/CMakeFiles/gnb.dir/rls/udp_task.cpp.gcda
+          # Verify execution of the codec and all entities in the ordinary C++ suite.
+          for file in encoder entity_tm entity_um entity_am func utils; do
+            test -s "cmake-build-coverage/src/lib/CMakeFiles/nr-rlc.dir/rlc/$file.cpp.gcda"
+          done
           report=cmake-build-coverage/report
           mkdir -p "$report"
           gcovr --root . --filter src/ --exclude 'src/(asn|ext)/' \

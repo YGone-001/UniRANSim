@@ -15,7 +15,7 @@ identifiers:
 
 | Priority | Gap | Classification | Cause / Ownership |
 |---|---|---|---|
-| **P1** | NR RLC (`nr-rlc`) is `SOURCE_ONLY` and NR PDCP is `NOT_IMPLEMENTED` | Runtime integration gap | UniRANSim NR |
+| **P1** | NR RLC (`nr-rlc`) engine is `DETERMINISTICALLY_VERIFIED`. Production RLC integration and NR PDCP are `NOT_IMPLEMENTED` | Runtime integration gap | UniRANSim NR |
 | **P1** | IPv6 / IPv4v6 user-plane unimplemented across LTE and NR (YAML fields dormant) | Missing product functionality | UniRANSim LTE + NR |
 | **P1** | LTE `ModifyEpsBearerContextRequest` not wired into `src/lte/ue/app.cpp`; live S1 HO & live AS SMC incomplete | Incomplete procedure / runtime gap | UniRANSim LTE / Missing auth |
 | **P1** | NR NGAP missing PDU Session Modify / N2 HO / Path Switch; NR RRC missing AS security / reconfig | Incomplete protocol procedure | UniRANSim NR |
@@ -37,8 +37,15 @@ and runs the NR production profile in coverage and sanitizer configurations.
 
 The [integration record](../operations/nr-deterministic-integration-testing.md)
 describes the verified profile. Real 5GC verification and paging-triggered
-service restoration remain open. NR RLC remains source-only and NR PDCP remains
-unimplemented.
+service restoration remain open.
+
+### NR RLC engine foundation
+
+The deterministic engine verifies the supported TM, UM and AM profiles against
+TS 38.322 vectors and controlled two-endpoint scenarios. The
+[bearer contract](../protocols/nr-rlc-bearer-integration-contract.md) defines
+admission, grants, timers, ownership and generation fencing for future
+integration. Production NR continues to use the existing UDP RLS data path.
 
 ### Package 2 (P1): LTE Bearer Modification Runtime & Interoperability Hardening
 
@@ -46,10 +53,15 @@ unimplemented.
 - **Dependencies**: Deterministic bearer-modify work needs no live EPC; live AS SMC and live S1 handover require separate Open5GS authorization.
 - **Evidence available**: LTE has historical real-EPC attach and user-plane acceptance plus deterministic regression coverage.
 
-### Package 3 (P1): NR PDCP & NR RLC (`nr-rlc`) Runtime Integration
+### NR PDCP, AS security and bearer integration
 
-- **Scope**: Design TS 38.323 NR PDCP entity, integrate `src/lib/rlc/` (`nr-rlc`) into `nr-ue`/`nr-gnb` (replacing raw IP-over-RLS transport or making profile explicit), and implement RRC `SecurityModeCommand` / `RRCReconfiguration`.
-- **Dependencies**: Requires the NR production baseline so regressions in gNB RRC/NGAP/GTP-U are caught deterministically. High complexity.
+- **Next NR work** begins with an isolated TS 38.323 PDCP engine and AS
+  security profile and their independent vectors. Define radio bearer and
+  logical channel ownership, RRC configuration and release semantics before
+  connecting an SRB or DRB to production.
+- **Dependencies** include the NR production regression suite and the
+  verified RLC bearer contract. Production activation has its own acceptance
+  scope.
 
 ### Package 4 (P1/P2): Dual-Stack IPv6 / IPv4v6 User Plane (LTE & NR)
 
@@ -59,7 +71,7 @@ unimplemented.
 ### Package 5 (P2): Operational Observability, QoS Enforcement & Multi-RAT Control
 
 - **Scope**: Multi-QFI QoS-rule packet classification in NR, optional runtime control CLI parity for LTE (`lte-enb`/`lte-ue`), NR multi-UE (`nr-ue -n`) isolation tests.
-- **Dependencies**: Packages 1–3.
+- **Dependencies** include the production baselines and the relevant bearer features.
 
 ## 3. Deferred performance and scalability work
 

@@ -7,91 +7,66 @@
 //
 
 #include "entity_tm.hpp"
-#include "func.hpp"
 
-#include <cstring>
+#include <algorithm>
 
 namespace rlc
 {
 
-void TmEntity::clearEntity()
+TmEntity::TmEntity(IRlcConsumer *consumer, int txMaxSize) : IRlcEntity(consumer), txMaxSize(txMaxSize)
 {
-    txCurrentSize = 0;
-    txBuffer.clearAndDelete();
+    if (txMaxSize < 0)
+        throw std::invalid_argument("Invalid NR RLC TM buffer capacity");
 }
 
 void TmEntity::receivePdu(uint8_t *data, int size)
 {
-    consumer->deliverSdu(this, data, size);
+    if (data && size > 0 && size <= MaxSduSize)
+        consumer->deliverSdu(this, data, size);
 }
 
-void TmEntity::receiveSdu(uint8_t *data, int size, int sduId)
+bool TmEntity::tryReceiveSdu(const uint8_t *data, int size, int sduId)
 {
-    if (txCurrentSize + size > txMaxSize)
-        return;
-
-    auto segment = new RlcSduSegment(RlcSdu::NewFromData(data, size, sduId));
-    segment->si = ESegmentInfo::FULL;
-    segment->so = 0;
-    segment->size = size;
-
-    txCurrentSize += segment->size;
-    txBuffer.addLast(segment);
-}
-
-TmEntity::TmEntity(IRlcConsumer *pConsumer, int txMaxSize) : IRlcEntity(pConsumer)
-{
-    this->txMaxSize = txMaxSize;
-    this->txCurrentSize = 0;
-    this->tCurrent = 0;
-
-    clearEntity();
+    if (!data || size <= 0 || size > MaxSduSize || size > txMaxSize - txCurrentSize)
+        return false;
+    txBuffer.push_back({sduId, {data, data + size}});
+    txCurrentSize += size;
+    return true;
 }
 
 int TmEntity::createPdu(uint8_t *buffer, int maxSize)
 {
-    auto segment = txBuffer.getFirst();
-    if (segment == nullptr)
+    if (!buffer || txBuffer.empty())
         return 0;
-
-    if (segment->value->size > maxSize)
+    const auto &data = txBuffer.front().data;
+    const auto size = static_cast<int>(data.size());
+    if (maxSize < size)
         return 0;
-
-    size_t size = segment->value->size;
-    std::memcpy(buffer, segment->value->sdu->data, size);
-
-    delete txBuffer.remove(segment);
+    std::memcpy(buffer, data.data(), data.size());
+    txBuffer.pop_front();
     txCurrentSize -= size;
-
     return size;
 }
 
-void TmEntity::discardSdu(int sduId)
+void TmEntity::discardSdu(int)
 {
-    // nothing to do
+    // TS 38.322 section 5.4 defines upper-layer discard for UM and AM.
 }
 
 void TmEntity::reestablishment()
 {
-    clearEntity();
-}
-
-TmEntity::~TmEntity()
-{
-    clearEntity();
+    txBuffer.clear();
+    txCurrentSize = 0;
 }
 
 void TmEntity::timerCycle(int64_t currentTime)
 {
-    tCurrent = currentTime;
+    tCurrent = std::max(tCurrent, currentTime);
 }
 
 void TmEntity::calculateDataVolume(RlcDataVolume &volume)
 {
-    volume.transmissionSize = func::ListSum<RlcSduSegment>(txBuffer, [](const RlcSduSegment *v) { return v->size; });
-    volume.receptionSize = 0;
-    volume.retransmissionSize = 0;
-    volume.statusSize = 0;
+    volume = {0, txCurrentSize, 0, 0};
 }
 
 } // namespace rlc

@@ -9,7 +9,6 @@
 #pragma once
 
 #include "utils.hpp"
-#include <cstdint>
 
 namespace rlc
 {
@@ -17,15 +16,16 @@ namespace rlc
 class RlcEncoder
 {
   public:
-    static UmdPdu *DecodeUmd(uint8_t *data, int size, bool isShortSn);
-    static int EncodeUmd(uint8_t *buffer, bool isShortSn, ESegmentInfo si, int so, int sn, uint8_t *data, int size);
+    static UmdPdu *DecodeUmd(const uint8_t *data, int size, bool shortSn);
+    static int EncodeUmd(uint8_t *buffer, int capacity, bool shortSn, ESegmentInfo si, int so, int sn,
+                         const uint8_t *data, int size);
 
-    static AmdPdu *DecodeAmd(uint8_t *data, int size, bool isShortSn);
-    static int EncodeAmd(uint8_t *buffer, bool isShortSn, ESegmentInfo si, int so, int sn, uint8_t *data, int size,
-                         bool p);
+    static AmdPdu *DecodeAmd(const uint8_t *data, int size, bool shortSn);
+    static int EncodeAmd(uint8_t *buffer, int capacity, bool shortSn, ESegmentInfo si, int so, int sn,
+                         const uint8_t *data, int size, bool poll);
 
-    static StatusPdu *DecodeStatus(uint8_t *data, int size, bool isShortSn);
-    static int EncodeStatus(uint8_t *buffer, const StatusPdu &pdu, bool isShortSn);
+    static StatusPdu *DecodeStatus(const uint8_t *data, int size, bool shortSn);
+    static int EncodeStatus(uint8_t *buffer, int capacity, const StatusPdu &pdu, bool shortSn);
 };
 
 } // namespace rlc

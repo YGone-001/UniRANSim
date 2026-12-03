@@ -197,6 +197,10 @@ foreach (_cli_forbidden IN ITEMS gnb ue asn-ngap asn-rrc nr-ngap nr-rrc nr-nas n
     uniransim_require_no_target_dependency(nr-cli ${_cli_forbidden})
 endforeach ()
 
+# The NR RLC engine is exercised in nr-tests until bearer integration exists.
+uniransim_require_no_target_dependency(nr-gnb nr-rlc)
+uniransim_require_no_target_dependency(nr-ue nr-rlc)
+
 # Intra-LTE node and identity boundaries.
 uniransim_require_no_target_dependency(lte-ue lte-enb-lib)
 uniransim_require_no_target_dependency(lte-ue-lib lte-enb-lib)
@@ -235,6 +239,7 @@ if (BUILD_TESTS AND UNIRANSIM_BUILD_LTE AND UNIRANSIM_BUILD_NR)
         nr-nas
         nr-rrc
         nr-rls
+        nr-rlc
         ue
         gnb
         lte-enb-lib
@@ -343,9 +348,6 @@ if (UNIRANSIM_COVERAGE)
     if (TARGET nr-tests)
         if (TARGET nr-ngap)
             add_dependencies(nr-tests nr-ngap)
-        endif ()
-        if (TARGET nr-rlc)
-            add_dependencies(nr-tests nr-rlc)
         endif ()
     endif ()
 endif ()

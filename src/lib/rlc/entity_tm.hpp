@@ -8,46 +8,30 @@
 
 #pragma once
 
+#include "func.hpp"
 #include "rlc.hpp"
-#include "utils.hpp"
-
-#include <utils/linked_list.hpp>
 
 namespace rlc
 {
 
 class TmEntity : public IRlcEntity
 {
-    // Configurations
-    int txMaxSize;
-
-    // TX buffer
-    int txCurrentSize;
-    LinkedList<RlcSduSegment> txBuffer;
-
-    // Timers
-    int64_t tCurrent; // Not a timer, but holds the current time in ms.
+    const int txMaxSize;
+    int txCurrentSize{};
+    int64_t tCurrent{};
+    std::deque<func::QueuedSdu> txBuffer;
 
   public:
-    TmEntity(IRlcConsumer *pConsumer, int txMaxSize);
-    ~TmEntity() override;
-
-  private:
-    void clearEntity();
-
-  public:
+    TmEntity(IRlcConsumer *consumer, int txMaxSize);
     void receivePdu(uint8_t *data, int size) override;
-    void receiveSdu(uint8_t *data, int size, int sduId) override;
+    bool tryReceiveSdu(const uint8_t *data, int size, int sduId) override;
     int createPdu(uint8_t *buffer, int maxSize) override;
     void timerCycle(int64_t currentTime) override;
+    std::optional<int64_t> nextTimerDeadline() const override { return std::nullopt; }
     void discardSdu(int sduId) override;
     void reestablishment() override;
     void calculateDataVolume(RlcDataVolume &volume) override;
-
-    int64_t debug_getCurrentTime() override
-    {
-        return tCurrent;
-    }
+    int64_t debug_getCurrentTime() override { return tCurrent; }
 };
 
 } // namespace rlc

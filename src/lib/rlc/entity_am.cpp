@@ -7,931 +7,543 @@
 //
 
 #include "entity_am.hpp"
+
 #include "encoder.hpp"
-#include "func.hpp"
 
-#include <cassert>
-
-#define REASSEMBLE_BUFFER_LEN 32768
+#include <algorithm>
+#include <memory>
 
 namespace rlc
 {
+namespace
+{
 
-//======================================================================================================
-//                                     INITIALIZATION RELATED
-//======================================================================================================
+void appendRange(std::vector<ByteRange> &ranges, ByteRange range)
+{
+    if (!ranges.empty() && ranges.back().end == range.begin)
+        ranges.back().end = range.end;
+    else
+        ranges.push_back(range);
+}
+
+std::vector<ByteRange> intersect(const std::vector<ByteRange> &a, const std::vector<ByteRange> &b)
+{
+    std::vector<ByteRange> result;
+    size_t i = 0, j = 0;
+    while (i < a.size() && j < b.size())
+    {
+        const auto begin = std::max(a[i].begin, b[j].begin);
+        const auto end = std::min(a[i].end, b[j].end);
+        if (begin < end)
+            appendRange(result, {begin, end});
+        if (a[i].end < b[j].end)
+            ++i;
+        else
+            ++j;
+    }
+    return result;
+}
+
+bool covers(const std::vector<ByteRange> &ranges, ByteRange wanted)
+{
+    auto found = std::lower_bound(ranges.begin(), ranges.end(), wanted.begin,
+                                  [](ByteRange range, int begin) { return range.end <= begin; });
+    return found != ranges.end() && found->begin <= wanted.begin && found->end >= wanted.end;
+}
+
+} // namespace
 
 AmEntity::AmEntity(IRlcConsumer *consumer, int snLength, int txMaxSize, int rxMaxSize, int pollPdu, int pollByte,
                    int maxRetThreshold, int pollRetransmitPeriod, int reassemblyPeriod, int statusProhibitPeriod)
-    : IRlcEntity(consumer), snLength(snLength), snModulus(1 << snLength), windowSize((1 << snLength) / 2),
-      txMaxSize(txMaxSize), rxMaxSize(rxMaxSize), pollPdu(pollPdu), pollByte(pollByte),
-      maxRetThreshold(maxRetThreshold), txNext(0), txNextAck(0), pollSn(0), pduWithoutPoll(0), byteWithoutPoll(0),
-      txCurrentSize(0), txBuffer{}, rxCurrentSize(0), rxBuffer{}, retBuffer{}, waitBuffer{}, ackBuffer{}, rxNext(0),
-      rxNextHighest(0), rxHighestStatus(0), rxNextStatusTrigger(0), statusTriggered(false), forcePoll(false),
-      tCurrent(0), pollRetransmitTimer(pollRetransmitPeriod), reassemblyTimer(reassemblyPeriod),
-      statusProhibitTimer(statusProhibitPeriod)
+    : IRlcEntity(consumer), snLength(snLength), snModulus(func::modulus(snLength, 12, 18)), windowSize(snModulus / 2),
+      txMaxSize(txMaxSize), rxMaxSize(rxMaxSize), pollPdu(pollPdu), pollByte(pollByte), maxRetThreshold(maxRetThreshold),
+      pollRetransmitTimer(pollRetransmitPeriod), reassemblyTimer(reassemblyPeriod), statusProhibitTimer(statusProhibitPeriod)
 {
-    assert(snLength == 12 || snLength == 18);
-    clearEntity();
+    if (txMaxSize < 0 || rxMaxSize < 0 || pollPdu < -1 || pollPdu == 0 || pollByte < -1 || pollByte == 0 ||
+        maxRetThreshold < 0 || pollRetransmitPeriod < 0 || reassemblyPeriod < 0 || statusProhibitPeriod < 0)
+        throw std::invalid_argument("Invalid NR RLC AM configuration");
 }
 
-AmEntity::~AmEntity()
+int AmEntity::txPosition(int sn) const
 {
-    clearEntity();
+    return func::distance(txNextAck, sn, snModulus);
 }
 
-void AmEntity::clearEntity()
+int AmEntity::rxPosition(int sn) const
 {
-    txNext = 0;
-    txNextAck = 0;
-    pollSn = 0;
-    pduWithoutPoll = 0;
-    byteWithoutPoll = 0;
+    return func::distance(rxNext, sn, snModulus);
+}
 
-    txCurrentSize = 0;
-    txBuffer.clearAndDelete();
+bool AmEntity::windowStalled() const
+{
+    return txPosition(txNext) >= windowSize;
+}
 
-    rxCurrentSize = 0;
-    rxBuffer.clearAndDelete();
+bool AmEntity::canSendNew() const
+{
+    return sending || (!txBuffer.empty() && !windowStalled());
+}
 
-    retBuffer.clearAndDelete();
-    waitBuffer.clearAndDelete();
-    ackBuffer.clearAndDelete();
+bool AmEntity::statusReady() const
+{
+    return statusTriggered && statusProhibitTimer.stoppedOrExpired(tCurrent);
+}
 
-    rxNext = 0;
-    rxNextHighest = 0;
-    rxHighestStatus = 0;
-    rxNextStatusTrigger = 0;
+void AmEntity::receivePdu(uint8_t *data, int size)
+{
+    if (!data || size <= 0)
+        return;
+    if (data[0] & 0x80)
+    {
+        std::unique_ptr<AmdPdu> pdu(RlcEncoder::DecodeAmd(data, size, snLength == 12));
+        if (pdu)
+            receiveData(*pdu);
+    }
+    else
+    {
+        std::unique_ptr<StatusPdu> pdu(RlcEncoder::DecodeStatus(data, size, snLength == 12));
+        if (pdu)
+            receiveStatus(*pdu);
+    }
+}
 
-    statusTriggered = false;
-    forcePoll = false;
+void AmEntity::receiveData(const AmdPdu &pdu)
+{
+    const auto result = rxPosition(pdu.sn) >= windowSize ? func::RxInsert::Rejected : rxBuffer.insert(pdu, rxMaxSize);
+    if (result != func::RxInsert::Stored)
+    {
+        statusTriggered |= pdu.p;
+        return;
+    }
 
-    tCurrent = 0;
+    if (rxPosition(pdu.sn) >= rxPosition(rxNextHighest))
+        rxNextHighest = (pdu.sn + 1) % snModulus;
+
+    auto complete = rxBuffer.takeIfComplete(pdu.sn);
+    if (!complete.empty())
+    {
+        while (rxBuffer.delivered(rxHighestStatus))
+            rxHighestStatus = (rxHighestStatus + 1) % snModulus;
+
+        const int oldNext = rxNext;
+        while (rxBuffer.delivered(rxNext))
+            rxNext = (rxNext + 1) % snModulus;
+        if (rxNext != oldNext)
+        {
+            const int advanced = func::distance(oldNext, rxNext, snModulus);
+            rxBuffer.discardIf([&](int sn) { return func::distance(oldNext, sn, snModulus) < advanced; });
+        }
+        consumer->deliverSdu(this, complete.data(), static_cast<int>(complete.size()));
+    }
+
+    if (pdu.p)
+        delayedPolls.insert(pdu.sn);
+    checkDelayedPolls();
+    updateReassemblyTimer();
+}
+
+void AmEntity::checkDelayedPolls()
+{
+    for (auto poll = delayedPolls.begin(); poll != delayedPolls.end();)
+    {
+        const int position = rxPosition(*poll);
+        if (position < rxPosition(rxHighestStatus) || position >= windowSize)
+        {
+            statusTriggered = true;
+            poll = delayedPolls.erase(poll);
+        }
+        else
+            ++poll;
+    }
+}
+
+void AmEntity::updateReassemblyTimer()
+{
+    const int trigger = rxPosition(rxNextStatusTrigger);
+    const bool gap = rxBuffer.hasGap(rxNext);
+    if (reassemblyTimer.isRunning() && (trigger == 0 || trigger > windowSize || (trigger == 1 && !gap)))
+        reassemblyTimer.stop();
+
+    const int highest = rxPosition(rxNextHighest);
+    if (!reassemblyTimer.isRunning() && (highest > 1 || (highest == 1 && gap)))
+    {
+        reassemblyTimer.start(tCurrent);
+        rxNextStatusTrigger = rxNextHighest;
+    }
+}
+
+bool AmEntity::validateFeedback(const StatusPdu &pdu, std::map<int, std::vector<ByteRange>> &missing) const
+{
+    const int ackPosition = txPosition(pdu.ackSn);
+    if (ackPosition > txPosition(txNext))
+        return false;
+
+    int previousPosition = -1;
+    int previousEnd = 0;
+    for (const auto &block : pdu.nackBlocks)
+    {
+        const int count = block.nackRange < 0 ? 1 : block.nackRange;
+        const int position = txPosition(block.nackSn);
+        if (position >= ackPosition || count > ackPosition - position)
+            return false;
+
+        for (int i = 0; i < count; ++i)
+        {
+            const auto sn = (block.nackSn + i) % snModulus;
+            auto entry = sent.find(sn);
+            if (entry == sent.end())
+                return false;
+            const int length = entry->second.length;
+            const int begin = i == 0 && block.soStart >= 0 ? block.soStart : 0;
+            const int end = i == count - 1 && block.soEnd >= 0 && block.soEnd != 0xffff ? block.soEnd + 1 : length;
+            if (begin >= end || end > length || position + i < previousPosition ||
+                (position + i == previousPosition && begin < previousEnd))
+                return false;
+            appendRange(missing[sn], {begin, end});
+            previousPosition = position + i;
+            previousEnd = end;
+        }
+    }
+
+    // A peer can report a partly transmitted SDU, but the unsent suffix cannot
+    // be positively acknowledged. It must be covered by its NACK ranges.
+    if (sending && txPosition(*sending) < ackPosition)
+    {
+        auto ranges = missing.find(*sending);
+        const auto &sdu = sent.at(*sending);
+        if (ranges == missing.end() || !covers(ranges->second, {sdu.submitted, sdu.length}))
+            return false;
+    }
+    return true;
+}
+
+bool AmEntity::scheduleRetry(SentSdu &sdu, std::vector<ByteRange> ranges)
+{
+    const bool newlyPending = std::any_of(ranges.begin(), ranges.end(),
+                                          [&](auto range) { return !covers(sdu.pending, range); });
+    sdu.pending = std::move(ranges);
+    if (!newlyPending || sdu.retryCount >= maxRetThreshold)
+        return false;
+    return ++sdu.retryCount == maxRetThreshold;
+}
+
+void AmEntity::receiveStatus(const StatusPdu &pdu)
+{
+    std::map<int, std::vector<ByteRange>> missing;
+    if (!validateFeedback(pdu, missing))
+        return;
+
+    const int ackPosition = txPosition(pdu.ackSn);
+    if (txPosition(pollSn) < ackPosition)
+        pollRetransmitTimer.stop();
+
+    std::vector<int> delivered;
+    int failures = 0;
+    for (int position = 0; position < ackPosition; ++position)
+    {
+        const auto sn = (txNextAck + position) % snModulus;
+        auto &sdu = sent.at(sn);
+        if (sdu.data.empty())
+            continue;
+        auto nack = missing.find(sn);
+        auto outstanding = nack != missing.end() ? intersect(sdu.outstanding, nack->second) : std::vector<ByteRange>{};
+        failures += scheduleRetry(sdu, outstanding);
+        sdu.outstanding = std::move(outstanding);
+        if (sdu.outstanding.empty() && sdu.submitted == sdu.length)
+        {
+            delivered.push_back(sdu.id);
+            txCurrentSize -= sdu.length;
+            std::vector<uint8_t>{}.swap(sdu.data);
+        }
+    }
+    while (txNextAck != txNext && sent.at(txNextAck).data.empty())
+    {
+        sent.erase(txNextAck);
+        txNextAck = (txNextAck + 1) % snModulus;
+    }
+    for (int id : delivered)
+        consumer->sduSuccessfulDelivery(this, id);
+    for (int i = 0; i < failures; ++i)
+        consumer->maxRetransmissionReached(this);
+}
+
+std::map<int, AmEntity::SentSdu>::iterator AmEntity::nextRetransmission()
+{
+    auto first = sent.lower_bound(txNextAck);
+    auto retry = std::find_if(first, sent.end(), [](const auto &sdu) { return !sdu.second.pending.empty(); });
+    if (retry != sent.end())
+        return retry;
+    retry = std::find_if(sent.begin(), first, [](const auto &sdu) { return !sdu.second.pending.empty(); });
+    return retry == first ? sent.end() : retry;
+}
+
+StatusPdu AmEntity::buildStatus(int capacity) const
+{
+    StatusPdu pdu;
+    pdu.ackSn = rxHighestStatus;
+    int used = StatusHeaderSize;
+    const int bound = rxPosition(rxHighestStatus);
+    for (int position = 0; position < bound;)
+    {
+        const int sn = (rxNext + position) % snModulus;
+        const auto gaps = rxBuffer.missing(sn);
+        if (gaps.empty())
+        {
+            ++position;
+            continue;
+        }
+
+        std::vector<NackBlock> blocks;
+        int count = 1;
+        if (gaps.size() == 1 && gaps[0].begin == 0 && gaps[0].end == MaxSduSize)
+        {
+            for (; count < 255 && count < bound - position; ++count)
+            {
+                const auto next = rxBuffer.missing((sn + count) % snModulus);
+                if (next.size() != 1 || next[0].begin != 0 || next[0].end != MaxSduSize)
+                    break;
+            }
+            // If only a single NACK fits, report that missing SN now.
+            // The range would add an octet and leave this grant unused.
+            const int singleSize = snLength == 12 ? 2 : 3;
+            if (count > 1 && capacity - used == singleSize)
+                count = 1;
+            blocks.push_back({sn, -1, -1, count > 1 ? count : -1});
+        }
+        else
+        {
+            for (const auto &gap : gaps)
+                blocks.push_back({sn, gap.begin, gap.end - 1, -1});
+        }
+
+        int blockSize = 0;
+        for (const auto &block : blocks)
+            blockSize += block.encodedSize(snLength == 12);
+        if (blockSize > capacity - used)
+        {
+            // Every hole for an SN must fit before ACK_SN advances beyond it.
+            pdu.ackSn = sn;
+            break;
+        }
+        pdu.nackBlocks.insert(pdu.nackBlocks.end(), blocks.begin(), blocks.end());
+        used += blockSize;
+        position += count;
+    }
+    return pdu;
+}
+
+int AmEntity::createPdu(uint8_t *buffer, int capacity)
+{
+    if (!buffer || capacity <= 0)
+        return 0;
+    if (statusReady() && capacity >= StatusHeaderSize)
+    {
+        const int bound = std::min(capacity, MaxStatusSize);
+        const auto status = buildStatus(bound);
+        const int size = RlcEncoder::EncodeStatus(buffer, bound, status, snLength == 12);
+        if (size != 0)
+        {
+            statusTriggered = false;
+            statusProhibitTimer.start(tCurrent);
+            return size;
+        }
+    }
+    auto retry = nextRetransmission();
+    if (retry != sent.end())
+        return createRetryPdu(buffer, capacity, retry->first, retry->second);
+    return createTxPdu(buffer, capacity);
+}
+
+int AmEntity::encodeAmd(uint8_t *buffer, int capacity, int sn, const SentSdu &sdu, ByteRange range, bool poll)
+{
+    const auto si = si::forRange(range.begin, range.end, sdu.length);
+    const int encoded = RlcEncoder::EncodeAmd(buffer, capacity, snLength == 12, si, range.begin, sn,
+                                               sdu.data.data() + range.begin, range.end - range.begin, poll);
+    if (encoded != 0 && poll)
+    {
+        pollSn = (txNext + snModulus - 1) % snModulus;
+        pduWithoutPoll = byteWithoutPoll = 0;
+        pollRetransmitTimer.start(tCurrent);
+        forcePoll = false;
+    }
+    return encoded;
+}
+
+int AmEntity::createTxPdu(uint8_t *buffer, int capacity)
+{
+    if (!canSendNew())
+        return 0;
+
+    const int start = sending ? sent.at(*sending).submitted : 0;
+    const int header = func::AmdPduHeaderSize(snLength, start == 0 ? ESegmentInfo::FIRST : ESegmentInfo::MIDDLE);
+    if (capacity <= header)
+        return 0;
+    if (!sending)
+    {
+        auto &queued = txBuffer.front();
+        const int length = static_cast<int>(queued.data.size());
+        auto &sdu = sent.try_emplace(txNext, SentSdu{queued.id, length, {}, 0, -1, {}, {}}).first->second;
+        sdu.data = std::move(queued.data);
+        txBuffer.pop_front();
+        sending = txNext;
+        txNext = (txNext + 1) % snModulus;
+    }
+
+    const int sn = *sending;
+    auto &sdu = sent.at(sn);
+    const int size = std::min(sdu.length - start, capacity - header);
+    const ByteRange range{start, start + size};
+    if (pollPdu > 0)
+        func::addVolume(pduWithoutPoll, 1);
+    if (pollByte > 0)
+        func::addVolume(byteWithoutPoll, size);
+
+    const bool finished = range.end == sdu.length;
+    const bool poll = forcePoll || (pollPdu > 0 && pduWithoutPoll >= pollPdu) ||
+                      (pollByte > 0 && byteWithoutPoll >= pollByte) ||
+                      (finished && (txBuffer.empty() || windowStalled()));
+
+    const int encoded = encodeAmd(buffer, capacity, sn, sdu, range, poll);
+    if (encoded != 0)
+    {
+        appendRange(sdu.outstanding, range);
+        sdu.submitted = range.end;
+        if (finished)
+            sending.reset();
+    }
+    return encoded;
+}
+
+int AmEntity::createRetryPdu(uint8_t *buffer, int capacity, int sn, SentSdu &sdu)
+{
+    auto &first = sdu.pending.front();
+    const int header = func::AmdPduHeaderSize(snLength, first.begin == 0 ? ESegmentInfo::FIRST : ESegmentInfo::MIDDLE);
+    if (capacity <= header)
+        return 0;
+    const int size = std::min(first.end - first.begin, capacity - header);
+    const ByteRange range{first.begin, first.begin + size};
+    const bool lastPending = range.end == first.end && sdu.pending.size() == 1 &&
+                             std::none_of(sent.begin(), sent.end(), [sn](const auto &item) {
+                                 return item.first != sn && !item.second.pending.empty();
+                             });
+    const bool poll = forcePoll || (windowStalled() && !sending) ||
+                      (lastPending && !sending && txBuffer.empty());
+    const int encoded = encodeAmd(buffer, capacity, sn, sdu, range, poll);
+    if (encoded != 0)
+    {
+        if (range.end == first.end)
+            sdu.pending.erase(sdu.pending.begin());
+        else
+            first.begin = range.end;
+    }
+    return encoded;
+}
+
+void AmEntity::onReassemblyExpiry()
+{
+    rxHighestStatus = rxNextStatusTrigger;
+    while (rxBuffer.delivered(rxHighestStatus))
+        rxHighestStatus = (rxHighestStatus + 1) % snModulus;
+
+    statusTriggered = true;
+    checkDelayedPolls();
+    const int highest = rxPosition(rxNextHighest);
+    const int status = rxPosition(rxHighestStatus);
+    if (highest > status + 1 || (highest == status + 1 && rxBuffer.hasGap(rxHighestStatus)))
+    {
+        reassemblyTimer.start(tCurrent);
+        rxNextStatusTrigger = rxNextHighest;
+    }
+}
+
+void AmEntity::onPollExpiry()
+{
+    const bool pending = nextRetransmission() != sent.end();
+    if ((!canSendNew() && !pending) || (windowStalled() && !sending))
+    {
+        for (int position = txPosition(txNext); position > 0; --position)
+        {
+            auto &sdu = sent.at((txNextAck + position - 1) % snModulus);
+            if (sdu.outstanding.empty())
+                continue;
+            if (scheduleRetry(sdu, sdu.outstanding))
+                consumer->maxRetransmissionReached(this);
+            break;
+        }
+    }
+    forcePoll = true;
+}
+
+void AmEntity::timerCycle(int64_t currentTime)
+{
+    tCurrent = std::max(tCurrent, currentTime);
+    if (pollRetransmitTimer.cycle(tCurrent))
+        onPollExpiry();
+    if (reassemblyTimer.cycle(tCurrent))
+        onReassemblyExpiry();
+    statusProhibitTimer.cycle(tCurrent);
+}
+
+std::optional<int64_t> AmEntity::nextTimerDeadline() const
+{
+    std::optional<int64_t> next;
+    for (auto timer : {pollRetransmitTimer.deadline(), reassemblyTimer.deadline(), statusProhibitTimer.deadline()})
+        if (timer && (!next || *timer < *next))
+            next = timer;
+    return next;
+}
+
+bool AmEntity::tryReceiveSdu(const uint8_t *data, int size, int sduId)
+{
+    if (!data || size <= 0 || size > MaxSduSize || size > txMaxSize - txCurrentSize)
+        return false;
+    txBuffer.push_back({sduId, {data, data + size}});
+    txCurrentSize += size;
+    return true;
+}
+
+void AmEntity::discardSdu(int sduId)
+{
+    const auto it = std::find_if(txBuffer.begin(), txBuffer.end(), [sduId](const auto &sdu) { return sdu.id == sduId; });
+    if (it == txBuffer.end())
+        return;
+    txCurrentSize -= static_cast<int>(it->data.size());
+    txBuffer.erase(it);
+}
+
+void AmEntity::reestablishment()
+{
+    txBuffer.clear();
+    sent.clear();
+    sending.reset();
+    rxBuffer.clear();
+    delayedPolls.clear();
+    txNext = txNextAck = pollSn = pduWithoutPoll = byteWithoutPoll = txCurrentSize = 0;
+    rxNext = rxNextHighest = rxHighestStatus = rxNextStatusTrigger = 0;
+    statusTriggered = forcePoll = false;
     pollRetransmitTimer.stop();
     reassemblyTimer.stop();
     statusProhibitTimer.stop();
 }
 
-//======================================================================================================
-//                                              UTILS
-//======================================================================================================
-
-int AmEntity::modulusRx(int a) const
-{
-    int r = a - rxNext;
-    return r < 0 ? r + snModulus : r;
-}
-
-int AmEntity::modulusTx(int a) const
-{
-    int r = a - txNextAck;
-    return r < 0 ? r + snModulus : r;
-}
-
-int AmEntity::snCompareRx(int a, int b) const
-{
-    return modulusRx(a) - modulusRx(b);
-}
-
-int AmEntity::snCompareTx(int a, int b) const
-{
-    return modulusTx(a) - modulusTx(b);
-}
-
-bool AmEntity::isInReceiveWindow(int sn)
-{
-    return modulusRx(sn) < windowSize;
-}
-
-bool AmEntity::windowStalling()
-{
-    return !(snCompareTx(txNextAck, txNext) <= 0 && snCompareTx(txNext, (txNextAck + windowSize) % snModulus) < 0);
-}
-
-bool AmEntity::pollControlForTransmissionOrRetransmission()
-{
-    return (txBuffer.isEmpty() && retBuffer.isEmpty()) || windowStalling();
-}
-
-//======================================================================================================
-//                                              INTERNAL
-//======================================================================================================
-
-bool AmEntity::areAllSegmentsInAck(int sn)
-{
-    int ackCount = 0, refCount = -1;
-
-    auto cursor = ackBuffer.getFirst();
-    while (cursor != nullptr)
-    {
-        RlcSdu *sdu = cursor->value->sdu;
-        if (snCompareTx(sdu->sn, sn) > 0)
-            break;
-        if (snCompareTx(sdu->sn, sn) == 0)
-        {
-            if (refCount == -1)
-                refCount = sdu->_refCount;
-            ackCount++;
-        }
-        cursor = cursor->getNext();
-    }
-
-    return ackCount == refCount;
-}
-
-int AmEntity::sduListCompare(const RlcSduSegment &a, const RlcSduSegment &b)
-{
-    if (a.sdu->sn == b.sdu->sn)
-        return a.so - b.so;
-    return snCompareTx(a.sdu->sn, b.sdu->sn);
-}
-
-void AmEntity::insertToList(LinkedList<RlcSduSegment> &list, RlcSduSegment *segment)
-{
-    auto comp = [this](const RlcSduSegment &a, const RlcSduSegment &b) { return sduListCompare(a, b); };
-    func::InsertSortedLinkedList(list, segment, ILambdaComparator<RlcSduSegment, decltype(comp)>{comp});
-}
-
-//======================================================================================================
-//                                          PDU RECEIVE RELATED
-//======================================================================================================
-
-void AmEntity::receivePdu(uint8_t *data, int size)
-{
-    if (size == 0)
-        return;
-
-    if (data[0] >> 7)
-    {
-        auto *pdu = RlcEncoder::DecodeAmd(data, size, snLength == 12);
-        if (pdu)
-            receiveAmdPdu(pdu);
-    }
-    else
-    {
-        if ((data[0] >> 4) & 0b111)
-        {
-            // Discard the control PDU if it is not a STATUS PDU
-            return;
-        }
-
-        auto *pdu = RlcEncoder::DecodeStatus(data, size, snLength == 12);
-        if (pdu)
-            receiveStatusPdu(pdu);
-    }
-}
-
-void AmEntity::receiveAmdPdu(AmdPdu *pdu)
-{
-    // 5.3.4 ... if the AMD PDU is to be discarded as specified in clause 5.2.3.2.2; or ....
-    auto discard = [this, pdu]() {
-        if (pdu->p)
-            statusTriggered = true;
-        delete pdu;
-    };
-
-    if (si::requiresSo(pdu->si) && pdu->so == 0)
-    {
-        // Bad SO value, discard PDU.
-        discard();
-        return;
-    }
-
-    if (pdu->size == 0)
-    {
-        // No data, discard PDU.
-        discard();
-        return;
-    }
-
-    if (rxCurrentSize + pdu->size > rxMaxSize)
-    {
-        // No room in RX buffer, discard PDU.
-        discard();
-        return;
-    }
-
-    // Discard if x falls outside of the receiving window
-    if (!isInReceiveWindow(pdu->sn))
-    {
-        discard();
-        return;
-    }
-
-    // if byte segment numbers y to z of the RLC SDU with SN = x have been received before:
-    //  discard the received AMD PDU
-    if (func::IsAlreadyReceived(rxBuffer, pdu->sn, pdu->so, pdu->size))
-    {
-        discard();
-        return;
-    }
-
-    // Place the received AMD PDU in the reception buffer
-    rxCurrentSize +=
-        func::InsertToRxBuffer(rxBuffer, pdu, ISnCompare([this](int a, int b) { return snCompareRx(a, b); }));
-
-    // Actions when an AMD PDU is placed in the reception buffer
-    actionsOnReception(*pdu);
-
-    // Continue 5.3.4
-    if (pdu->p)
-    {
-        int v = (rxNext + windowSize) % snModulus;
-
-        // if x < RX_Highest_Status or x >= RX_Next + AM_Window_Size:
-        if (snCompareRx(pdu->sn, rxHighestStatus) < 0 || snCompareRx(pdu->sn, v) >= 0)
-        {
-            // trigger a STATUS report
-            statusTriggered = true;
-        }
-        else
-        {
-            // delay triggering the STATUS report until x < RX_Highest_Status or x >= RX_Next + AM_Window_Size.
-            // TODO: instructions are not clear.
-            //  I think we need another state variable and keep looking RX_Highest_Status and RX_Next etc.
-            //  but for now trigger immediately.
-            statusTriggered = true;
-        }
-    }
-}
-
-void AmEntity::actionsOnReception(AmdPdu &pdu)
-{
-    int x = pdu.sn;
-
-    // if x >= RX_Next_Highest update RX_Next_Highest to x+ 1.
-    if (snCompareRx(x, rxNextHighest) >= 0)
-        rxNextHighest = (x + 1) % snModulus;
-
-    if (func::IsAllSegmentsReceived(rxBuffer, x))
-    {
-        // Reassemble the RLC SDU from all byte segments with SN = x, remove RLC headers and deliver
-        //  the reassembled RLC SDU to upper layer.
-        uint8_t reassembleBuffer[REASSEMBLE_BUFFER_LEN];
-        int reassembled = func::Reassemble(rxBuffer, pdu.sn, reassembleBuffer);
-        rxCurrentSize -= reassembled;
-        if (reassembled > 0)
-            consumer->deliverSdu(this, reassembleBuffer, reassembled);
-
-        // If x = RX_Highest_Status, update RX_Highest_Status to the SN of the first RLC SDU with
-        //  SN > current RX_Highest_Status for which not all bytes have been received.
-        if (x == rxHighestStatus)
-        {
-            int n = rxHighestStatus;
-            while (func::IsDelivered(rxBuffer, n))
-            {
-                n = (n + 1) % snModulus;
-            }
-            rxHighestStatus = n;
-        }
-
-        // If x = RX_Next: update RX_Next to the SN of the first RLC SDU with SN > current RX_Next
-        //  for which not all bytes have been received.
-        if (x == rxNext)
-        {
-            while (!rxBuffer.isEmpty() && rxBuffer.getFirst()->value->isProcessed &&
-                   rxBuffer.getFirst()->value->sn == rxNext)
-            {
-                do
-                {
-                    delete rxBuffer.removeFirst();
-                } while (!rxBuffer.isEmpty() && rxBuffer.getFirst()->value->sn == rxNext);
-                rxNext = (rxNext + 1) % snModulus;
-            }
-        }
-    }
-
-    // if t-Reassembly is running
-    if (reassemblyTimer.isRunning())
-    {
-        if (rxNextStatusTrigger == rxNext // if RX_Next_Status_Trigger = RX_Next; or
-            ||
-            // if RX_Next_Status_Trigger = RX_Next + 1 and there is no missing byte segment of the SDU
-            //  associated with SN = RX_Next before the last byte of all received segments of this SDU; or
-            (rxNextStatusTrigger == (rxNext + 1) % snModulus && !func::HasMissingSegment(rxBuffer, rxNext)) ||
-            // if RX_Next_Status_Trigger falls outside of the receiving window and RX_Next_Status_Trigger
-            //  is not equal to RX_Next + AM_Window_Size:
-            (!isInReceiveWindow(rxNextStatusTrigger) && rxNextStatusTrigger != (rxNext + windowSize) % snModulus))
-        {
-
-            // Stop and reset t-Reassembly.
-            reassemblyTimer.stop();
-        }
-    }
-
-    // if t-Reassembly is not running (includes the case t-Reassembly is stopped due to actions above)
-    if (!reassemblyTimer.isRunning())
-    {
-        // if RX_Next_Highest> RX_Next +1; or
-        if (snCompareRx(rxNextHighest, (rxNext + 1) % snModulus) > 0
-            // if RX_Next_Highest = RX_Next + 1 and there is at least one missing byte segment of the SDU
-            //  associated with SN = RX_Next before the last byte of all received segments of this SDU:
-            || (rxNextHighest == (rxNext + 1) % snModulus && func::HasMissingSegment(rxBuffer, rxNext)))
-        {
-
-            // Start t-Reassembly
-            reassemblyTimer.start(tCurrent);
-            // Set RX_Next_Status_Trigger to RX_Next_Highest
-            rxNextStatusTrigger = rxNextHighest;
-        }
-    }
-}
-
-void AmEntity::receiveStatusPdu(StatusPdu *pdu)
-{
-    // If the STATUS report comprises a positive or negative acknowledgement for the RLC SDU
-    //  with sequence number equal to POLL_SN:
-    //  -    if    t-PollRetransmit is running:
-    //  -    stop and reset t-PollRetransmit.
-    if (snCompareTx(pollSn, pdu->ackSn) < 0)
-        pollRetransmitTimer.stop();
-
-    ackReceived(pdu->ackSn);
-
-    Snset alreadyRetIncremented;
-
-    for (auto &nackBlock : pdu->nackBlocks)
-    {
-        int nackSn = nackBlock.nackSn;
-        int soStart = nackBlock.soStart;
-        int soEnd = nackBlock.soEnd;
-
-        if (soStart == -1 && soEnd == -1)
-        {
-            soStart = 0;
-            soEnd = -1;
-        }
-        else
-        {
-            if (soEnd == 0xffff)
-                soEnd = -1;
-        }
-
-        int range = nackBlock.nackRange == -1 ? 1 : nackBlock.nackRange;
-
-        for (int i = 0; i < range; i++)
-        {
-            nackReceived((nackSn + i) % snModulus, i == 0 ? soStart : 0, i == range - 1 ? soEnd : -1,
-                         alreadyRetIncremented);
-        }
-
-        // Similar as above
-        if (snCompareTx(nackSn, pollSn) <= 0 && snCompareTx(pollSn, (nackSn + range) % snModulus) < 0)
-            pollRetransmitTimer.stop();
-    }
-
-    checkForSuccessIndication();
-}
-
-void AmEntity::ackReceived(int ackSn)
-{
-    Snset alreadyDec;
-
-    auto cursor = waitBuffer.getFirst();
-    while (cursor != nullptr)
-    {
-        auto segment = cursor->value;
-        if (snCompareTx(segment->sdu->sn, ackSn) < 0)
-        {
-            waitBuffer.removeAndIncrement(cursor);
-            insertToList(ackBuffer, segment);
-        }
-        else
-        {
-            cursor = cursor->getNext();
-        }
-    }
-
-    cursor = retBuffer.getFirst();
-    while (cursor != nullptr)
-    {
-        auto segment = cursor->value;
-        if (snCompareTx(segment->sdu->sn, ackSn) < 0)
-        {
-            if (!alreadyDec[segment->sdu->sn])
-            {
-                segment->sdu->retransmissionCount--;
-                alreadyDec[segment->sdu->sn] = true;
-            }
-            retBuffer.removeAndIncrement(cursor);
-            insertToList(ackBuffer, segment);
-        }
-        else
-        {
-            cursor = cursor->getNext();
-        }
-    }
-}
-
-void AmEntity::nackReceived(int nackSn, int soStart, int soEnd, AmEntity::Snset &alreadyRetIncremented)
-{
-    if (snCompareTx(txNextAck, nackSn) > 0 || snCompareTx(nackSn, txNext) >= 0)
-        return;
-
-    auto cursor = waitBuffer.getFirst();
-
-    while (cursor != nullptr)
-    {
-        auto segment = cursor->value;
-        if (segment->sdu->sn == nackSn)
-        {
-            if (func::SoOverlap(soStart, soEnd, segment->so, segment->so + segment->size - 1))
-            {
-                waitBuffer.removeAndIncrement(cursor);
-                considerRetransmission(segment, !alreadyRetIncremented[nackSn]);
-                alreadyRetIncremented[nackSn] = true;
-            }
-            else
-            {
-                cursor = cursor->getNext();
-            }
-        }
-        else
-        {
-            cursor = cursor->getNext();
-        }
-    }
-
-    cursor = ackBuffer.getFirst();
-    while (cursor != nullptr)
-    {
-        auto segment = cursor->value;
-
-        if (segment->sdu->sn == nackSn)
-        {
-            if (func::SoOverlap(soStart, soEnd, segment->so, segment->so + segment->size - 1))
-            {
-                ackBuffer.removeAndIncrement(cursor);
-                considerRetransmission(segment, !alreadyRetIncremented[nackSn]);
-                alreadyRetIncremented[nackSn] = true;
-            }
-            else
-            {
-                cursor = cursor->getNext();
-            }
-        }
-        else
-        {
-            cursor = cursor->getNext();
-        }
-    }
-}
-
-void AmEntity::considerRetransmission(RlcSduSegment *segment, bool updateRetX)
-{
-    if (updateRetX)
-    {
-        segment->sdu->retransmissionCount++;
-        if (segment->sdu->retransmissionCount >= maxRetThreshold)
-            consumer->maxRetransmissionReached(this);
-    }
-    insertToList(retBuffer, segment);
-}
-
-void AmEntity::checkForSuccessIndication()
-{
-    auto cursor = ackBuffer.getFirst();
-
-    // TODO: Currently sequential succ indication, but not immediate.
-    while (cursor != nullptr && cursor->value->sdu->sn == txNextAck && areAllSegmentsInAck(cursor->value->sdu->sn))
-    {
-        txCurrentSize -= cursor->value->sdu->size;
-        int sn = cursor->value->sdu->sn;
-
-        consumer->sduSuccessfulDelivery(this, cursor->value->sdu->sduId);
-
-        while (cursor != nullptr && cursor->value->sdu->sn == sn)
-            delete ackBuffer.removeAndIncrement(cursor);
-        txNextAck = (txNextAck + 1) % snModulus;
-    }
-}
-
-//======================================================================================================
-//                                         PDU CONSTRUCT RELATED
-//======================================================================================================
-
-int AmEntity::createPdu(uint8_t *buffer, int maxSize)
-{
-    // The transmitting side of an AM RLC entity shall prioritize transmission of RLC control PDUs over
-    //  AMD PDUs. The transmitting side of an AM RLC entity shall prioritize transmission of AMD PDUs containing
-    //  previously transmitted RLC SDUs or RLC SDU segments over transmission of AMD PDUs containing not
-    //  previously transmitted RLC SDUs or RLC SDU segments.
-
-    // When STATUS reporting has been triggered, the receiving side of an AM RLC entity shall:
-    //  ... At the first transmission opportunity indicated by lower layer, construct a STATUS PDU and submit
-    //  it to lower layer ...
-    if (statusTriggered && statusProhibitTimer.stoppedOrExpired(tCurrent))
-    {
-        int res = createStatusPdu(buffer, maxSize, false);
-        if (res != 0)
-            return res;
-    }
-
-    if (!retBuffer.isEmpty())
-    {
-        int res = createRetPdu(buffer, maxSize);
-        if (res != 0)
-            return res;
-    }
-
-    return createTxPdu(buffer, maxSize);
-}
-
-int AmEntity::createStatusPdu(uint8_t *buffer, int maxSize, bool noSideEffect)
-{
-    if (maxSize < 3)
-        return 0;
-
-    StatusPdu pdu;
-
-    int startSn = rxNext;
-    int startSo = 0;
-
-    // Find NACK blocks
-    while (true)
-    {
-        if (snCompareRx(startSn, rxHighestStatus) >= 0)
-            break;
-
-        MissingBlock missing{};
-        if (!func::FindMissingBlock(rxBuffer, startSn, startSo, (rxHighestStatus - 1 + snModulus) % snModulus, 0xFFFF,
-                                    snModulus, missing))
-            break;
-
-        NackBlock block{};
-        block.nackSn = missing.snStart;
-        block.nackRange =
-            missing.snStart == missing.snEnd ? -1 : (missing.snEnd - missing.snStart + snModulus) % snModulus + 1;
-
-        // Since the NACK range is 8-bit. We must limit to 255, and cut if needed.
-        if (block.nackRange > 255)
-        {
-            if (missing.soStart == 0 && missing.soEnd == 0xFFFF)
-            {
-                block.soStart = -1;
-                block.soEnd = -1;
-            }
-            else
-            {
-                block.soStart = missing.soStart;
-                block.soEnd = 0xFFFF;
-            }
-
-            block.nackRange = 255;
-            startSn = (missing.snStart + 256) % snModulus;
-            startSo = 0;
-
-            pdu.nackBlocks.push_back(block);
-
-            if (pdu.calculatedSize(snLength == 12) > maxSize)
-            {
-                pdu.nackBlocks.pop_back();
-                break;
-            }
-        }
-        else
-        {
-            if (missing.soStart == 0 && missing.soEnd == 0xFFFF)
-            {
-                block.soStart = -1;
-                block.soEnd = -1;
-            }
-            else
-            {
-                block.soStart = missing.soStart;
-                block.soEnd = missing.soEnd;
-            }
-
-            pdu.nackBlocks.push_back(block);
-
-            if (pdu.calculatedSize(snLength == 12) > maxSize)
-            {
-                pdu.nackBlocks.pop_back();
-                break;
-            }
-
-            if (missing.soNext == -1 && missing.snNext == -1)
-                break;
-
-            startSn = missing.snNext;
-            startSo = missing.soNext;
-        }
-    }
-
-    // Then find the ACK_SN
-    int ackSn = rxNext;
-
-    if (!noSideEffect)
-    {
-        auto cursor = rxBuffer.getFirst();
-        while (cursor != nullptr)
-        {
-            if (snCompareRx(cursor->value->sn, rxHighestStatus) >= 0)
-                break;
-            if (snCompareRx(cursor->value->sn, rxNext) >= 0)
-            {
-                if (cursor->value->isProcessed)
-                    ackSn = (cursor->value->sn + 1) % snModulus;
-            }
-            cursor = cursor->getNext();
-        }
-    }
-
-    pdu.ackSn = ackSn;
-
-    if (!noSideEffect)
-    {
-        // Reset trigger flag and start prohibit timer.
-        statusTriggered = false;
-        statusProhibitTimer.start(tCurrent);
-    }
-
-    // Finally encode the status PDU
-    return RlcEncoder::EncodeStatus(buffer, pdu, snLength == 12);
-}
-
-int AmEntity::createRetPdu(uint8_t *buffer, int maxSize)
-{
-    auto segment = retBuffer.getFirstElement();
-    if (segment == nullptr)
-        return 0;
-
-    int headerSize = func::AmdPduHeaderSize(snLength, segment->si);
-
-    // Fragmentation is irrelevant since no byte fits the size.
-    if (headerSize + 1 > maxSize)
-        return 0;
-
-    retBuffer.removeFirst();
-
-    // Perform segmentation if it is needed
-    if (headerSize + segment->size > maxSize)
-    {
-        auto next = func::AmPerformSegmentation(segment, maxSize, snLength);
-        if (next == nullptr)
-            return 0;
-        retBuffer.addFirst(next);
-    }
-
-    insertToList(waitBuffer, segment);
-
-    bool includePoll = pollControlForTransmissionOrRetransmission();
-
-    if (forcePoll)
-    {
-        includePoll = true;
-        forcePoll = false;
-    }
-
-    return generateAmdForSdu(*segment, includePoll, buffer);
-}
-
-int AmEntity::createTxPdu(uint8_t *buffer, int maxSize)
-{
-    if (windowStalling())
-        return 0;
-
-    auto segment = txBuffer.getFirstElement();
-    if (segment == nullptr)
-        return 0;
-
-    int headerSize = func::AmdPduHeaderSize(snLength, segment->si);
-
-    // Fragmentation is irrelevant since no byte fits the size.
-    if (headerSize + 1 > maxSize)
-        return 0;
-
-    segment->sdu->sn = txNext;
-    txBuffer.removeFirst();
-
-    // Perform segmentation if it is needed
-    if (headerSize + segment->size > maxSize)
-    {
-        auto next = func::AmPerformSegmentation(segment, maxSize, snLength);
-        if (next == nullptr)
-            return 0;
-        txBuffer.addFirst(next);
-    }
-
-    if (si::hasLast(segment->si))
-        txNext = (txNext + 1) % snModulus;
-
-    insertToList(waitBuffer, segment);
-
-    // 5.3.3.2	Transmission of a AMD PDU
-    //  Upon notification of a transmission opportunity by lower layer, for each AMD PDU submitted for
-    //   transmission such that the AMD PDU contains either a not previously transmitted RLC SDU or an
-    //   RLC SDU segment containing not previously transmitted byte segment, the transmitting side of
-    //   an AM RLC entity shall:
-
-    // increment PDU_WITHOUT_POLL by one
-    pduWithoutPoll++;
-
-    // increment BYTE_WITHOUT_POLL by every new byte of Data field element
-    //  that it maps to the Data field of the AMD PDU;
-    byteWithoutPoll += segment->size;
-
-    bool includePoll = false;
-
-    // if PDU_WITHOUT_POLL >= pollPDU; or if BYTE_WITHOUT_POLL >= pollByte: include a poll in the AMD PDU
-    if ((pollPdu != -1 && pduWithoutPoll >= pollPdu) || (pollByte != -1 && byteWithoutPoll >= pollByte) ||
-        pollControlForTransmissionOrRetransmission()) // or the other control
-    {
-        includePoll = true;
-    }
-
-    if (forcePoll)
-    {
-        includePoll = true;
-        forcePoll = false;
-    }
-
-    return generateAmdForSdu(*segment, includePoll, buffer);
-}
-
-int AmEntity::generateAmdForSdu(const RlcSduSegment &segment, bool includePoll, uint8_t *buffer)
-{
-    bool p = false;
-
-    if (includePoll)
-    {
-        // To include a poll in an AMD PDU, the transmitting side of an AM RLC entity shall
-        // set the P field of the AMD PDU to "1";
-        p = true;
-
-        // set PDU_WITHOUT_POLL to 0;
-        pduWithoutPoll = 0;
-        // set BYTE_WITHOUT_POLL to 0.
-        byteWithoutPoll = 0;
-
-        // set POLL_SN to the highest SN of the AMD PDU among the AMD PDUs submitted to lower layer
-        //  TODO: check this later
-        pollSn = (txNext - 1 + snModulus) % snModulus;
-
-        // (re)start t-PollRetransmit
-        pollRetransmitTimer.start(tCurrent);
-    }
-
-    return RlcEncoder::EncodeAmd(buffer, snLength == 12, segment.si, segment.so, segment.sdu->sn,
-                                 segment.sdu->data + segment.so, segment.size, p);
-}
-
-//======================================================================================================
-//                                          TIMER RELATED
-//======================================================================================================
-
-void AmEntity::timerCycle(int64_t currentTime)
-{
-    tCurrent = currentTime;
-
-    if (pollRetransmitTimer.cycle(currentTime))
-        actionsOnPollRetransmitTimerExpired();
-    if (reassemblyTimer.cycle(currentTime))
-        actionsOnReassemblyTimerExpired();
-}
-
-void AmEntity::actionsOnReassemblyTimerExpired()
-{
-    // When t-Reassembly expires, the receiving side of an AM RLC entity shall:
-
-    // update RX_Highest_Status to the SN of the first RLC SDU with
-    //  SN >= RX_Next_Status_Trigger for which not all bytes have been received;
-    int sn = rxNextStatusTrigger;
-    while (func::IsDelivered(rxBuffer, sn))
-        sn = (sn + 1) % snModulus;
-    rxHighestStatus = sn;
-
-    bool condition = false;
-
-    // if RX_Next_Highest> RX_Highest_Status +1
-    if (snCompareRx(rxNextHighest, (rxHighestStatus + 1) % snModulus) > 0)
-    {
-        condition = true;
-    }
-    else if (rxNextHighest == (rxHighestStatus + 1) % snModulus && func::HasMissingSegment(rxBuffer, rxHighestStatus))
-    {
-        // or if RX_Next_Highest = RX_Highest_Status + 1 and there is at least one missing byte
-        //  segment of the SDU associated with SN = RX_Highest_Status before the last byte
-        //  of all received segments of this SDU:
-        condition = true;
-    }
-
-    if (condition)
-    {
-        // start t-Reassembly;
-        reassemblyTimer.start(tCurrent);
-        // set RX_Next_Status_Trigger to RX_Next_Highest.
-        rxNextStatusTrigger = rxNextHighest;
-    }
-}
-
-void AmEntity::actionsOnPollRetransmitTimerExpired()
-{
-    if (pollControlForTransmissionOrRetransmission())
-    {
-        // 5.3.3.4: Consider the RLC SDU with the highest SN among the RLC SDUs submitted to lower layer for
-        // retransmission
-        auto item = func::FirstItemWithSn(waitBuffer, (txNext - 1 + snModulus) % snModulus);
-
-        // 5.3.3.4: ... or consider any RLC SDU which has not been positively acknowledged for retransmission.
-        if (item == nullptr)
-        {
-            // The spec says 'any', here we take first one.
-            item = waitBuffer.getFirst();
-        }
-
-        if (item != nullptr)
-        {
-            auto sn = item->value->sdu->sn;
-            bool alreadyRetIncremented = false;
-            auto cursor = waitBuffer.getFirst();
-
-            // Spec says SDU, not segment. Therefore take all segments.
-            while (cursor != nullptr)
-            {
-                if (snCompareTx(cursor->value->sdu->sn, sn) > 0)
-                    break;
-                if (snCompareTx(cursor->value->sdu->sn, sn) == 0)
-                {
-                    considerRetransmission(cursor->value, !alreadyRetIncremented);
-                    alreadyRetIncremented = true;
-                    waitBuffer.removeAndIncrement(cursor);
-                }
-                else
-                {
-                    cursor = cursor->getNext();
-                }
-            }
-        }
-    }
-
-    forcePoll = true;
-}
-
-//======================================================================================================
-//                                        DATA VOLUME CALCULATION
-//======================================================================================================
-
 void AmEntity::calculateDataVolume(RlcDataVolume &volume)
 {
-    auto txCalc = [this](const RlcSduSegment *v) { return v->size + func::AmdPduHeaderSize(snLength, v->si); };
-
-    // Calculate TX
-    volume.transmissionSize = func::ListSum<RlcSduSegment>(txBuffer, txCalc);
-
-    // Calculate RX
-    volume.receptionSize = rxCurrentSize; // An estimation.
-
-    // Calculate RETX
-    volume.retransmissionSize = func::ListSum<RlcSduSegment>(retBuffer, txCalc);
-
-    // Calculate STATUS
-    volume.statusSize = estimateStatusSize();
-}
-
-int AmEntity::estimateStatusSize()
-{
-    // TODO: May be optimized
-    if (statusTriggered && statusProhibitTimer.stoppedOrExpired(tCurrent))
+    volume = {rxBuffer.size(), 0, 0, 0};
+    if (sending)
     {
-        // just create a STATUS PDU but don't invoke side effects of the function.
-        uint8_t buffer[32768];
-        return createStatusPdu(buffer, 32768, true);
+        const auto &sdu = sent.at(*sending);
+        func::addVolume(volume.transmissionSize,
+                        sdu.length - sdu.submitted + func::AmdPduHeaderSize(snLength, ESegmentInfo::LAST));
     }
-    return 0;
-}
-
-//======================================================================================================
-//                                         OTHER FUNCTIONS
-//======================================================================================================
-
-void AmEntity::receiveSdu(uint8_t *data, int size, int sduId)
-{
-    txCurrentSize += func::InsertSduToTransmissionBuffer(data, size, sduId, txBuffer, txCurrentSize, txMaxSize);
-}
-
-void AmEntity::discardSdu(int sduId)
-{
-    auto segment = func::FindFirstSduSegmentWithId(txBuffer, sduId);
-
-    // SDU not found, do nothing.
-    if (segment == nullptr)
-        return;
-
-    // The SDU is already segmented, do nothing.
-    if (segment->value->si != ESegmentInfo::FULL)
-        return;
-
-    // Remove the segment
-    delete txBuffer.remove(segment);
-
-    // TODO, WARNING: not really sure here because this is not included in the a.i
-    txCurrentSize -= segment->value->size;
-}
-
-void AmEntity::reestablishment()
-{
-    clearEntity();
+    for (const auto &sdu : txBuffer)
+        func::addVolume(volume.transmissionSize, static_cast<int>(sdu.data.size()) +
+                                                   func::AmdPduHeaderSize(snLength, ESegmentInfo::FULL));
+    for (const auto &[sn, sdu] : sent)
+        for (const auto &range : sdu.pending)
+            func::addVolume(volume.retransmissionSize, range.end - range.begin +
+                                  func::AmdPduHeaderSize(snLength, si::forRange(range.begin, range.end, sdu.length)));
+    if (statusReady())
+        volume.statusSize = buildStatus(MaxStatusSize).calculatedSize(snLength == 12);
 }
 
 } // namespace rlc
