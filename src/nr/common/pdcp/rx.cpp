@@ -48,13 +48,32 @@ Rx::Rx(RxConfig config, security::Context &&security, Upper upper)
 
 RxResult Rx::receive(const uint8_t *pdu, size_t size, Tick now)
 {
+    return receiveUsing(pdu, size, now, nullptr);
+}
+
+RxResult Rx::receiveActivatingSrb(const uint8_t *pdu, size_t size, Tick now, security::Context &&candidate)
+{
+    if (!m_security.canPromoteTo(candidate) || m_security.protection().integrityActive ||
+        candidate.protection().cipherActive || !m_buffer.empty())
+        return RxResult::Invalid;
+    return receiveUsing(pdu, size, now, &candidate);
+}
+
+bool Rx::promote(security::Context &&candidate)
+{
+    return m_buffer.empty() && m_security.promote(std::move(candidate));
+}
+
+RxResult Rx::receiveUsing(const uint8_t *pdu, size_t size, Tick now, security::Context *candidate)
+{
     if (!m_security.valid())
         return RxResult::Released;
     if (now < m_now)
         return RxResult::InvalidTime;
 
     PduLayout layout;
-    const bool integrity = m_security.protection().integrityActive;
+    const auto &security = candidate ? *candidate : m_security;
+    const bool integrity = security.protection().integrityActive;
     const auto wire = DecodeLayout(m_config.profile, integrity, pdu, size, layout);
     if (wire == WireResult::UnsupportedControl)
         return RxResult::UnsupportedControl;
@@ -64,13 +83,15 @@ RxResult Rx::receive(const uint8_t *pdu, size_t size, Tick now)
     if (!count)
         return RxResult::CountOutOfRange;
 
+    if (candidate && *count != m_state.deliver)
+        return RxResult::Stale;
     Bytes clear(pdu, pdu + size);
-    if (!m_security.cipher(*count, clear.data() + layout.headerSize, size - layout.headerSize))
+    if (!security.cipher(*count, clear.data() + layout.headerSize, size - layout.headerSize))
         return RxResult::Invalid;
     if (integrity)
     {
         const auto macStart = layout.headerSize + layout.payloadSize;
-        const auto tag = m_security.authenticate(*count, clear.data(), macStart);
+        const auto tag = security.authenticate(*count, clear.data(), macStart);
         if (!tag || !SameMac(clear.data() + macStart, *tag))
             return RxResult::IntegrityFailure;
     }
@@ -83,6 +104,8 @@ RxResult Rx::receive(const uint8_t *pdu, size_t size, Tick now)
         return RxResult::BufferFull;
 
     Bytes payload(clear.begin() + layout.headerSize, clear.begin() + layout.headerSize + layout.payloadSize);
+    if (candidate && !m_security.promote(std::move(*candidate)))
+        return RxResult::Invalid;
     if (*count == m_state.deliver)
     {
         m_state.next = std::max(m_state.next, uint64_t{*count} + 1);

@@ -157,6 +157,7 @@ set(_uniransim_nr_targets
     nr-rlc
     nr-security
     nr-pdcp
+    nr-bearer
     nr-app
 )
 set(_uniransim_lte_targets
@@ -196,14 +197,13 @@ foreach (_nr_target IN LISTS _uniransim_nr_targets)
 endforeach ()
 
 # CLI must not pull in NR node implementations or protocol codecs.
-foreach (_cli_forbidden IN ITEMS gnb ue asn-ngap asn-rrc nr-ngap nr-rrc nr-nas nr-rls nr-rlc nr-security nr-pdcp)
+foreach (_cli_forbidden IN ITEMS gnb ue asn-ngap asn-rrc nr-ngap nr-rrc nr-nas nr-rls nr-rlc nr-security nr-pdcp nr-bearer)
     uniransim_require_no_target_dependency(nr-cli ${_cli_forbidden})
 endforeach ()
 
-# Isolated NR engines remain outside the production bearer paths.
-foreach (_engine IN ITEMS nr-rlc nr-security nr-pdcp)
+# NR protocol and bearer libraries are independent of either complete node.
+foreach (_engine IN ITEMS nr-rlc nr-security nr-pdcp nr-bearer)
     foreach (_node IN ITEMS nr-gnb nr-ue gnb ue)
-        uniransim_require_no_target_dependency(${_node} ${_engine})
         uniransim_require_no_target_dependency(${_engine} ${_node})
     endforeach ()
 endforeach ()
@@ -344,6 +344,7 @@ if (UNIRANSIM_COVERAGE)
              nr-rlc
              nr-security
              nr-pdcp
+             nr-bearer
              gnb
              ue
              lte-identity

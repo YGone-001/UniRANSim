@@ -18,6 +18,10 @@
 
 #include <lib/crypt/crypt.hpp>
 #include <lib/crypt/milenage.hpp>
+#include <asn/ngap/ASN_NGAP_UnsuccessfulOutcome.h>
+#include <asn/ngap/ASN_NGAP_InitialContextSetupFailure.h>
+#include <cstdlib>
+#include <fstream>
 #include <nr/ue/nas/enc.hpp>
 #include <nr/ue/nas/keys.hpp>
 
@@ -26,7 +30,7 @@ namespace nr_fixture
 constexpr uint32_t ulTeid(int psi) { return 0x12340000u + psi; }
 constexpr int qfi = 9;
 
-void N2::initialContext() const
+void N2::initialContext(const OctetString &securityKey, const OctetString &nas, const std::string &scenario) const
 {
     auto pdu = makePdu<ASN_NGAP_InitialContextSetupRequest>();
     addIds(*pdu);
@@ -49,17 +53,32 @@ void N2::initialContext() const
             asn::SequenceAdd(v, item);
         });
     addIe<ASN_NGAP_UESecurityCapabilities_t>(*pdu, asn_DEF_ASN_NGAP_UESecurityCapabilities,
-        ASN_NGAP_ProtocolIE_ID_id_UESecurityCapabilities, ASN_NGAP_Criticality_reject, [](auto &v) {
-            asn::SetBitStringInt<16>(0x4000, v.nRencryptionAlgorithms);
+        ASN_NGAP_ProtocolIE_ID_id_UESecurityCapabilities, ASN_NGAP_Criticality_reject, [&](auto &v) {
+            asn::SetBitStringInt<16>(scenario == "capability" ? 0x8000 : 0x4000, v.nRencryptionAlgorithms);
             asn::SetBitStringInt<16>(0x4000, v.nRintegrityProtectionAlgorithms);
             asn::SetBitStringInt<16>(0, v.eUTRAencryptionAlgorithms);
             asn::SetBitStringInt<16>(0, v.eUTRAintegrityProtectionAlgorithms);
         });
-    addIe<ASN_NGAP_SecurityKey_t>(*pdu, asn_DEF_ASN_NGAP_SecurityKey, ASN_NGAP_ProtocolIE_ID_id_SecurityKey,
-        ASN_NGAP_Criticality_reject, [](auto &v) { asn::SetBitString(v, OctetString::FromSpare(32)); });
+    if (scenario != "missing-key")
+        addIe<ASN_NGAP_SecurityKey_t>(*pdu, asn_DEF_ASN_NGAP_SecurityKey, ASN_NGAP_ProtocolIE_ID_id_SecurityKey,
+            ASN_NGAP_Criticality_reject, [&](auto &v) { asn::SetBitString(v, securityKey); });
+    if (nas.length())
+        addNas(*pdu, nas);
     send(pdu, ueStream);
-    auto response = outcome(14);
-    checkIds(response->choice.successfulOutcome->value.choice.InitialContextSetupResponse);
+    if (scenario.empty() || scenario == "success" || scenario == "protected-mac")
+    {
+        auto response = outcome(14);
+        checkIds(response->choice.successfulOutcome->value.choice.InitialContextSetupResponse);
+        return;
+    }
+    uint16_t stream{};
+    auto response = receive(0x40, 14, stream);
+    auto &failure = response->choice.unsuccessfulOutcome->value.choice.InitialContextSetupFailure;
+    checkIds(failure);
+    const auto *cause = asn::ngap::GetProtocolIe(&failure, ASN_NGAP_ProtocolIE_ID_id_Cause);
+    require(stream == ueStream && cause && cause->Cause.present == ASN_NGAP_Cause_PR_radioNetwork,
+            "Initial Context Setup did not produce a UE-associated radio-network failure");
+    std::cout << "NR-INITIAL-CONTEXT-SECURITY-FAILURE scenario=" << scenario << std::endl;
 }
 
 static OctetString setupTransfer(int psi)
@@ -311,7 +330,7 @@ class NasPeer
   public:
     explicit NasPeer(N2 &n2) : n2(n2) {}
 
-    void registerUe()
+    bool registerUe(const std::string &scenario)
     {
         auto registration = expectNas<nas::RegistrationRequest>(n2.initial());
         require(registration->registrationType.registrationType == nas::ERegistrationType::INITIAL_REGISTRATION &&
@@ -354,10 +373,23 @@ class NasPeer
         command.selectedNasSecurityAlgorithms.ciphering = nea2;
         command.replayedUeSecurityCapabilities = *registration->ueSecurityCapability;
         n2.downlink(protectedDownlink(command, true));
+        const auto smcCount = ulCount;
         protectedUplink<nas::SecurityModeComplete>(true);
         std::cout << "NR-NAS-AUTHENTICATION-SECURITY 5G-AKA NEA2 NIA2" << std::endl;
 
-        n2.initialContext();
+        // Independent serialization of Annex A.9 at the core side, using the COUNT just verified against NAS.
+        OctetString s = OctetString::FromHex("6e000000000004010001");
+        s.data()[4] = smcCount;
+        auto gnbKey = crypto::HmacSha256(securityContext.keys.kAmf, s);
+        if (scenario == "wrong-key")
+            gnbKey.data()[0] ^= 0x01;
+        if (scenario == "success")
+        {
+            // The fixture subprocess runs in the harness's private directory with synthetic keys only.
+            std::ofstream reference("as-reference.key", std::ios::binary);
+            reference.write(reinterpret_cast<const char *>(gnbKey.data()), gnbKey.length());
+            require(reference.good(), "unable to save synthetic AS oracle key");
+        }
         nas::RegistrationAccept accept;
         accept.registrationResult.registrationResult = nas::E5gsRegistrationResult::THREEGPP_ACCESS;
         accept.mobileIdentity.emplace();
@@ -365,9 +397,23 @@ class NasPeer
         accept.mobileIdentity->gutiOrTmsi = GutiMobileIdentity{plmn, 1, 1, 1, octet4{0x11223344}};
         accept.allowedNSSAI.emplace();
         accept.allowedNSSAI->sNssais.emplace_back(1, std::nullopt, std::nullopt, std::nullopt);
-        n2.downlink(protectedDownlink(accept));
+        auto registrationAccept = protectedDownlink(accept);
+        n2.initialContext(gnbKey, scenario.empty() ? OctetString{} : registrationAccept.copy(), scenario);
+        if (scenario == "protected-mac")
+        {
+            require(!n2.waitForUplink(500), "modified protected Registration Accept caused unexpected N2 delivery");
+            std::cout << "NR-PROTECTED-REGISTRATION-REJECTED" << std::endl;
+            n2.releaseContext();
+            return false;
+        }
+        if (!scenario.empty() && scenario != "success")
+            return false;
+        std::cout << "NR-INITIAL-CONTEXT-CONFIRMED UL-NAS-SMC-COUNT=" << static_cast<int>(smcCount) << std::endl;
+        if (scenario.empty())
+            n2.downlink(registrationAccept);
         protectedUplink<nas::RegistrationComplete>();
         std::cout << "NR-PRODUCTION-REGISTRATION" << std::endl;
+        return true;
     }
 
     int receiveEstablishment(int psi, const char *dnn)
@@ -440,6 +486,12 @@ int main()
         require(readable(listener, 10000), "no gNB SCTP association");
         Socket association{accept(listener, nullptr, nullptr)};
         N2 n2(association);
+        const char *profile = std::getenv("UNIRANSIM_NR_FIXTURE_PROFILE");
+        if (profile && std::strcmp(profile, "barred") == 0)
+        {
+            n2.setup(true);
+            return 0;
+        }
         n2.setup();
         const auto echo = OctetString::FromHex("320100040000000012340000");
         sendDatagram(upf, endpoint("127.0.0.2", 2152), echo.data(), echo.length());
@@ -455,7 +507,11 @@ int main()
         std::cout << "NR-N3-ECHO" << std::endl;
 
         NasPeer nas(n2);
-        nas.registerUe();
+        if (!nas.registerUe(profile ? profile : ""))
+        {
+            require(std::cin.get() == 'q', "negative security fixture did not receive cleanup acknowledgement");
+            return 0;
+        }
 
         int aPti = nas.receiveEstablishment(1, "alpha");
         int bPti = nas.receiveEstablishment(2, "beta");

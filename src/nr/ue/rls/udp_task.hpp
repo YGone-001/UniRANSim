@@ -33,6 +33,7 @@ class RlsUdpTask : public NtsTask
 
   private:
     std::unique_ptr<Logger> m_logger;
+    const uint8_t m_bearerProfile;
     std::unique_ptr<udp::UdpServer> m_server;
     NtsTask *m_ctlTask;
     RlsSharedContext* m_shCtx;

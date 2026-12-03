@@ -103,8 +103,8 @@ code.
   completion sentinel. The coverage job requires three fresh repetitions.
 - Keep both standalone RAT CI builds and the blocking NR coverage and
   sanitizer integration steps. The NR RLC engine has isolated deterministic
-  verification. Production NR PDCP and RLC integration and NR RRC AS security
-  activation are unimplemented.
+  verification. The opt-in production NR profile uses PDCP/RLC for signaling.
+  Both profiles retain the raw IPv4/RLS/N3 user plane.
   The deterministic profile carries no real-5GC claim.
 - Records: `docs/user-plane/nr-gtpu-session-lifecycle.md`,
   `docs/protocols/nr-registration-pdu-session-runtime.md` and
@@ -113,8 +113,8 @@ code.
 ## NR RLC engine and bearer boundary
 
 - `nr-rlc` belongs to NR and links into the combined test executable. Production
-  `nr-ue` and `nr-gnb` still use the existing RLS framing and data path. CMake
-  gates keep `nr-rlc` outside both production targets and LTE-only closure.
+  `nr-ue` and `nr-gnb` keep the existing RLS data path for raw IPv4. CMake
+  gates keep `nr-rlc` outside `nr-cli` and LTE-only closure.
 - TS 38.322 V18.2.0 defines the tested wire formats. TM has no SN. UM supports
   6/12 bits and AM supports 12/18 bits. Keep independent vectors and checked
   codec extents. Set reserved bits to zero on transmit and ignore them on receive.
@@ -133,8 +133,9 @@ code.
 ## NR PDCP and AS security boundary
 
 - `nr-pdcp` and `nr-security` belong to NR under `src/nr/common/`. The
-  combined `nr-tests` links them with `nr-rlc`. The CMake gates keep these
-  isolated engines outside `nr-gnb`, `nr-ue`, `nr-cli` and LTE-only builds.
+  combined `nr-tests` links them with `nr-rlc`. Production NR nodes consume
+  these libraries through `nr-bearer`. Keep `nr-bearer` and the engines outside
+  `nr-cli` and LTE-only builds.
 - Preserve the TS 38.323 V18.4.0 data-PDU profile: SRB12, DRB12 and DRB18.
   SRB has no D/C and always carries a 4-octet MAC-I field. DRB D/C=0 is
   unsupported. TX clears reserved bits; RX ignores reserved bits for header
@@ -143,14 +144,28 @@ code.
   RRC and UP keys are separate. The BEARER field is RRC RB identity minus
   one. Preserve explicit protection selection and reject unsupported IDs.
   No key, NAS context or subscriber credential is logged or passed from the
-  UE NAS owner into PDCP. A gNB's future source is the NGAP Security Key.
+  UE NAS owner into PDCP. UE NAS hands only K_gNB to RRC. The gNB gets
+  K_gNB from the NGAP Initial Context Setup Security Key.
 - One owner serializes direction state. RLC admission uses `tryReceiveSdu`.
   Preserve the one pending sealed PDU and its COUNT across retries. Reject
   exhaustion instead of wrapping. Authentication failure, duplicate and
   stale traffic cannot update receive state.
 - Replace and release using generation fencing on transport, timers and
   callbacks. Changing a bearer generation does not permit same-key COUNT
-  reset. The isolated security context does not execute RRC activation.
+  reset. Initial SRB1 protection promotes under the same epoch and preserves
+  TX/RX COUNT and sealed retry bytes.
+- `rlsBearerAware: true` is opt-in at both peers. Heartbeats must establish
+  profile agreement. Raw dedicated RRC is refused in this profile. SRB0
+  uses RLC TM straight to CCCH. SRB1 uses PDCP12/AM12 after actual RRCSetup.
+  Neither RLS TX ACK nor a fixture event may stand in for RLC STATUS.
+- RRC SecurityModeCommand and Complete use NIA2 and are unciphered.
+  Verify COUNT, integrity and transaction before committing. NGAP Initial
+  Context Setup waits for the authenticated RRC result under the same
+  context and epoch. Derived keys stay with SRB1. Keep the release bearer
+  until AM acknowledgement or bounded failure.
+- Preserve the private-namespace regression for both radio profiles.
+  See `docs/protocols/nr-srb-runtime.md`, `docs/protocols/nr-rrc-as-security-activation.md`
+  and `docs/protocols/nr-radio-bearer-transport.md`.
 - Run `--test-case="nr/security/*,nr/pdcp/*"`. See
   `docs/protocols/nr-pdcp-engine.md`, `docs/protocols/nr-as-security-foundation.md`
   and `docs/protocols/nr-pdcp-rlc-bearer-integration-contract.md`.

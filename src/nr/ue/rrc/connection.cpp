@@ -7,6 +7,7 @@
 //
 
 #include "task.hpp"
+#include <nr/common/bearer/rrc_config.hpp>
 
 #include <lib/rrc/encode.hpp>
 #include <nr/ue/nas/task.hpp>
@@ -84,6 +85,14 @@ void UeRrcTask::startConnectionEstablishment(OctetString &&nasPdu)
 
     auto *rrcSetupRequest =
         ConstructSetupRequest(m_initialId, static_cast<ASN_RRC_EstablishmentCause_t>(m_establishmentCause));
+    if (m_base->config->rlsBearerAware)
+    {
+        resetBearers();
+        m_radioCell = activeCell;
+        m_srb0 = std::make_unique<bearer::Srb>(rls::SignallingBearer::Srb0, rls::BearerDirection::Uplink,
+                                              ++m_nextRadioEpoch);
+        m_radioDeadline = bearer::Now() + 3000;
+    }
     sendRrcMessage(activeCell, rrcSetupRequest);
     asn::Free(asn_DEF_ASN_RRC_UL_CCCH_Message, rrcSetupRequest);
 }
@@ -97,6 +106,23 @@ void UeRrcTask::receiveRrcSetup(int cellId, const ASN_RRC_RRCSetup &msg)
     {
         // TODO
         return;
+    }
+
+    if (m_base->config->rlsBearerAware)
+    {
+        if (!m_srb0 || m_srb1 || msg.criticalExtensions.present != ASN_RRC_RRCSetup__criticalExtensions_PR_rrcSetup ||
+            !bearer::HasInitialSrb1(*msg.criticalExtensions.choice.rrcSetup))
+        {
+            m_logger->warn("NR SRB1 RRCSetup configuration rejected");
+            handleEstablishmentFailure();
+            return;
+        }
+        m_srb1 = std::make_unique<bearer::Srb>(rls::SignallingBearer::Srb1, rls::BearerDirection::Uplink,
+                                              m_srb0->epoch());
+        m_srb0.reset();
+        m_radioDeadline.reset();
+        m_logger->info("NR SRB1 configured from RRCSetup LCID=1 PDCP12 AM12 epoch=%llu",
+                       static_cast<unsigned long long>(m_srb1->epoch()));
     }
 
     auto *pdu = asn::New<ASN_RRC_UL_DCCH_Message>();
@@ -128,9 +154,13 @@ void UeRrcTask::receiveRrcSetup(int cellId, const ASN_RRC_RRCSetup &msg)
     sendRrcMessage(pdu);
     asn::Free(asn_DEF_ASN_RRC_UL_DCCH_Message, pdu);
 
+    if (m_base->config->rlsBearerAware && !m_srb1)
+        return;
     m_logger->info("RRC connection established");
     switchState(ERrcState::RRC_CONNECTED);
-    m_base->nasTask->push(std::make_unique<NmUeRrcToNas>(NmUeRrcToNas::RRC_CONNECTION_SETUP));
+    auto established = std::make_unique<NmUeRrcToNas>(NmUeRrcToNas::RRC_CONNECTION_SETUP);
+    established->radioEpoch = m_srb1 ? m_srb1->epoch() : 0;
+    m_base->nasTask->push(std::move(established));
 }
 
 void UeRrcTask::receiveRrcReject(int cellId, const ASN_RRC_RRCReject &msg)
@@ -146,12 +176,16 @@ void UeRrcTask::receiveRrcReject(int cellId, const ASN_RRC_RRCReject &msg)
 void UeRrcTask::receiveRrcRelease(const ASN_RRC_RRCRelease &msg)
 {
     m_logger->debug("RRC Release received");
+    resetBearers();
     m_state = ERrcState::RRC_IDLE;
     m_base->nasTask->push(std::make_unique<NmUeRrcToNas>(NmUeRrcToNas::RRC_CONNECTION_RELEASE));
 }
 
 void UeRrcTask::handleEstablishmentFailure()
 {
+    resetBearers();
+    m_initialNasPdu = {};
+    m_lastSetupReq = {};
     m_base->nasTask->push(std::make_unique<NmUeRrcToNas>(NmUeRrcToNas::RRC_ESTABLISHMENT_FAILURE));
 }
 

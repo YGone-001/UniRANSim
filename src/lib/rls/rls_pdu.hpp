@@ -36,7 +36,8 @@ enum class EPduType : uint8_t
 {
     RESERVED = 0,
     RRC,
-    DATA
+    DATA,
+    BEARER
 };
 
 struct RlsMessage
@@ -54,6 +55,7 @@ struct RlsMessage
 struct RlsHeartBeat : RlsMessage
 {
     Vector3 simPos;
+    uint8_t bearerProfile{};
 
     explicit RlsHeartBeat(uint64_t sti) : RlsMessage(EMessageType::HEARTBEAT, sti)
     {
@@ -63,6 +65,7 @@ struct RlsHeartBeat : RlsMessage
 struct RlsHeartBeatAck : RlsMessage
 {
     int dbm{};
+    uint8_t bearerProfile{};
 
     explicit RlsHeartBeatAck(uint64_t sti) : RlsMessage(EMessageType::HEARTBEAT_ACK, sti)
     {

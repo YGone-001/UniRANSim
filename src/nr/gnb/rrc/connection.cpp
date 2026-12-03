@@ -7,6 +7,9 @@
 //
 
 #include "task.hpp"
+#include <asn/rrc/ASN_RRC_RRCReject.h>
+#include <asn/rrc/ASN_RRC_RRCReject-IEs.h>
+#include <nr/common/bearer/rrc_config.hpp>
 
 #include <nr/gnb/ngap/task.hpp>
 #include <lib/rrc/encode.hpp>
@@ -55,6 +58,25 @@ void GnbRrcTask::receiveRrcSetupRequest(int ueId, const ASN_RRC_RRCSetupRequest 
         return;
     }
 
+    if (m_config->rlsBearerAware && m_isBarred)
+    {
+        auto &radio = m_radio.at(ueId);
+        radio.lastEpoch = radio.srb0->epoch();
+        auto *pdu = asn::New<ASN_RRC_DL_CCCH_Message>();
+        pdu->message.present = ASN_RRC_DL_CCCH_MessageType_PR_c1;
+        auto &c1 = pdu->message.choice.c1;
+        c1 = asn::NewFor(c1);
+        c1->present = ASN_RRC_DL_CCCH_MessageType__c1_PR_rrcReject;
+        auto &reject = c1->choice.rrcReject;
+        reject = asn::NewFor(reject);
+        reject->criticalExtensions.present = ASN_RRC_RRCReject__criticalExtensions_PR_rrcReject;
+        auto &ies = reject->criticalExtensions.choice.rrcReject;
+        ies = asn::NewFor(ies);
+        sendRrcMessage(ueId, pdu);
+        asn::Free(asn_DEF_ASN_RRC_DL_CCCH_Message, pdu);
+        return;
+    }
+
     ue = createUe(ueId);
 
     if (msg.rrcSetupRequest.ue_Identity.present == ASN_RRC_InitialUE_Identity_PR_ng_5G_S_TMSI_Part1)
@@ -80,11 +102,27 @@ void GnbRrcTask::receiveRrcSetupRequest(int ueId, const ASN_RRC_RRCSetupRequest 
     rrcSetup->criticalExtensions.present = ASN_RRC_RRCSetup__criticalExtensions_PR_rrcSetup;
     auto &rrcSetupIEs = rrcSetup->criticalExtensions.choice.rrcSetup = asn::New<ASN_RRC_RRCSetup_IEs>();
 
-    ASN_RRC_CellGroupConfig masterCellGroup{};
-    masterCellGroup.cellGroupId = 0;
-
-    asn::SetOctetString(rrcSetupIEs->masterCellGroup,
-                        rrc::encode::EncodeS(asn_DEF_ASN_RRC_CellGroupConfig, &masterCellGroup));
+    if (m_config->rlsBearerAware)
+    {
+        auto &radio = m_radio.at(ueId);
+        if (!bearer::WriteInitialSrb1(*rrcSetupIEs))
+        {
+            asn::Free(asn_DEF_ASN_RRC_DL_CCCH_Message, pdu);
+            closeBearer(ueId);
+            return;
+        }
+        radio.setupTid = rrcSetup->rrc_TransactionIdentifier;
+        radio.lastEpoch = radio.srb0->epoch();
+        radio.srb1 = std::make_unique<bearer::Srb>(rls::SignallingBearer::Srb1, rls::BearerDirection::Downlink,
+                                                  radio.lastEpoch);
+        radio.deadline = bearer::Now() + 3000;
+    }
+    else
+    {
+        ASN_RRC_CellGroupConfig masterCellGroup{};
+        asn::SetOctetString(rrcSetupIEs->masterCellGroup,
+                            rrc::encode::EncodeS(asn_DEF_ASN_RRC_CellGroupConfig, &masterCellGroup));
+    }
 
     m_logger->info("RRC Setup for UE[%d]", ueId);
 
@@ -98,7 +136,20 @@ void GnbRrcTask::receiveRrcSetupComplete(int ueId, const ASN_RRC_RRCSetupComplet
     if (!ue)
         return;
 
+    if (msg.criticalExtensions.present != ASN_RRC_RRCSetupComplete__criticalExtensions_PR_rrcSetupComplete ||
+        !msg.criticalExtensions.choice.rrcSetupComplete)
+        return;
     auto setupComplete = msg.criticalExtensions.choice.rrcSetupComplete;
+    if (m_config->rlsBearerAware)
+    {
+        auto &radio = m_radio.at(ueId);
+        if (!radio.srb1 || radio.established || radio.setupTid != msg.rrc_TransactionIdentifier)
+            return;
+        radio.established = true;
+        radio.srb0.reset();
+        radio.deadline = bearer::Now() + 5000;
+        m_logger->info("NR SRB1 PDCP12 AM12 SetupComplete accepted UE[%d] tid=%d", ueId, radio.setupTid);
+    }
 
     if (msg.criticalExtensions.choice.rrcSetupComplete)
     {
@@ -125,6 +176,7 @@ void GnbRrcTask::receiveRrcSetupComplete(int ueId, const ASN_RRC_RRCSetupComplet
 
     auto w = std::make_unique<NmGnbRrcToNgap>(NmGnbRrcToNgap::INITIAL_NAS_DELIVERY);
     w->ueId = ueId;
+    w->radioEpoch = m_config->rlsBearerAware ? m_radio.at(ueId).lastEpoch : 0;
     w->pdu = asn::GetOctetString(setupComplete->dedicatedNAS_Message);
     w->rrcEstablishmentCause = ue->establishmentCause;
     w->sTmsi = ue->sTmsi;

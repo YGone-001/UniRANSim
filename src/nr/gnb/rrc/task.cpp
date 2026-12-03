@@ -34,6 +34,7 @@ void GnbRrcTask::onStart()
 
 void GnbRrcTask::onQuit()
 {
+    m_radio.clear();
     m_ueCtx.clear();
 }
 
@@ -59,11 +60,18 @@ void GnbRrcTask::onLoop()
             break;
         }
         case NmGnbNgapToRrc::NAS_DELIVERY: {
-            handleDownlinkNasDelivery(w.ueId, w.pdu);
+            const auto it = m_radio.find(w.ueId);
+            if (!m_config->rlsBearerAware || (it != m_radio.end() && it->second.lastEpoch == w.radioEpoch))
+                handleDownlinkNasDelivery(w.ueId, w.pdu);
             break;
         }
+        case NmGnbNgapToRrc::ACTIVATE_SECURITY:
+            startSecurity(w);
+            break;
         case NmGnbNgapToRrc::AN_RELEASE: {
-            releaseConnection(w.ueId);
+            const auto it = m_radio.find(w.ueId);
+            if (!m_config->rlsBearerAware || (it != m_radio.end() && it->second.lastEpoch == w.radioEpoch))
+                releaseConnection(w.ueId);
             break;
         }
         case NmGnbNgapToRrc::PAGING:
@@ -79,6 +87,8 @@ void GnbRrcTask::onLoop()
             setTimer(TIMER_ID_SI_BROADCAST, TIMER_PERIOD_SI_BROADCAST);
             onBroadcastTimerExpired();
         }
+        else if (m_radioWake.consume(w.timerId))
+            processBearerWake();
         break;
     }
     default:

@@ -2,7 +2,9 @@
 """Run the production NR acceptance scenario in fresh anonymous Linux namespaces."""
 
 import argparse
+import contextlib
 import hashlib
+import json
 import os
 from pathlib import Path
 import socket
@@ -11,6 +13,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+from nr_fixture_bearer import Relay, verify_barred
 
 GNB = """mcc: '999'
 mnc: '70'
@@ -85,7 +89,7 @@ def stop(child):
         raise RuntimeError(f"{Path(child.args[0]).name} exited {child.returncode}")
 
 
-def run_isolated(build, output, parent_namespace, runtime):
+def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenario):
     if os.geteuid() or parent_namespace == os.readlink("/proc/self/ns/net"):
         raise RuntimeError("requires root in a new network namespace")
     if socket.if_nameindex() != [(1, "lo")]:
@@ -98,34 +102,61 @@ def run_isolated(build, output, parent_namespace, runtime):
     print(f"UNIRANSIM-NR-INTEGRATION-EXECUTED {os.readlink('/proc/self/ns/net')}", flush=True)
     for kind, config in (("gnb", GNB), ("ue", UE)):
         path = runtime / f"{kind}.yaml"
-        path.write_text(config)
+        if bearer_aware and kind == "ue":
+            config = config.replace("gnbSearchList: [127.0.0.2]", "gnbSearchList: [127.0.0.4]")
+        enabled = bearer_aware and not (kind == "ue" and scenario == "mismatch")
+        path.write_text(config + ("rlsBearerAware: true\n" if enabled else ""))
         path.chmod(0o600)
     children = []
 
     def start(binary, log, *args, input_pipe=False):
+        environment = os.environ.copy()
+        environment.pop("UNIRANSIM_NR_FIXTURE_PROFILE", None)
+        if binary == "nr-integration-peer" and bearer_aware:
+            environment["UNIRANSIM_NR_FIXTURE_PROFILE"] = "success" if scenario in (
+                "success", "loss", "release-pending", "mismatch") else scenario
         with (output / log).open("xb") as stream:
             child = subprocess.Popen(
                 [build / binary, *args], cwd=runtime, stdout=stream,
                 stderr=subprocess.STDOUT, stdin=subprocess.PIPE if input_pipe else subprocess.DEVNULL,
+                env=environment,
             )
         children.append(child)
         return child
 
-    try:
+    with contextlib.ExitStack() as cleanup:
+        cleanup.callback(cleanup_children, children)
+        relay = cleanup.enter_context(Relay(output, scenario)) if bearer_aware else None
         peer_log = output / "peer.log"
         peer = start("nr-integration-peer", peer_log.name, input_pipe=True)
         wait_for(peer, peer_log, "NR-CORE-PEER-READY", 4)
         gnb_log = output / "gnb.log"
         gnb = start("nr-gnb", gnb_log.name, "-l", "-c", "gnb.yaml")
+        if scenario == "barred":
+            wait_for(peer, peer_log, "NG-SETUP-HELD", 8)
+            result = verify_barred()
+            (output / "rrc-reject.json").write_text(json.dumps(result) + "\n")
+            stop(gnb)
+            peer.stdin.write(b"q")
+            peer.stdin.close()
+            if peer.wait(timeout=5):
+                raise RuntimeError("barred fixture cleanup failed")
+            print("UNIRANSIM-NR-BEARER-NEGATIVE-COMPLETE barred", flush=True)
+            return
         wait_for(peer, peer_log, "NG-SETUP", 8)
         ue_log = output / "ue.log"
         ue = start("nr-ue", ue_log.name, "-l", "-r", "-c", "ue.yaml")
+        if bearer_aware and scenario not in ("success", "loss", "release-pending"):
+            verify_negative(scenario, relay, peer, peer_log, ue, ue_log, gnb, gnb_log)
+            return
         wait_for(peer, peer_log, "NR-UE-CONTEXT-RELEASE", 35)
         if gnb.poll() is not None or ue.poll() is not None:
             raise RuntimeError("a production process exited before shutdown")
         wait_for(ue, ue_log, "RRC Release received", 3)
         if "Paging received" not in read_log(gnb_log):
             raise RuntimeError("NGAP Paging did not reach the production gNB")
+        if bearer_aware:
+            wait_for(gnb, gnb_log, "NR signalling bearer resources cleared", 4)
         stop(ue)
         stop(gnb)
         peer.stdin.write(b"q")
@@ -147,16 +178,84 @@ def run_isolated(build, output, parent_namespace, runtime):
                     raise RuntimeError(f"gNB did not observe retired TEID {teid}")
         if "MM-REGISTERED/NORMAL-SERVICE" not in read_log(ue_log):
             raise RuntimeError("production UE did not log registered service")
+        if bearer_aware:
+            relay.verify_success(runtime / "as-reference.key")
+            if scenario in ("success", "loss"):
+                for marker in ("NR RLS rejected invalid bearer frame", "NR RLS rejected stale or misbound SRB1 frame",
+                               "NR RLS dedicated frame rejected for configured radio profile"):
+                    if marker not in read_log(gnb_log):
+                        raise RuntimeError(f"missing production ingress refusal: {marker}")
+            for log, markers in (
+                (ue_log, ("NR SRB0 TM received CCCH", "NR SRB1 configured from RRCSetup",
+                          "NR AS uplink Complete sealed", "NR SRB1 DL DCCH delivered protected=1")),
+                (gnb_log, ("NR SRB0 TM received CCCH", "NR SRB1 PDCP12 AM12 SetupComplete accepted",
+                           "NR AS downlink Command sealed", "NR AS active", "protected=1",
+                           "NR signalling bearer resources cleared")),
+                (peer_log, ("NR-INITIAL-CONTEXT-CONFIRMED UL-NAS-SMC-COUNT=0",)),
+            ):
+                for marker in markers:
+                    if marker not in read_log(log):
+                        raise RuntimeError(f"missing bearer-aware evidence in {log.name}: {marker}")
+            print("UNIRANSIM-NR-BEARER-SECURITY-COMPLETE", flush=True)
         if socket.if_nameindex() != [(1, "lo")]:
             raise RuntimeError("a virtual interface was left behind")
-    finally:
-        for child in reversed(children):
-            if child.poll() is None:
-                child.kill()
-            child.wait(timeout=5)
-            if child.stdin and not child.stdin.closed:
-                child.stdin.close()
     print("UNIRANSIM-NR-INTEGRATION-COMPLETE: both sessions, UE context, processes and TUNs cleaned", flush=True)
+
+
+def cleanup_children(children):
+    for child in reversed(children):
+        if child.poll() is None:
+            child.kill()
+        child.wait(timeout=5)
+        if child.stdin and not child.stdin.closed:
+            child.stdin.close()
+
+
+def verify_negative(scenario, relay, peer, peer_log, ue, ue_log, gnb, gnb_log):
+    if scenario == "mismatch":
+        wait_for(ue, ue_log, "NR RLS profile mismatch", 5)
+        wait_for(gnb, gnb_log, "NR RLS profile mismatch", 5)
+    elif scenario == "protected-mac":
+        wait_for(gnb, gnb_log, "NR AS active", 12)
+        wait_for(ue, ue_log, "NR SRB1 downlink integrity check failed", 5)
+        wait_for(peer, peer_log, "NR-PROTECTED-REGISTRATION-REJECTED", 5)
+        wait_for(gnb, gnb_log, "NR signalling bearer resources cleared", 5)
+    else:
+        wait_for(peer, peer_log, "NR-INITIAL-CONTEXT-SECURITY-FAILURE", 12)
+        wait_for(gnb, gnb_log, "NR signalling bearer resources cleared", 5)
+        if scenario in ("command-mac", "unsupported-command", "wrong-key"):
+            wait_for(ue, ue_log, "NR SecurityModeCommand refused before activation", 5)
+        if scenario == "unsupported-command":
+            wait_for(ue, ue_log, "reason=unsupported-algorithms", 5)
+        if scenario in ("timeout", "transaction"):
+            wait_for(gnb, gnb_log, "NR AS security procedure timed out", 5)
+        if scenario == "transaction":
+            wait_for(gnb, gnb_log, "NR AS security response transaction mismatch", 5)
+    if scenario == "command-mac":
+        wait_for(gnb, gnb_log, "RRC Setup for UE[2]", 2)
+        relay.probe_neighbor()
+        wait_for(gnb, gnb_log, "NR RLS ignored duplicate SRB0 with existing SRB1 UE[2]", 2)
+        wait_for(gnb, gnb_log, "NR signalling bearer resources cleared UE[2]", 5)
+        relay.probe_neighbor()
+        wait_for(gnb, gnb_log, "NR RLS rejected stale SRB0 epoch UE[2]", 2)
+        relay.probe_neighbor(epoch=2)
+        deadline = time.monotonic() + 2
+        while read_log(gnb_log).count("RRC Setup for UE[2]") < 2:
+            if time.monotonic() >= deadline:
+                raise RuntimeError("neighbor did not establish a newer radio epoch after cleanup")
+            time.sleep(0.02)
+    if ((scenario != "protected-mac" and "NR AS active" in read_log(gnb_log)) or
+            "NR-PRODUCTION-REGISTRATION" in read_log(peer_log) or
+            "protected=1" in read_log(gnb_log) or socket.if_nameindex() != [(1, "lo")]):
+        raise RuntimeError(f"unauthorized protected signaling or leaked TUN in {scenario}")
+    stop(ue)
+    stop(gnb)
+    if scenario != "mismatch":
+        peer.stdin.write(b"q")
+        peer.stdin.close()
+        if peer.wait(timeout=5):
+            raise RuntimeError("negative fixture cleanup failed")
+    print(f"UNIRANSIM-NR-BEARER-NEGATIVE-COMPLETE {scenario}", flush=True)
 
 
 def main():
@@ -164,14 +263,20 @@ def main():
     parser.add_argument("build", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--repeat", type=int, choices=(1, 3), default=3)
+    parser.add_argument("--bearer-aware", action="store_true")
+    parser.add_argument("--scenario", default="success", choices=("success", "loss", "mismatch",
+                        "command-mac", "unsupported-command", "transaction", "timeout", "wrong-key",
+                        "missing-key", "capability", "release-pending", "protected-mac", "barred"))
     parser.add_argument("--isolated-from", help=argparse.SUPPRESS)
     parser.add_argument("--runtime-dir", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.scenario != "success" and not args.bearer_aware:
+        parser.error("fault scenarios require bearer-aware profile")
     build, output = args.build.resolve(), args.output.resolve()
     if args.isolated_from:
         if args.runtime_dir is None:
             parser.error("isolated run requires its parent-owned runtime directory")
-        run_isolated(build, output, args.isolated_from, args.runtime_dir)
+        run_isolated(build, output, args.isolated_from, args.runtime_dir, args.bearer_aware, args.scenario)
         return
 
     for name in BINARIES:
@@ -191,6 +296,8 @@ def main():
             command = ["unshare", "--net", "--pid", "--fork", "--kill-child", "--mount-proc", "--",
                        sys.executable, Path(__file__).resolve(), build, run, "--runtime-dir", runtime,
                        "--isolated-from", os.readlink("/proc/self/ns/net")]
+            if args.bearer_aware:
+                command += ["--bearer-aware", "--scenario", args.scenario]
             subprocess.run(command, check=True, timeout=75)
 
 

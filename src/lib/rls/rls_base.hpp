@@ -26,7 +26,8 @@ enum class ERlfCause
 {
     PDU_ID_EXISTS,
     PDU_ID_FULL,
-    SIGNAL_LOST_TO_CONNECTED_CELL
+    SIGNAL_LOST_TO_CONNECTED_CELL,
+    SIGNALLING_BEARER_FAILURE
 };
 
 } // namespace rls

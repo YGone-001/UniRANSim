@@ -7,6 +7,7 @@
 //
 
 #include "udp_task.hpp"
+#include <lib/rls/bearer_frame.hpp>
 
 #include <cmath>
 #include <cstdint>
@@ -45,7 +46,7 @@ namespace nr::gnb
 {
 
 RlsUdpTask::RlsUdpTask(TaskBase *base, uint64_t sti, Vector3 phyLocation)
-    : m_server{}, m_ctlTask{}, m_sti{sti}, m_phyLocation{phyLocation}, m_lastLoop{}, m_stiToUe{}, m_ueMap{}, m_newIdCounter{}
+    : m_bearerProfile(base->config->rlsBearerAware ? rls::BearerProfileVersion : 0), m_server{}, m_ctlTask{}, m_sti{sti}, m_phyLocation{phyLocation}, m_lastLoop{}, m_stiToUe{}, m_ueMap{}, m_newIdCounter{}
 {
     m_logger = base->logBase->makeUniqueLogger("rls-udp");
 
@@ -97,16 +98,29 @@ void RlsUdpTask::receiveRlsPdu(const InetAddress &addr, std::unique_ptr<rls::Rls
 {
     if (msg->msgType == rls::EMessageType::HEARTBEAT)
     {
-        int dbm = EstimateSimulatedDbm(m_phyLocation, ((const rls::RlsHeartBeat &)*msg).simPos);
+        const auto &heartbeat = static_cast<const rls::RlsHeartBeat &>(*msg);
+        int dbm = EstimateSimulatedDbm(m_phyLocation, heartbeat.simPos);
         if (dbm < MIN_ALLOWED_DBM)
         {
             // if the simulated signal strength is such low, then ignore this message
             return;
         }
 
+        rls::RlsHeartBeatAck ack{m_sti};
+        ack.dbm = dbm;
+        ack.bearerProfile = m_bearerProfile;
+        if (heartbeat.bearerProfile != m_bearerProfile)
+        {
+            m_logger->warn("NR RLS profile mismatch local=%u peer=%u", m_bearerProfile, heartbeat.bearerProfile);
+            sendRlsPdu(addr, ack);
+            return;
+        }
+
         if (m_stiToUe.count(msg->sti))
         {
             int ueId = m_stiToUe[msg->sti];
+            if (m_bearerProfile && m_ueMap[ueId].address != addr)
+                return;
             m_ueMap[ueId].address = addr;
             m_ueMap[ueId].lastSeen = utils::CurrentTimeMillis();
         }
@@ -130,9 +144,6 @@ void RlsUdpTask::receiveRlsPdu(const InetAddress &addr, std::unique_ptr<rls::Rls
             m_ctlTask->push(std::move(w));
         }
 
-        rls::RlsHeartBeatAck ack{m_sti};
-        ack.dbm = dbm;
-
         sendRlsPdu(addr, ack);
         return;
     }
@@ -143,6 +154,8 @@ void RlsUdpTask::receiveRlsPdu(const InetAddress &addr, std::unique_ptr<rls::Rls
         return;
     }
 
+    if (m_bearerProfile && m_ueMap.at(m_stiToUe.at(msg->sti)).address != addr)
+        return;
     auto w = std::make_unique<NmGnbRlsToRls>(NmGnbRlsToRls::RECEIVE_RLS_MESSAGE);
     w->ueId = m_stiToUe[msg->sti];
     w->msg = std::move(msg);

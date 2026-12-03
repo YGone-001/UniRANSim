@@ -7,6 +7,7 @@
 //
 
 #include "mm.hpp"
+#include <nr/common/security/secret_octets.hpp>
 
 #include <lib/nas/utils.hpp>
 #include <nr/ue/nas/enc.hpp>
@@ -122,6 +123,25 @@ EProcRc NasMm::sendNasMessage(const nas::PlainMmMessage &msg)
         m_usim->m_currentNsCtx && (m_usim->m_currentNsCtx->integrity != nas::ETypeOfIntegrityProtectionAlgorithm::IA0 ||
                                    m_usim->m_currentNsCtx->ciphering != nas::ETypeOfCipheringAlgorithm::EA0);
 
+    bearer::AsKey initialAsKey;
+    if (m_base->config->rlsBearerAware && msg.messageType == nas::EMessageType::SECURITY_MODE_COMPLETE)
+    {
+        if (!m_receivingRadioEpoch || !hasNsCtx || m_usim->m_currentNsCtx->keys.kAmf.length() != 32)
+            return EProcRc::STAY;
+
+        // Encrypt consumes this COUNT and increments the NAS context.
+        const uint32_t count = static_cast<uint32_t>(m_usim->m_currentNsCtx->uplinkCount.toOctet4());
+        security::RootKey kamf{};
+        std::copy_n(m_usim->m_currentNsCtx->keys.kAmf.data(), kamf.size(), kamf.begin());
+        auto kgnb = security::DeriveGnbKey(kamf, count, security::AccessType::ThreeGpp);
+        security::Wipe(kamf.data(), kamf.size());
+        if (!kgnb)
+            return EProcRc::STAY;
+        initialAsKey = bearer::AsKey(*kgnb);
+        security::Wipe(kgnb->data(), kgnb->size());
+        m_logger->debug("NR AS staged from NAS Security Mode Complete UL COUNT=%u", count);
+    }
+
     OctetString pdu;
     if (hasNsCtx)
     {
@@ -194,6 +214,8 @@ EProcRc NasMm::sendNasMessage(const nas::PlainMmMessage &msg)
 
     auto m = std::make_unique<NmUeNasToRrc>(NmUeNasToRrc::UPLINK_NAS_DELIVERY);
     m->pduId = 0;
+    m->radioEpoch = m_connectedRadioEpoch;
+    m->initialAsKey = std::move(initialAsKey);
     m->nasPdu = std::move(pdu);
     m_base->rrcTask->push(std::move(m));
 

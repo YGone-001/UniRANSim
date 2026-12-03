@@ -40,6 +40,24 @@ void UeRrcTask::handleNasSapMessage(NmUeNasToRrc &msg)
     switch (msg.present)
     {
     case NmUeNasToRrc::UPLINK_NAS_DELIVERY: {
+        if (m_base->config->rlsBearerAware && msg.radioEpoch &&
+            (!m_srb1 || m_srb1->epoch() != msg.radioEpoch))
+            break;
+        if (msg.initialAsKey.get())
+        {
+            if (!m_srb1 || m_asActive || m_initialAsKey.get())
+                break;
+            m_initialAsKey = std::move(msg.initialAsKey);
+            m_radioDeadline = bearer::Now() + 3000;
+        }
+        else if (m_initialAsKey.get())
+        {
+            if (m_pendingNas.size() < 4 && msg.nasPdu.length() < 8192)
+                m_pendingNas.push_back(std::move(msg.nasPdu));
+            else
+                handleRadioLinkFailure(rls::ERlfCause::SIGNALLING_BEARER_FAILURE);
+            break;
+        }
         deliverUplinkNas(msg.pduId, std::move(msg.nasPdu));
         break;
     }
@@ -47,6 +65,7 @@ void UeRrcTask::handleNasSapMessage(NmUeNasToRrc &msg)
         // TODO: handle treat barred
         (void)msg.treatBarred;
 
+        resetBearers();
         switchState(ERrcState::RRC_IDLE);
         m_base->rlsTask->push(std::make_unique<NmUeRrcToRls>(NmUeRrcToRls::RESET_STI));
         m_base->nasTask->push(std::make_unique<NmUeRrcToNas>(NmUeRrcToNas::RRC_CONNECTION_RELEASE));

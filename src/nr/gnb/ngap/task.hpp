@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <deque>
 #include <optional>
 #include <unordered_map>
 
@@ -54,6 +55,15 @@ class NgapTask : public NtsTask
 
     std::unordered_map<int, NgapAmfContext *> m_amfCtx;
     std::unordered_map<int, NgapUeContext *> m_ueCtx;
+    struct PendingContext
+    {
+        uint64_t token;
+        asn::Unique<ASN_NGAP_InitialContextSetupRequest> request;
+        std::deque<OctetString> downlink;
+    };
+    std::unordered_map<int, PendingContext> m_pendingContext;
+    uint64_t m_nextSecurityTransaction{};
+
     int64_t m_ueNgapIdCounter;
     uint32_t m_downlinkTeidCounter;
     bool m_isInitialized;
@@ -101,7 +111,7 @@ class NgapTask : public NtsTask
 
     /* NAS transport */
     void handleInitialNasTransport(int ueId, OctetString &nasPdu, int64_t rrcEstablishmentCause,
-                                   const std::optional<GutiMobileIdentity> &sTmsi);
+                                   const std::optional<GutiMobileIdentity> &sTmsi, uint64_t epoch = 0);
     void handleUplinkNasTransport(int ueId, const OctetString &nasPdu);
     void receiveDownlinkNasTransport(int amfId, ASN_NGAP_DownlinkNASTransport *msg);
     void deliverDownlinkNas(int ueId, OctetString &&nasPdu);
@@ -116,6 +126,9 @@ class NgapTask : public NtsTask
 
     /* UE context management */
     void receiveInitialContextSetup(int amfId, ASN_NGAP_InitialContextSetupRequest *msg);
+    void completeInitialContext(NgapUeContext *ue, ASN_NGAP_InitialContextSetupRequest *msg);
+    void securityResult(const NmGnbRrcToNgap &result);
+    void failInitialSecurity(NgapUeContext *ue, bool incompatibleAlgorithms);
     void receiveContextRelease(int amfId, ASN_NGAP_UEContextReleaseCommand *msg);
     void receiveContextModification(int amfId, ASN_NGAP_UEContextModificationRequest *msg);
     void sendContextRelease(int ueId, NgapCause cause);

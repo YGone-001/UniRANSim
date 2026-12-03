@@ -7,6 +7,7 @@
 //
 
 #include "task.hpp"
+#include <nr/gnb/gtp/task.hpp>
 #include "utils.hpp"
 
 #include <algorithm>
@@ -129,6 +130,26 @@ void NgapTask::handleAssociationShutdown(int amfId)
     auto w = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_CLOSE);
     w->clientId = amfId;
     m_base->sctpTask->push(std::move(w));
+
+    if (m_base->config->rlsBearerAware)
+    {
+        std::vector<int> detached;
+        for (const auto &[id, ue] : m_ueCtx)
+        {
+            if (!ue || ue->associatedAmfId != amfId)
+                continue;
+            auto release = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::AN_RELEASE);
+            release->ueId = id;
+            release->radioEpoch = ue->radioEpoch;
+            m_base->rrcTask->push(std::move(release));
+            auto cleanup = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::UE_CONTEXT_RELEASE);
+            cleanup->ueId = id;
+            m_base->gtpTask->push(std::move(cleanup));
+            detached.push_back(id);
+        }
+        for (const int id : detached)
+            deleteUeContext(id);
+    }
 
     deleteAmfContext(amfId);
 }

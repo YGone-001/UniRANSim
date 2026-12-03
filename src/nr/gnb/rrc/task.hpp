@@ -48,6 +48,25 @@ class GnbRrcTask : public NtsTask
     std::unordered_map<int, std::unique_ptr<RrcUeContext>> m_ueCtx;
     int m_tidCounter;
 
+    struct Radio
+    {
+        uint64_t lastEpoch{};
+        std::unique_ptr<bearer::Srb> srb0;
+        std::unique_ptr<bearer::Srb> srb1;
+        std::optional<pdcp::Tick> deadline;
+        int setupTid = -1;
+        int securityTid = -1;
+        uint64_t securityTransaction{};
+        bearer::AsKey initialKey;
+        bool established{};
+        bool secured{};
+        bool releasing{};
+    };
+
+    std::unordered_map<int, Radio> m_radio;
+    bearer::Wake m_radioWake;
+    bearer::AsKeyHistory m_initialKeys;
+
     bool m_isBarred = true;
     bool m_cellReserved = false;
     UacAiBarringSet m_aiBarringSet = {};
@@ -103,6 +122,16 @@ class GnbRrcTask : public NtsTask
     RrcUeContext *createUe(int id);
     RrcUeContext *tryFindUe(int id);
     RrcUeContext *findUe(int id);
+
+    void receiveBearer(int ueId, const OctetString &wire);
+    void receiveSrb1(int ueId, Radio &radio, const OctetString &sealed, pdcp::Tick now);
+    void sendBearer(int ueId, rls::BearerFrame &&frame);
+    void driveBearer(int ueId);
+    void armBearerWake();
+    void processBearerWake();
+    void closeBearer(int ueId);
+    void startSecurity(NmGnbNgapToRrc &request);
+    void finishSecurity(int ueId, uint64_t epoch, uint64_t transaction, bool accepted);
 
     /* Connection Control */
     void receiveRrcSetupRequest(int ueId, const ASN_RRC_RRCSetupRequest &msg);

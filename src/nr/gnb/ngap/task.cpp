@@ -55,15 +55,22 @@ void NgapTask::onLoop()
         switch (w.present)
         {
         case NmGnbRrcToNgap::INITIAL_NAS_DELIVERY: {
-            handleInitialNasTransport(w.ueId, w.pdu, w.rrcEstablishmentCause, w.sTmsi);
+            handleInitialNasTransport(w.ueId, w.pdu, w.rrcEstablishmentCause, w.sTmsi, w.radioEpoch);
             break;
         }
         case NmGnbRrcToNgap::UPLINK_NAS_DELIVERY: {
-            handleUplinkNasTransport(w.ueId, w.pdu);
+            auto *ue = findUeContext(w.ueId);
+            if (ue && ue->radioEpoch == w.radioEpoch)
+                handleUplinkNasTransport(w.ueId, w.pdu);
             break;
         }
+        case NmGnbRrcToNgap::SECURITY_RESULT:
+            securityResult(w);
+            break;
         case NmGnbRrcToNgap::RADIO_LINK_FAILURE: {
-            handleRadioLinkFailure(w.ueId);
+            auto *ue = findUeContext(w.ueId);
+            if (ue && ue->radioEpoch == w.radioEpoch)
+                handleRadioLinkFailure(w.ueId);
             break;
         }
         }

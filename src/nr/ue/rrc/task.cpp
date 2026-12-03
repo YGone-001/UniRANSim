@@ -41,7 +41,7 @@ void UeRrcTask::onStart()
 
 void UeRrcTask::onQuit()
 {
-    // TODO
+    resetBearers();
 }
 
 void UeRrcTask::onLoop()
@@ -77,6 +77,8 @@ void UeRrcTask::onLoop()
             setTimer(TIMER_ID_MACHINE_CYCLE, TIMER_PERIOD_MACHINE_CYCLE);
             performCycle();
         }
+        else if (m_radioWake.consume(w.timerId))
+            driveBearers();
         break;
     }
     default:

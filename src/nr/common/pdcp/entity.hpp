@@ -38,6 +38,7 @@ class Tx
 
     TxResult submit(const uint8_t *sdu, size_t size);
     bool retry();
+    bool promote(security::Context &&candidate) { return m_security.promote(std::move(candidate)); }
     void release() noexcept;
     uint64_t nextCount() const { return m_next; }
     bool hasPending() const { return !m_pending.empty(); }
@@ -84,12 +85,15 @@ class Rx
 
     RxResult receive(const uint8_t *pdu, size_t size, Tick now);
     bool expire(Tick now);
+    RxResult receiveActivatingSrb(const uint8_t *pdu, size_t size, Tick now, security::Context &&candidate);
+    bool promote(security::Context &&candidate);
     void release() noexcept;
     RxState state() const { return m_state; }
 
   private:
     friend struct testing::StateSeed;
 
+    RxResult receiveUsing(const uint8_t *pdu, size_t size, Tick now, security::Context *candidate);
     void deliverBuffered();
     void deliverFirst();
     void updateTimer(Tick now);

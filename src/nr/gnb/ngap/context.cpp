@@ -8,6 +8,10 @@
 
 #include "encode.hpp"
 #include "task.hpp"
+
+#include <algorithm>
+#include <nr/common/security/secret_octets.hpp>
+#include <asn/ngap/ASN_NGAP_InitialContextSetupFailure.h>
 #include "utils.hpp"
 
 #include <nr/gnb/gtp/task.hpp>
@@ -64,6 +68,110 @@ void NgapTask::receiveInitialContextSetup(int amfId, ASN_NGAP_InitialContextSetu
     if (ue == nullptr)
         return;
 
+    if (!m_base->config->rlsBearerAware)
+    {
+        completeInitialContext(ue, msg);
+        return;
+    }
+
+    auto *securityIe = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_SecurityKey);
+    security::RootKey key{};
+    const bool validSize = securityIe && securityIe->SecurityKey.buf &&
+                           !securityIe->SecurityKey.bits_unused && securityIe->SecurityKey.size == key.size();
+    bearer::AsKey owned;
+    if (validSize)
+    {
+        std::copy_n(securityIe->SecurityKey.buf, key.size(), key.begin());
+        owned = bearer::AsKey(key);
+        security::Wipe(key.data(), key.size());
+    }
+    if (securityIe && securityIe->SecurityKey.buf)
+        security::Wipe(securityIe->SecurityKey.buf, securityIe->SecurityKey.size);
+
+    if (m_pendingContext.count(ue->ctxId) || ue->asSecured)
+    {
+        m_logger->warn("Duplicate Initial Context Setup UE[%d]", ue->ctxId);
+        return;
+    }
+    auto *capability = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_UESecurityCapabilities);
+    const auto supportsAes = [](const BIT_STRING_t &bits) {
+        return bits.buf && bits.size == 2 && bits.bits_unused == 0 && (bits.buf[0] & 0x40);
+    };
+    if (!capability || !supportsAes(capability->UESecurityCapabilities.nRencryptionAlgorithms) ||
+        !supportsAes(capability->UESecurityCapabilities.nRintegrityProtectionAlgorithms))
+    {
+        failInitialSecurity(ue, true);
+        return;
+    }
+    if (!ue->radioEpoch || !validSize)
+    {
+        failInitialSecurity(ue, false);
+        return;
+    }
+
+    auto saved = asn::WrapUnique(asn::New<ASN_NGAP_InitialContextSetupRequest>(),
+                                 asn_DEF_ASN_NGAP_InitialContextSetupRequest);
+    if (!asn::DeepCopy(asn_DEF_ASN_NGAP_InitialContextSetupRequest, *msg, saved.get()))
+    {
+        failInitialSecurity(ue, false);
+        return;
+    }
+    const auto token = ++m_nextSecurityTransaction;
+    m_pendingContext.emplace(ue->ctxId, PendingContext{token, std::move(saved), {}});
+    auto activate = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::ACTIVATE_SECURITY);
+    activate->ueId = ue->ctxId;
+    activate->radioEpoch = ue->radioEpoch;
+    activate->transaction = token;
+    activate->initialAsKey = std::move(owned);
+    m_base->rrcTask->push(std::move(activate));
+}
+
+void NgapTask::securityResult(const NmGnbRrcToNgap &result)
+{
+    auto *ue = findUeContext(result.ueId);
+    const auto it = m_pendingContext.find(result.ueId);
+    if (!ue || ue->radioEpoch != result.radioEpoch || it == m_pendingContext.end() ||
+        it->second.token != result.transaction)
+        return;
+
+    auto pending = std::move(it->second);
+    m_pendingContext.erase(it);
+    if (!result.securityAccepted)
+        failInitialSecurity(ue, false);
+    else
+    {
+        ue->asSecured = true;
+        m_logger->info("NR Initial Context Setup continues after AS security UE[%d]", ue->ctxId);
+        completeInitialContext(ue, pending.request.get());
+        for (auto &nas : pending.downlink)
+            deliverDownlinkNas(ue->ctxId, std::move(nas));
+    }
+}
+
+void NgapTask::failInitialSecurity(NgapUeContext *ue, bool incompatibleAlgorithms)
+{
+    const int id = ue->ctxId;
+    m_logger->warn("NR Initial Context Setup security rejected UE[%d] incompatible algorithms=%d", id,
+                   incompatibleAlgorithms);
+    auto *cause = asn::New<ASN_NGAP_InitialContextSetupFailureIEs>();
+    cause->id = ASN_NGAP_ProtocolIE_ID_id_Cause;
+    cause->criticality = ASN_NGAP_Criticality_ignore;
+    cause->value.present = ASN_NGAP_InitialContextSetupFailureIEs__value_PR_Cause;
+    cause->value.choice.Cause.present = ASN_NGAP_Cause_PR_radioNetwork;
+    cause->value.choice.Cause.choice.radioNetwork =
+        incompatibleAlgorithms ? ASN_NGAP_CauseRadioNetwork_encryption_and_or_integrity_protection_algorithms_not_supported
+                               : ASN_NGAP_CauseRadioNetwork_failure_in_radio_interface_procedure;
+    sendNgapUeAssociated(id, asn::ngap::NewMessagePdu<ASN_NGAP_InitialContextSetupFailure>({cause}));
+
+    auto release = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::AN_RELEASE);
+    release->ueId = id;
+    release->radioEpoch = ue->radioEpoch;
+    m_base->rrcTask->push(std::move(release));
+    deleteUeContext(id);
+}
+
+void NgapTask::completeInitialContext(NgapUeContext *ue, ASN_NGAP_InitialContextSetupRequest *msg)
+{
     auto *reqIe = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_UEAggregateMaximumBitRate);
     if (reqIe)
     {
@@ -240,6 +348,7 @@ void NgapTask::receiveContextRelease(int amfId, ASN_NGAP_UEContextReleaseCommand
     // Notify RRC task
     auto w1 = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::AN_RELEASE);
     w1->ueId = ue->ctxId;
+    w1->radioEpoch = ue->radioEpoch;
     m_base->rrcTask->push(std::move(w1));
 
     // Notify GTP task

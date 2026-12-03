@@ -23,7 +23,7 @@ namespace nr::ue
 {
 
 RlsControlTask::RlsControlTask(TaskBase *base, RlsSharedContext *shCtx)
-    : m_shCtx{shCtx}, m_servingCell{}, m_mainTask{}, m_udpTask{}, m_pduMap{}, m_pendingAck{}
+    : m_bearerAware(base->config->rlsBearerAware), m_shCtx{shCtx}, m_servingCell{}, m_mainTask{}, m_udpTask{}, m_pduMap{}, m_pendingAck{}
 {
     m_logger = base->logBase->makeUniqueLogger(base->config->getLoggerPrefix() + "rls-ctl");
 }
@@ -125,9 +125,18 @@ void RlsControlTask::handleRlsMessage(int cellId, rls::RlsMessage &msg)
             w->data = std::move(m.pdu);
             m_mainTask->push(std::move(w));
         }
-        else if (m.pduType == rls::EPduType::RRC)
+        else if (m.pduType == rls::EPduType::BEARER || m.pduType == rls::EPduType::RRC)
         {
-            if (m.payload > static_cast<uint32_t>(rrc::RrcChannel::UL_DCCH))
+            const bool bearer = m.pduType == rls::EPduType::BEARER;
+            const auto channel = bearer ? rrc::RrcChannel::SIMULATED_BEARER : static_cast<rrc::RrcChannel>(m.payload);
+            const bool broadcast = channel == rrc::RrcChannel::BCCH_BCH ||
+                                   channel == rrc::RrcChannel::BCCH_DL_SCH || channel == rrc::RrcChannel::PCCH;
+            if (bearer ? !m_bearerAware : m_bearerAware && !broadcast)
+            {
+                m_logger->warn("NR RLS dedicated frame rejected for configured radio profile");
+                return;
+            }
+            if (!bearer && m.payload > static_cast<uint32_t>(rrc::RrcChannel::UL_DCCH))
             {
                 m_logger->err("Invalid RRC channel value: %d", m.payload);
                 return;
@@ -135,7 +144,7 @@ void RlsControlTask::handleRlsMessage(int cellId, rls::RlsMessage &msg)
 
             auto w = std::make_unique<NmUeRlsToRls>(NmUeRlsToRls::DOWNLINK_RRC);
             w->cellId = cellId;
-            w->rrcChannel = static_cast<rrc::RrcChannel>(m.payload);
+            w->rrcChannel = channel;
             w->data = std::move(m.pdu);
             m_mainTask->push(std::move(w));
         }
@@ -160,6 +169,17 @@ void RlsControlTask::handleSignalChange(int cellId, int dbm)
 
 void RlsControlTask::handleUplinkRrcDelivery(int cellId, uint32_t pduId, rrc::RrcChannel channel, OctetString &&data)
 {
+    if (channel == rrc::RrcChannel::SIMULATED_BEARER)
+    {
+        if (m_bearerAware && cellId > 0)
+        {
+            rls::RlsPduTransmission frame{m_shCtx->sti};
+            frame.pduType = rls::EPduType::BEARER;
+            frame.pdu = std::move(data);
+            m_udpTask->send(cellId, frame);
+        }
+        return;
+    }
     if (pduId != 0)
     {
         if (m_pduMap.count(pduId))

@@ -105,6 +105,8 @@ static nr::ue::UeConfig *ReadConfigYaml()
 {
     auto *result = new nr::ue::UeConfig();
     auto config = YAML::LoadFile(g_options.configFile);
+    if (yaml::HasField(config, "rlsBearerAware"))
+        result->rlsBearerAware = yaml::GetBool(config, "rlsBearerAware");
 
     result->hplmn.mcc = yaml::GetInt32(config, "mcc", 1, 999);
     yaml::GetString(config, "mcc", 3, 3);
@@ -409,6 +411,7 @@ static nr::ue::UeConfig *GetConfigByUe(int ueIndex)
     c->defaultConfiguredNssai = g_refConfig->defaultConfiguredNssai;
     c->supportedAlgs = g_refConfig->supportedAlgs;
     c->gnbSearchList = g_refConfig->gnbSearchList;
+    c->rlsBearerAware = g_refConfig->rlsBearerAware;
     c->defaultSessions = g_refConfig->defaultSessions;
     c->configureRouting = g_refConfig->configureRouting;
     c->prefixLogger = g_refConfig->prefixLogger;

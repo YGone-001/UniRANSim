@@ -21,10 +21,13 @@ void NasMm::handleRrcEvent(const NmUeRrcToNas &msg)
     switch (msg.present)
     {
     case NmUeRrcToNas::RRC_CONNECTION_SETUP: {
+        m_connectedRadioEpoch = msg.radioEpoch;
         handleRrcConnectionSetup();
         break;
     }
     case NmUeRrcToNas::NAS_DELIVERY: {
+        if (msg.radioEpoch != m_connectedRadioEpoch)
+            break;
         if (msg.nasPdu.length() == 0)
         {
             m_logger->err("Empty NAS PDU received, ignore it");
@@ -40,14 +43,18 @@ void NasMm::handleRrcEvent(const NmUeRrcToNas &msg)
             receiveUndecodableMessage(e);
             break;
         }
+        m_receivingRadioEpoch = msg.radioEpoch;
         receiveNasMessage(*nasMessage);
+        m_receivingRadioEpoch = 0;
         break;
     }
     case NmUeRrcToNas::RRC_CONNECTION_RELEASE: {
+        m_connectedRadioEpoch = 0;
         handleRrcConnectionRelease();
         break;
     }
     case NmUeRrcToNas::RADIO_LINK_FAILURE: {
+        m_connectedRadioEpoch = 0;
         handleRadioLinkFailure();
         break;
     }
@@ -64,6 +71,7 @@ void NasMm::handleRrcEvent(const NmUeRrcToNas &msg)
         break;
     }
     case NmUeRrcToNas::RRC_ESTABLISHMENT_FAILURE: {
+        m_connectedRadioEpoch = 0;
         handleRrcEstablishmentFailure();
         break;
     }

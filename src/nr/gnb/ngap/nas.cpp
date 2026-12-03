@@ -61,7 +61,7 @@ int32_t extractSliceInfoAndModifyPdu(OctetString &nasPdu, Logger &logger)
 }
 
 void NgapTask::handleInitialNasTransport(int ueId, OctetString &nasPdu, int64_t rrcEstablishmentCause,
-                                            const std::optional<GutiMobileIdentity> &sTmsi)
+                                            const std::optional<GutiMobileIdentity> &sTmsi, uint64_t epoch)
 {
     int32_t requestedSliceType = extractSliceInfoAndModifyPdu(nasPdu, *m_logger);
 
@@ -78,6 +78,8 @@ void NgapTask::handleInitialNasTransport(int ueId, OctetString &nasPdu, int64_t 
     auto *ueCtx = findUeContext(ueId);
     if (ueCtx == nullptr)
         return;
+
+    ueCtx->radioEpoch = epoch;
 
     // No InitialUEMessage is sent from here on, so the AMF will never ask for this context
     // to be released. Drop it right away, otherwise it lives until the gNB exits and its
@@ -143,8 +145,12 @@ void NgapTask::handleInitialNasTransport(int ueId, OctetString &nasPdu, int64_t 
 
 void NgapTask::deliverDownlinkNas(int ueId, OctetString &&nasPdu)
 {
+    auto *ue = findUeContext(ueId);
+    if (!ue)
+        return;
     auto w = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::NAS_DELIVERY);
     w->ueId = ueId;
+    w->radioEpoch = ue->radioEpoch;
     w->pdu = std::move(nasPdu);
     m_base->rrcTask->push(std::move(w));
 }
@@ -192,8 +198,17 @@ void NgapTask::receiveDownlinkNasTransport(int amfId, ASN_NGAP_DownlinkNASTransp
         return;
 
     auto *ieNasPdu = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_NAS_PDU);
-    if (ieNasPdu)
-        deliverDownlinkNas(ue->ctxId, asn::GetOctetString(ieNasPdu->NAS_PDU));
+    if (!ieNasPdu)
+        return;
+
+    auto nas = asn::GetOctetString(ieNasPdu->NAS_PDU);
+    const auto pending = m_pendingContext.find(ue->ctxId);
+    if (pending == m_pendingContext.end())
+        deliverDownlinkNas(ue->ctxId, std::move(nas));
+    else if (pending->second.downlink.size() < 4 && nas.length() < 8192)
+        pending->second.downlink.push_back(std::move(nas));
+    else
+        sendNasNonDeliveryIndication(ue->ctxId, nas, NgapCause::RadioNetwork_interaction_with_other_procedure);
 }
 
 void NgapTask::receiveRerouteNasRequest(int amfId, ASN_NGAP_RerouteNASRequest *msg)

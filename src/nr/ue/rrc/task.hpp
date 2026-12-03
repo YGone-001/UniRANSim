@@ -67,6 +67,19 @@ class UeRrcTask : public NtsTask
     ASN_RRC_InitialUE_Identity_t m_initialId{};
     OctetString m_initialNasPdu{};
 
+    int m_radioCell{};
+    uint64_t m_nextRadioEpoch{};
+    std::unique_ptr<bearer::Srb> m_srb0;
+    std::unique_ptr<bearer::Srb> m_srb1;
+    bearer::AsKey m_initialAsKey;
+    std::deque<OctetString> m_pendingNas;
+    bearer::Wake m_radioWake;
+    bearer::AsKeyHistory m_initialKeys;
+    std::optional<pdcp::Tick> m_radioDeadline;
+    bool m_radioFailed{};
+    bool m_asActive{};
+    bool m_asRejected{};
+
     friend class UeCmdHandler;
 
   public:
@@ -130,6 +143,12 @@ class UeRrcTask : public NtsTask
     void receiveRrcSetup(int cellId, const ASN_RRC_RRCSetup &msg);
     void receiveRrcReject(int cellId, const ASN_RRC_RRCReject &msg);
     void receiveRrcRelease(const ASN_RRC_RRCRelease &msg);
+
+    void receiveBearer(int cellId, const OctetString &wire);
+    void receiveSrb1(const OctetString &sealed, pdcp::Tick now);
+    void driveBearers();
+    void resetBearers();
+    void sendBearer(rls::BearerFrame &&frame);
 
     /* Failures */
     void declareRadioLinkFailure(rls::ERlfCause cause);

@@ -45,6 +45,8 @@ class Context
     const Protection &protection() const { return m_protection; }
     bool valid() const { return m_valid; }
     void invalidate() noexcept;
+    bool canPromoteTo(const Context &candidate) const noexcept;
+    bool promote(Context &&candidate) noexcept;
 
     // Byte-aligned NEA2 and NIA2. The PDCP caller supplies each protocol-specific range.
     bool cipher(uint32_t count, uint8_t *data, size_t size) const;

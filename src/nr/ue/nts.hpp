@@ -11,6 +11,7 @@
 #include "types.hpp"
 #include "ue.hpp"
 
+#include <nr/common/bearer/srb.hpp>
 #include <utility>
 
 #include <lib/app/cli_base.hpp>
@@ -75,6 +76,8 @@ struct NmUeRrcToNas : NtsMessage
         RRC_FALLBACK_INDICATION,
     } present;
 
+    uint64_t radioEpoch{};
+
     // NAS_DELIVERY
     OctetString nasPdu;
 
@@ -98,6 +101,9 @@ struct NmUeNasToRrc : NtsMessage
         RRC_NOTIFY,
         PERFORM_UAC,
     } present;
+
+    uint64_t radioEpoch{};
+    bearer::AsKey initialAsKey;
 
     // UPLINK_NAS_DELIVERY
     uint32_t pduId{};

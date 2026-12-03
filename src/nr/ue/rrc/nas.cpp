@@ -62,11 +62,16 @@ void UeRrcTask::deliverUplinkNas(uint32_t pduId, OctetString &&nasPdu)
 
 void UeRrcTask::receiveDownlinkInformationTransfer(const ASN_RRC_DLInformationTransfer &msg)
 {
+    if (msg.criticalExtensions.present != ASN_RRC_DLInformationTransfer__criticalExtensions_PR_dlInformationTransfer ||
+        !msg.criticalExtensions.choice.dlInformationTransfer ||
+        !msg.criticalExtensions.choice.dlInformationTransfer->dedicatedNAS_Message)
+        return;
     OctetString nasPdu =
         asn::GetOctetString(*msg.criticalExtensions.choice.dlInformationTransfer->dedicatedNAS_Message);
 
     auto m = std::make_unique<NmUeRrcToNas>(NmUeRrcToNas::NAS_DELIVERY);
     m->nasPdu = std::move(nasPdu);
+    m->radioEpoch = m_srb1 ? m_srb1->epoch() : 0;
     m_base->nasTask->push(std::move(m));
 }
 

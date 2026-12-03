@@ -136,6 +136,7 @@ NgapUeContext *NgapTask::findUeByNgapIdPair(int amfCtxId, const NgapIdPair &idPa
 
 void NgapTask::deleteUeContext(int ueId)
 {
+    m_pendingContext.erase(ueId);
     auto *ue = m_ueCtx[ueId];
     if (ue)
     {

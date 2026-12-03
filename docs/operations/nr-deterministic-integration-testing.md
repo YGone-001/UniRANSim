@@ -43,3 +43,42 @@ See the [verified registration profile](../protocols/nr-registration-pdu-session
 and the [GTP-U lifecycle](../user-plane/nr-gtpu-session-lifecycle.md). Keep the
 runner inside its isolated test environment. It has no dependency on a shared
 EPC or 5GC.
+
+## Opt-in production signaling profile
+
+The same peer and binaries exercise protected signaling with the legacy
+IPv4 user plane. Both peers use `rlsBearerAware: true`. Run either profile
+in an unused output directory.
+
+```bash
+sudo python3 tools/nr-deterministic-integration.py <build-dir> <new-output-dir> --repeat 3
+sudo python3 tools/nr-deterministic-integration.py <build-dir> <new-output-dir> --bearer-aware --repeat 3
+```
+
+The second command checks actual SRB0 TM, SRB1 PDCP/AM and RRC security
+events in both production logs. Initial Context Setup carries the protected
+NAS Registration Accept and requires a valid RRC security transaction.
+The harness independently verifies MAC-I on the unciphered Command/Complete
+and verifies ciphering and MAC-I on consecutive protected DL and UL PDUs.
+
+The blocking Coverage job runs the fault scenarios serially. Pass
+`--bearer-aware --scenario <name> --repeat 1` to select one in a fresh namespace.
+
+| Scenario | Evidence |
+|---|---|
+| `barred` | A fixed SetupRequest through SRB0 reaches the barred gNB and receives the exact TM-carried RRCReject |
+| `loss` | A real segmented SetupComplete loses its first segment; peer STATUS NACK and identical retransmitted PDCP bytes |
+| `mismatch` | Both peers diagnose incompatible transport before connection |
+| `command-mac`, `unsupported-command`, `wrong-key` | UE refuses activation and the core receives Initial Context Setup Failure |
+| `protected-mac` | Active UE drops corrupted protected DCCH; the core sees no NAS Registration Complete |
+| `missing-key`, `capability` | NGAP rejects missing Security Key or unsupported algorithms before committing |
+| `transaction`, `timeout` | Invalid or absent Complete cannot activate the gNB |
+| `release-pending` | UE sees protected RRCRelease; the gNB cleans up when its AM acknowledgement is withheld |
+
+The successful relay scenarios also exercise a wrong bearer, a wrong epoch,
+duplicate and delayed AMD, and a raw dedicated-frame attempt. The bad-command
+scenario keeps a distinct test-owned gNB radio context through primary
+security failure, then checks cleanup, stale-epoch rejection and setup on a newer epoch. The test-only relay and
+core fixture run in fresh private namespaces. The ordinary executables
+contain no fault switch. Logs identify the checked transitions and
+`bearer-wire.json` holds bounded synthetic wire evidence without key material.

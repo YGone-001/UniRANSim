@@ -155,7 +155,7 @@ class N2
         require(setsockopt(fd, IPPROTO_SCTP, SCTP_EVENTS, &events, sizeof(events)) == 0, "SCTP events unavailable");
     }
 
-    void setup() const
+    void setup(bool hold = false) const
     {
         uint16_t stream{};
         auto request = receive(0x00, 21, stream);
@@ -164,6 +164,12 @@ class N2
                     asn::ngap::GetProtocolIe(&msg, ASN_NGAP_ProtocolIE_ID_id_SupportedTAList) &&
                     asn::ngap::GetProtocolIe(&msg, ASN_NGAP_ProtocolIE_ID_id_DefaultPagingDRX),
                 "NG Setup lacks mandatory information");
+        if (hold)
+        {
+            std::cout << "NG-SETUP-HELD" << std::endl;
+            require(std::cin.get() == 'q', "barred-cell fixture did not receive cleanup acknowledgement");
+            return;
+        }
         auto response = makePdu<ASN_NGAP_NGSetupResponse>();
         addIe<ASN_NGAP_AMFName_t>(*response, asn_DEF_ASN_NGAP_AMFName, ASN_NGAP_ProtocolIE_ID_id_AMFName,
             ASN_NGAP_Criticality_reject, [](auto &v) { asn::SetPrintableString(v, "isolated-test-amf"); });
@@ -226,7 +232,9 @@ class N2
         send(pdu, ueStream);
     }
 
-    void initialContext() const;
+    bool waitForUplink(int timeout) const { return readable(fd, timeout); }
+
+    void initialContext(const OctetString &securityKey, const OctetString &nas, const std::string &scenario) const;
     uint32_t sessionSetup(int psi, const OctetString &nas, bool duplicate = false) const;
     void sendSessionRelease(int psi) const;
     void receiveSessionRelease(int psi) const;

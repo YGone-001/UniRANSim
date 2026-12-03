@@ -25,6 +25,7 @@ void GnbRrcTask::handleRlsSapMessage(NmGnbRlsToRrc &msg)
     }
     case NmGnbRlsToRrc::SIGNAL_LOST: {
         handleRadioLinkFailure(msg.ueId);
+        m_radio.erase(msg.ueId);
         break;
     }
     case NmGnbRlsToRrc::UPLINK_RRC: {

@@ -44,6 +44,8 @@ class NasMm
 
     // Procedure management
     ProcControl m_procCtl;
+    uint64_t m_receivingRadioEpoch{};
+    uint64_t m_connectedRadioEpoch{};
     // Most recent registration request
     std::unique_ptr<nas::RegistrationRequest> m_lastRegistrationRequest{};
     // Most recent service request

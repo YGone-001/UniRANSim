@@ -79,6 +79,31 @@ void Context::invalidate() noexcept
     m_valid = false;
 }
 
+bool Context::canPromoteTo(const Context &candidate) const noexcept
+{
+    const auto &identity = candidate.m_identity;
+    return m_valid && candidate.m_valid && m_identity.bearerClass == BearerClass::Signalling &&
+           identity.bearerClass == m_identity.bearerClass && identity.generation == m_identity.generation &&
+           identity.radioBearer == m_identity.radioBearer && identity.direction == m_identity.direction &&
+           candidate.m_protection.integrityActive && !m_protection.cipherActive &&
+           (!m_protection.integrityActive || candidate.m_protection.cipherActive) &&
+           (m_protection.integrity == Algorithm::Null || candidate.m_integrityKey == m_integrityKey) &&
+           (m_protection.cipher == Algorithm::Null || candidate.m_cipherKey == m_cipherKey);
+}
+
+bool Context::promote(Context &&candidate) noexcept
+{
+    if (!canPromoteTo(candidate))
+        return false;
+    m_protection = candidate.m_protection;
+    Wipe(m_cipherKey.data(), m_cipherKey.size());
+    Wipe(m_integrityKey.data(), m_integrityKey.size());
+    m_cipherKey = candidate.m_cipherKey;
+    m_integrityKey = candidate.m_integrityKey;
+    candidate.invalidate();
+    return true;
+}
+
 bool Context::cipher(uint32_t count, uint8_t *data, size_t size) const
 {
     if (!m_valid || !data || !size || size > std::numeric_limits<int>::max() / 8)

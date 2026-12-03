@@ -7,6 +7,7 @@
 //
 
 #include "rls_pdu.hpp"
+#include "bearer_frame.hpp"
 
 #include <utils/constants.hpp>
 
@@ -28,11 +29,15 @@ void EncodeRlsMessage(const RlsMessage &msg, OctetString &stream)
         stream.appendOctet4(m.simPos.x);
         stream.appendOctet4(m.simPos.y);
         stream.appendOctet4(m.simPos.z);
+        if (m.bearerProfile)
+            stream.appendOctet(m.bearerProfile);
     }
     else if (msg.msgType == EMessageType::HEARTBEAT_ACK)
     {
         auto &m = (const RlsHeartBeatAck &)msg;
         stream.appendOctet4(m.dbm);
+        if (m.bearerProfile)
+            stream.appendOctet(m.bearerProfile);
     }
     else if (msg.msgType == EMessageType::PDU_TRANSMISSION)
     {
@@ -87,6 +92,10 @@ std::unique_ptr<RlsMessage> DecodeRlsMessage(const OctetView &stream)
         res->simPos.x = stream.read4I();
         res->simPos.y = stream.read4I();
         res->simPos.z = stream.read4I();
+        if (stream.remainingSize() > 1)
+            return nullptr;
+        if (stream.remainingSize() == 1)
+            res->bearerProfile = stream.read();
         return res;
     }
     else if (msgType == EMessageType::HEARTBEAT_ACK)
@@ -96,6 +105,10 @@ std::unique_ptr<RlsMessage> DecodeRlsMessage(const OctetView &stream)
             return nullptr;
         auto res = std::make_unique<RlsHeartBeatAck>(sti);
         res->dbm = stream.read4I();
+        if (stream.remainingSize() > 1)
+            return nullptr;
+        if (stream.remainingSize() == 1)
+            res->bearerProfile = stream.read();
         return res;
     }
     else if (msgType == EMessageType::PDU_TRANSMISSION)
@@ -107,7 +120,8 @@ std::unique_ptr<RlsMessage> DecodeRlsMessage(const OctetView &stream)
         auto res = std::make_unique<RlsPduTransmission>(sti);
         auto rawPduType = static_cast<uint8_t>(stream.read());
         if (rawPduType != static_cast<uint8_t>(EPduType::RRC) &&
-            rawPduType != static_cast<uint8_t>(EPduType::DATA))
+            rawPduType != static_cast<uint8_t>(EPduType::DATA) &&
+            rawPduType != static_cast<uint8_t>(EPduType::BEARER))
             return nullptr;
         res->pduType = static_cast<EPduType>(rawPduType);
 
@@ -120,6 +134,10 @@ std::unique_ptr<RlsMessage> DecodeRlsMessage(const OctetView &stream)
         if (stream.remainingSize() < pduLength)
             return nullptr;
 
+        if (res->pduType == EPduType::BEARER &&
+            (res->pduId || res->payload || pduLength != stream.remainingSize() ||
+             pduLength > BearerHeaderSize + BearerGrantLimit))
+            return nullptr;
         res->pdu = stream.readOctetString(static_cast<int>(pduLength));
         return res;
     }

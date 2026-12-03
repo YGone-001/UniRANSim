@@ -41,6 +41,12 @@ namespace nr::gnb
 
 void GnbRrcTask::handleDownlinkNasDelivery(int ueId, const OctetString &nasPdu)
 {
+    if (m_config->rlsBearerAware)
+    {
+        auto it = m_radio.find(ueId);
+        if (it == m_radio.end() || !it->second.established || it->second.releasing || it->second.securityTransaction)
+            return;
+    }
     auto *pdu = asn::New<ASN_RRC_DL_DCCH_Message>();
     pdu->message.present = ASN_RRC_DL_DCCH_MessageType_PR_c1;
     pdu->message.choice.c1 =
@@ -62,13 +68,18 @@ void GnbRrcTask::deliverUplinkNas(int ueId, OctetString &&nasPdu)
 {
     auto w = std::make_unique<NmGnbRrcToNgap>(NmGnbRrcToNgap::UPLINK_NAS_DELIVERY);
     w->ueId = ueId;
+    if (m_config->rlsBearerAware)
+        w->radioEpoch = m_radio.at(ueId).lastEpoch;
     w->pdu = std::move(nasPdu);
     m_base->ngapTask->push(std::move(w));
 }
 
 void GnbRrcTask::receiveUplinkInformationTransfer(int ueId, const ASN_RRC_ULInformationTransfer &msg)
 {
-    if (msg.criticalExtensions.present == ASN_RRC_ULInformationTransfer__criticalExtensions_PR_ulInformationTransfer)
+    if (msg.criticalExtensions.present == ASN_RRC_ULInformationTransfer__criticalExtensions_PR_ulInformationTransfer &&
+        msg.criticalExtensions.choice.ulInformationTransfer &&
+        msg.criticalExtensions.choice.ulInformationTransfer->dedicatedNAS_Message &&
+        (!m_config->rlsBearerAware || m_radio.at(ueId).established))
         deliverUplinkNas(
             ueId, asn::GetOctetString(*msg.criticalExtensions.choice.ulInformationTransfer->dedicatedNAS_Message));
 }
@@ -76,6 +87,20 @@ void GnbRrcTask::receiveUplinkInformationTransfer(int ueId, const ASN_RRC_ULInfo
 void GnbRrcTask::releaseConnection(int ueId)
 {
     m_logger->info("Releasing RRC connection for UE[%d]", ueId);
+
+    if (m_config->rlsBearerAware)
+    {
+        auto it = m_radio.find(ueId);
+        if (it == m_radio.end() || !it->second.srb1 || it->second.releasing)
+            return;
+        if (it->second.securityTransaction)
+        {
+            closeBearer(ueId);
+            return;
+        }
+        it->second.releasing = true;
+        it->second.deadline = bearer::Now() + 1500;
+    }
 
     // Send RRC Release message
     auto *pdu = asn::New<ASN_RRC_DL_DCCH_Message>();
@@ -90,19 +115,39 @@ void GnbRrcTask::releaseConnection(int ueId)
     sendRrcMessage(ueId, pdu);
     asn::Free(asn_DEF_ASN_RRC_DL_DCCH_Message, pdu);
 
-    // Delete UE RRC context
-    m_ueCtx.erase(ueId);
+    if (!m_config->rlsBearerAware)
+        m_ueCtx.erase(ueId);
 }
 
 void GnbRrcTask::handleRadioLinkFailure(int ueId)
 {
+    if (m_config->rlsBearerAware)
+    {
+        const auto it = m_radio.find(ueId);
+        if (it == m_radio.end() || !it->second.srb1)
+            return;
+        if (it->second.securityTransaction)
+        {
+            finishSecurity(ueId, it->second.lastEpoch, it->second.securityTransaction, false);
+            closeBearer(ueId);
+            return;
+        }
+        if (it->second.releasing)
+        {
+            closeBearer(ueId);
+            return;
+        }
+    }
     // Notify NGAP task
     auto w = std::make_unique<NmGnbRrcToNgap>(NmGnbRrcToNgap::RADIO_LINK_FAILURE);
     w->ueId = ueId;
+    if (m_config->rlsBearerAware)
+        w->radioEpoch = m_radio.at(ueId).lastEpoch;
     m_base->ngapTask->push(std::move(w));
-
-    // Delete UE RRC context
-    m_ueCtx.erase(ueId);
+    if (m_config->rlsBearerAware)
+        closeBearer(ueId);
+    else
+        m_ueCtx.erase(ueId);
 }
 
 void GnbRrcTask::handlePaging(const asn::Unique<ASN_NGAP_FiveG_S_TMSI> &tmsi,

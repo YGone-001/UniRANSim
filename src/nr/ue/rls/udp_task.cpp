@@ -7,6 +7,7 @@
 //
 
 #include "udp_task.hpp"
+#include <lib/rls/bearer_frame.hpp>
 
 #include <algorithm>
 #include <cstdint>
@@ -28,7 +29,7 @@ namespace nr::ue
 {
 
 RlsUdpTask::RlsUdpTask(TaskBase *base, RlsSharedContext *shCtx, const std::vector<std::string> &searchSpace)
-    : m_server{}, m_ctlTask{}, m_shCtx{shCtx}, m_searchSpace{}, m_cells{}, m_cellIdToSti{}, m_lastLoop{},
+    : m_bearerProfile(base->config->rlsBearerAware ? rls::BearerProfileVersion : 0), m_server{}, m_ctlTask{}, m_shCtx{shCtx}, m_searchSpace{}, m_cells{}, m_cellIdToSti{}, m_lastLoop{},
       m_cellIdCounter{}
 {
     m_logger = base->logBase->makeUniqueLogger(base->config->getLoggerPrefix() + "rls-udp");
@@ -101,6 +102,16 @@ void RlsUdpTask::receiveRlsPdu(const InetAddress &addr, std::unique_ptr<rls::Rls
             m_logger->warn("Ignoring a heartbeat ack from %s, which is not in gnbSearchList", addr.toString().c_str());
             return;
         }
+
+        const auto &ack = static_cast<const rls::RlsHeartBeatAck &>(*msg);
+        if (ack.bearerProfile != m_bearerProfile)
+        {
+            m_logger->warn("NR RLS profile mismatch local=%u peer=%u", m_bearerProfile, ack.bearerProfile);
+            return;
+        }
+        const auto associated = m_cells.find(msg->sti);
+        if (m_bearerProfile && associated != m_cells.end() && associated->second.address != addr)
+            return;
 
         if (!m_cells.count(msg->sti))
         {
@@ -178,6 +189,7 @@ void RlsUdpTask::heartbeatCycle(uint64_t time, const Vector3 &simPos)
     {
         rls::RlsHeartBeat msg{m_shCtx->sti};
         msg.simPos = simPos;
+        msg.bearerProfile = m_bearerProfile;
         sendRlsPdu(addr, msg);
     }
 }

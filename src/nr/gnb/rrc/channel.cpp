@@ -21,6 +21,9 @@ void GnbRrcTask::handleUplinkRrc(int ueId, rrc::RrcChannel channel, const OctetS
 {
     switch (channel)
     {
+    case rrc::RrcChannel::SIMULATED_BEARER:
+        receiveBearer(ueId, rrcPdu);
+        break;
     case rrc::RrcChannel::BCCH_BCH: {
         auto *pdu = rrc::encode::Decode<ASN_RRC_BCCH_BCH_Message>(asn_DEF_ASN_RRC_BCCH_BCH_Message, rrcPdu);
         if (pdu == nullptr)
@@ -106,6 +109,19 @@ void GnbRrcTask::sendRrcMessage(int ueId, ASN_RRC_DL_CCCH_Message *msg)
         return;
     }
 
+    if (m_config->rlsBearerAware)
+    {
+        auto found = m_radio.find(ueId);
+        if (found == m_radio.end() || !found->second.srb0 || !found->second.srb0->submit(pdu))
+        {
+            m_logger->warn("NR signalling bearer admission failed for UE[%d]", ueId);
+            handleRadioLinkFailure(ueId);
+            return;
+        }
+        driveBearer(ueId);
+        return;
+    }
+
     auto w = std::make_unique<NmGnbRrcToRls>(NmGnbRrcToRls::RRC_PDU_DELIVERY);
     w->ueId = ueId;
     w->channel = rrc::RrcChannel::DL_CCCH;
@@ -119,6 +135,19 @@ void GnbRrcTask::sendRrcMessage(int ueId, ASN_RRC_DL_DCCH_Message *msg)
     if (pdu.length() == 0)
     {
         m_logger->err("RRC DL-DCCH encoding failed.");
+        return;
+    }
+
+    if (m_config->rlsBearerAware)
+    {
+        auto found = m_radio.find(ueId);
+        if (found == m_radio.end() || !found->second.srb1 || !found->second.srb1->submit(pdu))
+        {
+            m_logger->warn("NR signalling bearer admission failed for UE[%d]", ueId);
+            handleRadioLinkFailure(ueId);
+            return;
+        }
+        driveBearer(ueId);
         return;
     }
 

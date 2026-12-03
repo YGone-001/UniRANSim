@@ -24,7 +24,7 @@ namespace nr::gnb
 {
 
 RlsControlTask::RlsControlTask(TaskBase *base, uint64_t sti)
-    : m_sti{sti}, m_mainTask{}, m_udpTask{}, m_pduMap{}, m_pendingAck{}
+    : m_bearerAware(base->config->rlsBearerAware), m_sti{sti}, m_mainTask{}, m_udpTask{}, m_pduMap{}, m_pendingAck{}
 {
     m_logger = base->logBase->makeUniqueLogger("rls-ctl");
 }
@@ -134,9 +134,16 @@ void RlsControlTask::handleRlsMessage(int ueId, rls::RlsMessage &msg)
             w->data = std::move(m.pdu);
             m_mainTask->push(std::move(w));
         }
-        else if (m.pduType == rls::EPduType::RRC)
+        else if (m.pduType == rls::EPduType::BEARER || m.pduType == rls::EPduType::RRC)
         {
-            if (m.payload > static_cast<uint32_t>(rrc::RrcChannel::UL_DCCH))
+            const bool bearer = m.pduType == rls::EPduType::BEARER;
+            const auto channel = bearer ? rrc::RrcChannel::SIMULATED_BEARER : static_cast<rrc::RrcChannel>(m.payload);
+            if (bearer != m_bearerAware)
+            {
+                m_logger->warn("NR RLS dedicated frame rejected for configured radio profile");
+                return;
+            }
+            if (!bearer && m.payload > static_cast<uint32_t>(rrc::RrcChannel::UL_DCCH))
             {
                 m_logger->err("Invalid RRC channel value: %d", m.payload);
                 return;
@@ -144,7 +151,7 @@ void RlsControlTask::handleRlsMessage(int ueId, rls::RlsMessage &msg)
 
             auto w = std::make_unique<NmGnbRlsToRls>(NmGnbRlsToRls::UPLINK_RRC);
             w->ueId = ueId;
-            w->rrcChannel = static_cast<rrc::RrcChannel>(m.payload);
+            w->rrcChannel = channel;
             w->data = std::move(m.pdu);
             m_mainTask->push(std::move(w));
         }
@@ -167,6 +174,17 @@ void RlsControlTask::handleDownlinkRrcDelivery(int ueId, uint32_t pduId, rrc::Rr
         throw std::runtime_error("");
     }
 
+    if (channel == rrc::RrcChannel::SIMULATED_BEARER)
+    {
+        if (m_bearerAware && ueId > 0)
+        {
+            rls::RlsPduTransmission frame{m_sti};
+            frame.pduType = rls::EPduType::BEARER;
+            frame.pdu = std::move(data);
+            m_udpTask->send(ueId, frame);
+        }
+        return;
+    }
     if (pduId != 0)
     {
         if (m_pduMap.count(pduId))

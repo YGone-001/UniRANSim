@@ -139,6 +139,7 @@ add_library(nr-rls
     rls/rls_base.cpp
     rls/rls_base.hpp
     rls/rls_pdu.cpp
+    rls/bearer_frame.cpp
     rls/rls_pdu.hpp
 )
 target_compile_options(nr-rls PRIVATE -Wall -Wextra -pedantic -Wno-unused-parameter)

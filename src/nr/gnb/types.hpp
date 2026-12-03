@@ -128,6 +128,9 @@ struct NgapUeContext
 {
     const int ctxId{};
 
+    uint64_t radioEpoch{};
+    bool asSecured{};
+
     int64_t amfUeNgapId = -1; // -1 if not assigned
     int64_t ranUeNgapId{};
     int associatedAmfId{};
@@ -319,6 +322,7 @@ inline bool IsNtn(ECellAccessType type)
 
 struct GnbConfig
 {
+    bool rlsBearerAware{};
     /* Read from config file */
     int64_t nci{};     // 36-bit
     int gnbIdLength{}; // 22..32 bit

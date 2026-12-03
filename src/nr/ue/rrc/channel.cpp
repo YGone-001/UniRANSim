@@ -77,6 +77,9 @@ void UeRrcTask::handleDownlinkRrc(int cellId, rrc::RrcChannel channel, const Oct
         }
         break;
     }
+    case rrc::RrcChannel::SIMULATED_BEARER:
+        receiveBearer(cellId, rrcPdu);
+        break;
     case rrc::RrcChannel::UL_CCCH:
     case rrc::RrcChannel::UL_CCCH1:
     case rrc::RrcChannel::UL_DCCH:
@@ -90,6 +93,13 @@ void UeRrcTask::sendRrcMessage(int cellId, ASN_RRC_UL_CCCH_Message *msg)
     if (pdu.length() == 0)
     {
         m_logger->err("RRC UL-CCCH encoding failed.");
+        return;
+    }
+
+    if (m_base->config->rlsBearerAware)
+    {
+        m_radioFailed = !m_srb0 || !m_srb0->submit(pdu);
+        driveBearers();
         return;
     }
 
@@ -109,6 +119,9 @@ void UeRrcTask::sendRrcMessage(int cellId, ASN_RRC_UL_CCCH1_Message *msg)
         return;
     }
 
+    if (m_base->config->rlsBearerAware)
+        return;
+
     auto m = std::make_unique<NmUeRrcToRls>(NmUeRrcToRls::RRC_PDU_DELIVERY);
     m->cellId = cellId;
     m->channel = rrc::RrcChannel::UL_CCCH1;
@@ -122,6 +135,13 @@ void UeRrcTask::sendRrcMessage(ASN_RRC_UL_DCCH_Message *msg)
     if (pdu.length() == 0)
     {
         m_logger->err("RRC UL-DCCH encoding failed.");
+        return;
+    }
+
+    if (m_base->config->rlsBearerAware)
+    {
+        m_radioFailed = !m_srb1 || !m_srb1->submit(pdu);
+        driveBearers();
         return;
     }
 

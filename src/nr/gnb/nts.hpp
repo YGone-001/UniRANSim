@@ -18,6 +18,7 @@
 #include <lib/rls/rls_base.hpp>
 #include <lib/rrc/rrc.hpp>
 #include <lib/sctp/sctp.hpp>
+#include <nr/common/bearer/srb.hpp>
 #include <utils/network.hpp>
 #include <utils/nts.hpp>
 #include <utils/octet_string.hpp>
@@ -168,11 +169,15 @@ struct NmGnbNgapToRrc : NtsMessage
         NAS_DELIVERY,
         AN_RELEASE,
         PAGING,
+        ACTIVATE_SECURITY,
     } present;
 
     // NAS_DELIVERY
     // AN_RELEASE
     int ueId{};
+    uint64_t radioEpoch{};
+    uint64_t transaction{};
+    bearer::AsKey initialAsKey;
 
     // NAS_DELIVERY
     OctetString pdu{};
@@ -192,13 +197,17 @@ struct NmGnbRrcToNgap : NtsMessage
     {
         INITIAL_NAS_DELIVERY,
         UPLINK_NAS_DELIVERY,
-        RADIO_LINK_FAILURE
+        RADIO_LINK_FAILURE,
+        SECURITY_RESULT
     } present;
 
     // INITIAL_NAS_DELIVERY
     // UPLINK_NAS_DELIVERY
     // RADIO_LINK_FAILURE
     int ueId{};
+    uint64_t radioEpoch{};
+    uint64_t transaction{};
+    bool securityAccepted{};
 
     // INITIAL_NAS_DELIVERY
     // UPLINK_NAS_DELIVERY
