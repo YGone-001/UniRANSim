@@ -43,7 +43,7 @@ class UeAppTask : public NtsTask
 
   private:
     void receiveStatusUpdate(NmUeStatusUpdate &msg);
-    void setupTunInterface(const PduSession *pduSession);
+    void setupTunInterface(const NmUeStatusUpdate &session);
 };
 
 } // namespace nr::ue

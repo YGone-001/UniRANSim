@@ -340,11 +340,13 @@ struct NmUeStatusUpdate : NtsMessage
 
     const int what{};
 
-    // SESSION_ESTABLISHMENT
-    PduSession *pduSession{};
-
-    // SESSION_RELEASE
+    // SESSION_ESTABLISHMENT / SESSION_RELEASE
     int psi{};
+
+    // SESSION_ESTABLISHMENT
+    nas::EPduSessionType sessionType{};
+    std::optional<std::string> apn{};
+    std::optional<nas::IEPduAddress> pduAddress{};
 
     // CM_STATE
     ECmState cmState{};

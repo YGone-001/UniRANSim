@@ -195,7 +195,12 @@ void NasSm::finishEstablishment(const nas::PduSessionEstablishmentAccept &msg)
         pduSession->pduAddress = {};
 
     auto statusUpdate = std::make_unique<NmUeStatusUpdate>(NmUeStatusUpdate::SESSION_ESTABLISHMENT);
-    statusUpdate->pduSession = pduSession;
+    // The application processes this after the NAS task can release and reuse the session.
+    statusUpdate->psi = pduSession->psi;
+    statusUpdate->sessionType = pduSession->sessionType;
+    statusUpdate->apn = pduSession->apn;
+    if (pduSession->pduAddress)
+        statusUpdate->pduAddress = nas::utils::DeepCopyIe(*pduSession->pduAddress);
     m_base->appTask->push(std::move(statusUpdate));
 
     m_logger->info("PDU Session establishment is successful PSI[%d]", pduSession->psi);

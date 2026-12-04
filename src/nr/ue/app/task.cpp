@@ -24,14 +24,14 @@ static constexpr const int SWITCH_OFF_DELAY = 500;
 // and an unsafe part is refused rather than rewritten: turning something like 'p6ns7/x' into
 // 'p6ns7-x' would silently name a different namespace that may already exist and belong to
 // someone else, which is exactly how a preserved laboratory namespace gets deleted.
-static bool BuildNamespaceName(const nr::ue::UeConfig &config, const nr::ue::PduSession &pduSession,
+static bool BuildNamespaceName(const nr::ue::UeConfig &config, int psi, const std::string &apn,
                                std::string &nsName, std::string &error)
 {
     // The prefix is bounded by the configuration parser, and the identity is never empty: a
     // parsed SUPI is 4 to 15 digits, and the fallback node name is a literal.
     nsName = platform::tun::ComposeNamespaceName(config.nsNamePrefix.value_or(cons::TunNamePrefix),
                                                config.supi.has_value() ? config.supi->value : config.getNodeName(),
-                                               pduSession.apn.value_or("default"), pduSession.psi, error);
+                                               apn, psi, error);
     return !nsName.empty();
 }
 
@@ -137,9 +137,7 @@ void UeAppTask::receiveStatusUpdate(NmUeStatusUpdate &msg)
 {
     if (msg.what == NmUeStatusUpdate::SESSION_ESTABLISHMENT)
     {
-        auto *session = msg.pduSession;
-
-        setupTunInterface(session);
+        setupTunInterface(msg);
         return;
     }
 
@@ -152,6 +150,7 @@ void UeAppTask::receiveStatusUpdate(NmUeStatusUpdate &msg)
             m_tunTasks[msg.psi] = nullptr;
         }
 
+        m_logger->debug("NR UE session release applied PSI=%d", msg.psi);
         return;
     }
 
@@ -162,7 +161,7 @@ void UeAppTask::receiveStatusUpdate(NmUeStatusUpdate &msg)
     }
 }
 
-void UeAppTask::setupTunInterface(const PduSession *pduSession)
+void UeAppTask::setupTunInterface(const NmUeStatusUpdate &session)
 {
     if (!utils::IsRoot())
     {
@@ -170,20 +169,20 @@ void UeAppTask::setupTunInterface(const PduSession *pduSession)
         return;
     }
 
-    if (!pduSession->pduAddress.has_value())
+    if (!session.pduAddress.has_value())
     {
         m_logger->err("Connection could not setup. PDU address is missing.");
         return;
     }
 
-    if (pduSession->pduAddress->sessionType != nas::EPduSessionType::IPV4 ||
-        pduSession->sessionType != nas::EPduSessionType::IPV4)
+    if (session.pduAddress->sessionType != nas::EPduSessionType::IPV4 ||
+        session.sessionType != nas::EPduSessionType::IPV4)
     {
         m_logger->err("Connection could not setup. PDU session type is not supported.");
         return;
     }
 
-    int psi = pduSession->psi;
+    int psi = session.psi;
     if (psi == 0 || psi > 15)
     {
         m_logger->err("Connection could not setup. Invalid PSI.");
@@ -207,7 +206,7 @@ void UeAppTask::setupTunInterface(const PduSession *pduSession)
     if (m_base->config->useNamespace)
     {
         std::string nameError;
-        if (!BuildNamespaceName(*m_base->config, *pduSession, nsName, nameError))
+        if (!BuildNamespaceName(*m_base->config, psi, session.apn.value_or("default"), nsName, nameError))
         {
             m_logger->err("Connection could not setup. %s.", nameError.c_str());
             return;
@@ -221,7 +220,7 @@ void UeAppTask::setupTunInterface(const PduSession *pduSession)
         return;
     }
 
-    std::string ipAddress = utils::OctetStringToIp(pduSession->pduAddress->pduAddressInformation);
+    std::string ipAddress = utils::OctetStringToIp(session.pduAddress->pduAddressInformation);
 
     bool r = tun::TunConfigure(allocatedName, ipAddress, requestedNetmask, cons::TunMtu, nsName,
                                m_base->config->useNamespace, m_base->config->configureRouting, error);
@@ -244,10 +243,10 @@ void UeAppTask::setupTunInterface(const PduSession *pduSession)
     if (m_base->config->useNamespace)
         m_logger->info(
             "Connection setup for PDU session[%d] is successful, TUN interface[%s, %s] is up in namespace[%s].",
-            pduSession->psi, allocatedName.c_str(), ipAddress.c_str(), nsName.c_str());
+            session.psi, allocatedName.c_str(), ipAddress.c_str(), nsName.c_str());
     else
         m_logger->info("Connection setup for PDU session[%d] is successful, TUN interface[%s, %s] is up.",
-                       pduSession->psi, allocatedName.c_str(), ipAddress.c_str());
+                       session.psi, allocatedName.c_str(), ipAddress.c_str());
 }
 
 } // namespace nr::ue

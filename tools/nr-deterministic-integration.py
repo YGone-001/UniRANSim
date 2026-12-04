@@ -159,6 +159,13 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             wait_for(peer, peer_log, "NR-DRB-FAILED-SETUP-CLEANED", 15)
             if scenario == "drb-release-config":
                 wait_for(gnb, gnb_log, "UE Context Release Command received", 5)
+                # The same RLC delivery can reach NAS as configuration followed by release.
+                # The UE application drains its queue independently of NGAP completion.
+                wait_for(ue, ue_log, "NR UE session release applied PSI=1", 5)
+                for line in read_log(ue_log).splitlines():
+                    if ("Connection setup for PDU session[1] is successful" in line and
+                            ", 10.70.1.2]" not in line):
+                        raise RuntimeError("released PSI used an address other than its accepted NAS address")
             else:
                 wait_for(gnb, gnb_log, "NR DRB RRCReconfiguration timed out", 5)
             wait_for(gnb, gnb_log, "NR signalling bearer resources cleared", 5)
