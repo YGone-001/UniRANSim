@@ -111,3 +111,6 @@ admission point, recovery after a real STATUS, a contiguous PDCP COUNT
 sequence and exact post-recovery TUN/N3 delivery. The oversized probes fail
 the fixture session's AMBR and do not reach N3. The controlled burst is
 an admission case with no performance measurement.
+
+Real Open5GS qualification is a separate [operations procedure](nr-open5gs-interoperability.md)
+with its own authorized topology and wire evidence.

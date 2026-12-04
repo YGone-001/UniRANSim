@@ -194,6 +194,24 @@ code.
   traffic, independent OpenSSL verification, and cleanup. See
   `docs/user-plane/nr-protected-user-plane.md`.
 
+## Real NR Open5GS qualification
+
+- Real-core network and database mutations require separate explicit
+  owner authorization. Prefer test-owned namespaces, a separate
+  MongoDB instance and one synthetic subscriber. Access to a shared
+  service requires authorization for the designated subscriber and
+  traffic. Administrative database writes and network function changes
+  require separate approval. Distinguish source revisions from binary
+  and process provenance.
+- Check resource headroom, swap and PSI and preserve the 512 MiB
+  MemAvailable hard floor. Verify PID, start time and namespace before
+  test-owned process cleanup.
+- Validate the complete setup batch before spending DRB IDs 1–29.
+  Refused batches spend none. Once issued, an ID stays spent for its AS
+  context even if radio configuration subsequently fails.
+- Require actual N2, N3, N4 and N6 evidence for each real-core status.
+  See `docs/operations/nr-open5gs-interoperability.md`.
+
 ## GTP-U receive path
 
 `S1uEndpoint::handleDatagram` is a safety boundary.

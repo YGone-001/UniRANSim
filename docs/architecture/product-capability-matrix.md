@@ -25,6 +25,7 @@ support.
 | `ACCEPTED` | Fully accepted for the stated scope on the audited baseline. |
 | `DEFERRED` | Intentionally postponed by engineering/authorization policy. |
 | `BLOCKED` | Blocked by host co-tenancy, core-network limits, or missing authorization. |
+| `BLOCKED_CORE_COMPATIBILITY` | The observed core behavior prevents the selected profile from proceeding. |
 | `NOT_ESTABLISHED` | Claimed or inherited externally without UniRANSim acceptance evidence on this tree. |
 
 ## 2. Architecture closure summary
@@ -83,10 +84,10 @@ current UniRANSim verification evidence.
 
 | Capability | State | Source & Production Path | Tests & Evidence | Known Limitations |
 |---|---|---|---|---|
-| SCTP & NG Setup / Error / Overload / AMF Config | `MULTIPROCESS_VERIFIED` (SCTP and NG Setup) | `src/nr/gnb/sctp/task.cpp`, `ngap/{interface,transport}.cpp` | Real SCTP, PPID and NG Setup in the deterministic peer profile | Error/Overload/AMF Config outside the verified profile. AMF TNL and NG Reset recovery remain partial |
+| SCTP & NG Setup / Error / Overload / AMF Config | `MULTIPROCESS_VERIFIED` (SCTP and NG Setup) | `src/nr/gnb/sctp/task.cpp`, `ngap/{interface,transport}.cpp` | NG Setup verified in both the deterministic profile and the authorized real core | Error/Overload/AMF Config outside the verified profile. AMF TNL and NG Reset recovery remain partial |
 | Initial UE Message & `extractSliceInfoAndModifyPdu` | `DETERMINISTICALLY_VERIFIED` & `MULTIPROCESS_VERIFIED` | `src/nr/gnb/ngap/nas.cpp` → `nr-nas` | `test/nr/gnb/nas.cpp`, registration over production RRC/N2 | Only removes Requested NSSAI in a plain Registration Request. Preserves other bytes and passes through protected NAS |
 | Initial Context Setup & UE Context Mod / Release | `MULTIPROCESS_VERIFIED` (setup and release) | `src/nr/gnb/ngap/context.cpp` | Production N2 setup with UE-AMBR and UE Context Release ending in RRC Release | UE Context Modification outside the fixture profile |
-| PDU Session Resource Setup / Release | `MULTIPROCESS_VERIFIED` (IPv4) | `src/nr/gnb/ngap/session.cpp` | Two simultaneous PSIs, duplicate PSI refusal, and independent releases | PDU Session Resource Modify is `NOT_IMPLEMENTED` |
+| PDU Session Resource Setup / Release | `MULTIPROCESS_VERIFIED` (IPv4) | `src/nr/gnb/ngap/session.cpp` | Two PSIs and independent release in the fixture. Real standalone single-session setup and release on legacy and SRB-aware. | PDU Session Resource Modify is `NOT_IMPLEMENTED` |
 | NGAP Paging | `DETERMINISTICALLY_VERIFIED` (dispatch and identity encoding) | `src/nr/gnb/ngap/radio.cpp`, `rrc/handler.cpp` | Actual SCTP Paging on stream zero and `test/nr/gnb/rrc.cpp` PCCH check | Paging-triggered UE service restoration is outside the scenario |
 | N2 Handover, Path Switch, Multi-gNB | `NOT_IMPLEMENTED` | None (procedure codes in `transport.cpp` dispatch table only) | None | No N2 handover or Xn/Path Switch state machine |
 
@@ -94,7 +95,7 @@ current UniRANSim verification evidence.
 
 | Capability | State | Source & Production Path | Tests & Evidence | Known Limitations |
 |---|---|---|---|---|
-| 5GMM Registration (Initial, Mobility, Periodic), Deregistration, Service Request, Config Update, Identity | `MULTIPROCESS_VERIFIED` (initial registration), `DETERMINISTICALLY_VERIFIED` (UE NAS subset) | `src/nr/ue/nas/mm/` → `nr-nas` | Protected Registration Accept and Complete in the deterministic production profile | Other 5GMM procedures have narrower evidence. Real 5GC interoperability is unverified |
+| 5GMM Registration (Initial, Mobility, Periodic), Deregistration, Service Request, Config Update, Identity | `MULTIPROCESS_VERIFIED` (initial registration), `DETERMINISTICALLY_VERIFIED` (UE NAS subset) | `src/nr/ue/nas/mm/` → `nr-nas` | Protected Registration Accept and Complete in the deterministic production profile | Other 5GMM procedures have narrower evidence. Native initial registration and deregistration are verified against the authorized real core |
 | 5G-AKA, EAP-AKA', SUCI (Profile B ECIES), 5GS NAS Security | `MULTIPROCESS_VERIFIED` (5G-AKA with NIA2/NEA2), `DETERMINISTICALLY_VERIFIED` (UE NAS/codec subset) | `src/nr/ue/nas/mm/{auth,security,ecies_profile_b}.cpp` → `common-crypto` | Verified RES*, MAC, COUNT and protected registration. Unit coverage for Profile B and EAP-AKA' | The production fixture uses null-scheme SUCI and synthetic credentials |
 | 5GSM PDU Session Establishment / Modification / Release | `MULTIPROCESS_VERIFIED` (IPv4 setup and release), `DETERMINISTICALLY_VERIFIED` (NAS transport subset) | `src/nr/ue/nas/sm/` | Actual establishment/accept and release/complete for both sessions. `test/ue/nas/sm/transport.cpp` | IPv4 runtime only. Modification is outside the fixture profile |
 
@@ -107,8 +108,8 @@ current UniRANSim verification evidence.
 | **NR PDCP engine (TS 38.323)** | **`DETERMINISTICALLY_VERIFIED`** | Isolated SRB12, DRB12 and DRB18, ordered receive, COUNT and t-Reordering | Fixed header/protected wire vectors, bounds and logical-time tests in `test/nr/pdcp/` | Production SRB1 uses PDCP12. The full bearer-aware profile uses protected DRB12 with a configured clear SDAP octet. |
 | **NR AS security foundation (TS 33.501)** | **`DETERMINISTICALLY_VERIFIED`** | Initial 3GPP K_gNB and RRC/UP keys; NEA2/NIA2 | Independent HMAC/OpenSSL and standards vectors | Production SRB1 activates NEA2/NIA2 through RRC |
 | **NR PDCP/RLC bearer composition** | **`DETERMINISTICALLY_VERIFIED`** | SRB12/AM12, DRB12/AM12, DRB18/AM18, DRB12/UM6 | Protected payload, AM retransmission, UM gaps, backpressure and generation-fenced replacement | No production bearer transport or real 5GC claim |
-| **NR SRB0, SRB1 and RRC AS activation** | **`MULTIPROCESS_VERIFIED`** | Opt-in RLS bearer profile, TM for SRB0 and PDCP12/AM12 for SRB1 | Production Setup, SecurityModeCommand/Complete, protected DCCH, independent wire oracle and fault scenarios | Signaling works in RLS profiles 1 and 2. Real 5GC is `NOT_ESTABLISHED`. |
-| **Protected NR user plane** | `MULTIPROCESS_VERIFIED` (full bearer-aware only) | Protected RRC-configured default SDAP flow per IPv4 session, DRB12, AM12 and NEA2/NIA2 | Real TUN/N3 exact packets, independent CTR/CMAC verification, single-session release, old TEID/generation refusal and recreation | Simulated RLS and synthetic core peers. Real 5GC interoperability is `NOT_ESTABLISHED`. |
+| **NR SRB0, SRB1 and RRC AS activation** | **`MULTIPROCESS_VERIFIED`** | Opt-in RLS bearer profile, TM for SRB0 and PDCP12/AM12 for SRB1 | Production Setup, SecurityModeCommand/Complete, protected DCCH, independent wire oracle and fault scenarios | Real 5GC signaling was exercised in profiles 1 and 2. Full-profile UP acceptance remains blocked. |
+| **Protected NR user plane** | `MULTIPROCESS_VERIFIED` (full bearer-aware only) | Protected RRC-configured default SDAP flow per IPv4 session, DRB12, AM12 and NEA2/NIA2 | Real TUN/N3 exact packets, independent CTR/CMAC verification, single-session release, old TEID/generation refusal and recreation | Protected forwarding is verified with synthetic core peers. Real full-profile traffic is blocked by SMF UP protection policy. |
 | **Legacy and SRB-aware NR user plane** | `MULTIPROCESS_VERIFIED` (isolated IPv4) | **Uplink**: `nr::ue::TunTask::ReceiverThread` -> `UeAppTask` -> `NasSm::handleUplinkDataRequest` -> `nr::ue::RlsControlTask::handleUplinkDataDelivery` (`rls::EPduType::DATA`, `payload=psi`, `pduId=0` raw IPv4 over UDP) -> `nr::gnb::RlsControlTask` -> `GtpTask::handleUplinkData` -> N3 GTP-U port 2152. **Downlink**: reverse path. | Three fresh runs with a kernel TUN and checked N3 datagrams in both directions | Bypasses PDCP and RLC completely (no segmentation, no ARQ, no AS ciphering); drops non-IPv4 packets |
 | NR N3 GTP-U & Rate Limiter / QoS | `MULTIPROCESS_VERIFIED` & `DETERMINISTICALLY_VERIFIED` (bounded IPv4 profile) | `src/nr/gnb/gtp/{task,proto,utils}.cpp` | Per-UE/session cleanup, Echo, both TUN directions, and retained UE DL AMBR after one session releases | UL selects the first configured QFI. NR RAN Container and QoS-rule packet classification are unimplemented |
 | NR Linux TUN & Namespaces | `DETERMINISTICALLY_VERIFIED` (`tun-platform` + adapter) | `src/nr/ue/tun/{task,tun}.cpp` -> `tun-platform` | `test/platform/tun/*` (64 cases) | IPv4 only (`UeAppTask::setupTunInterface` rejects non-IPv4) |
@@ -119,7 +120,13 @@ current UniRANSim verification evidence.
 | `NR_SRB0_RLC_TM_RUNTIME`, `NR_SRB1_PDCP_RLC_AM_RUNTIME`, `NR_RRC_AS_SECURITY_ACTIVATION` | `MULTIPROCESS_VERIFIED` | SRB-aware and full bearer-aware |
 | `NR_RRC_DRB_CONFIGURATION`, `NR_SDAP_DEFAULT_FLOW_RUNTIME`, `NR_DRB12_AM12_RUNTIME` | `MULTIPROCESS_VERIFIED` | Full bearer-aware |
 | `NR_USER_PLANE_AS_SECURITY`, `NR_PROTECTED_TUN_N3_USER_PLANE` | `MULTIPROCESS_VERIFIED` | Full bearer-aware with synthetic core |
-| `NR_REAL_5GC_INTEROPERABILITY` | `NOT_ESTABLISHED` | No live core acceptance |
+| `NR_LEGACY_REAL_5GC` | `REAL_CORE_VERIFIED` | Standalone IPv4, TUN/N3/N6 and release at `337246f1` |
+| `NR_SRB_AWARE_REAL_5GC` | `REAL_CORE_VERIFIED` | RRC AS security and SRB1, plus raw IPv4 TUN/N3/N6 and release at `337246f1` |
+| `NR_FULL_BEARER_REAL_5GC` | `BLOCKED_CORE_COMPATIBILITY` | Real registration and RRC AS passed. The deployed SMF omitted the required Security Indication. |
+| `NR_REAL_5GC_DUAL_SESSION` | `NOT_ESTABLISHED` | Profile 2 did not establish its first session. |
+| `NR_REAL_5GC_PROTECTED_USER_PLANE` | `BLOCKED_CORE_COMPATIBILITY` | Explicit required UP policy was absent. |
+| `NR_REAL_5GC_LIFECYCLE` | `ACCEPTED_WITH_LIMITATIONS` | Real single-session and context release for legacy and SRB-aware. No protected DRB lifecycle result. |
+| `NR_REAL_5GC_INTEROPERABILITY` | `ACCEPTED_WITH_LIMITATIONS` | [Qualified profiles and full-profile blocker](../operations/nr-open5gs-interoperability.md) |
 
 ## 5. Shared infrastructure capabilities
 

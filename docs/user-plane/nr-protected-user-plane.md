@@ -28,5 +28,9 @@ Single-session release removes that session's TUN, tunnel indexes,
 per-session AMBR and radio mapping. Active siblings preserve forwarding
 and COUNT. Stale TEIDs and stale epoch/generation transport are refused.
 Whole-context release drains protected SRB1 to bounded completion and
-clears DRBs, security contexts and TUNs. Real 5GC interoperability has
-not been established.
+clears DRBs, security contexts and TUNs. Real protected data-plane acceptance remains
+blocked by the deployed SMF policy.
+
+The [isolated Open5GS qualification](../operations/nr-open5gs-interoperability.md)
+adds real N4 and N6 evidence, matched to the same session and radio
+bearer identities.

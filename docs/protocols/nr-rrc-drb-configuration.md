@@ -28,3 +28,11 @@ not implement DRB modification, mobility, reestablishment, split bearers,
 or PDU session items embedded in Initial Context Setup. Timing failure
 can trigger a context release, with cleanup spanning sibling sessions
 under that context.
+
+The gNB validates the complete setup batch before reserving DRB IDs 1–29.
+A batch exceeding the available identities spends none. An issued
+identity stays spent within the AS context, including after configuration
+failure. The deterministic exhaustion case verifies protected sibling
+delivery and COUNT continuity across a refused batch.
+See the [real-core compatibility audit](../operations/nr-open5gs-interoperability.md)
+for the setup and release boundaries of the Open5GS candidate.

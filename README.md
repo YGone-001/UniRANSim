@@ -62,8 +62,10 @@ remain deferred; see the capability truth in `AGENTS.md`.
 ## Current implementation status
 
 The [NR deterministic integration guide](docs/operations/nr-deterministic-integration-testing.md)
-reproduces the isolated production-process profile. Real 5GC verification
-remains open.
+reproduces the isolated production-process profile. Legacy and SRB-aware
+are [qualified on the real 5GC lab](docs/operations/nr-open5gs-interoperability.md)
+for one IPv4 session. Protected full bearer-aware forwarding requires
+an explicit core UP Security Indication.
 
 | Area | Status | Notes |
 |---|---|---|
@@ -84,6 +86,9 @@ remains open.
 | Single-UE 1 Gbps | Not achieved | Legacy shared-EPC path reached 941/947 Mbps (PGW-U ceiling); Uu+PDCP+RLC isolated 144/154 Mbps |
 | UE TUN scheduling runtime validation | Deferred | Blocked on host co-tenancy, not hardware capacity |
 | Physical layer | Not implemented | Radio is simulated, never RF |
+
+The [NR Open5GS interoperability procedure](docs/operations/nr-open5gs-interoperability.md)
+describes the separately authorized real-core qualification.
 
 ## Architecture overview
 
