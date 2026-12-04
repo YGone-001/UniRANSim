@@ -2,7 +2,6 @@
 
 import collections
 import hmac
-import time
 
 from nr_fixture_bearer import RLS_BODY, algorithm_key, openssl
 
@@ -16,7 +15,7 @@ class DataOracle:
         self.tamper = scenario == "drb-tamper"
         self.pressure = scenario == "drb-pressure"
         self.runtime = runtime
-        self.pressure_deadline = None
+        self.pressure_started = False
         self.pressure_acked = False
         self.pressure_status_dropped = False
         self.pressure_sibling = False
@@ -52,9 +51,11 @@ class DataOracle:
                 # AM12 ACK_SN=1, NACK_SN=0, SOstart=0, SOend=29 (32-byte first grant).
                 if rlc == bytes.fromhex("00018000040000001d"):
                     self.saw_nack = True
-            if self.pressure_deadline is not None and direction == 1 and drb == 1:
-                if not self.pressure_status_dropped or time.monotonic() < self.pressure_deadline:
-                    self.pressure_status_dropped = True
+            if self.pressure_started and direction == 1 and drb == 1:
+                if not (self.runtime / "drb-sibling-delivered").exists():
+                    if not self.pressure_status_dropped:
+                        self.pressure_status_dropped = True
+                        (self.runtime / "drb-admission-blocked").touch(exist_ok=False)
                     self.record("drb-pressure-status-dropped", direction, drb, rlc.hex())
                     return ()
                 ack = ((rlc[0] & 0x0f) << 8) | rlc[1]
@@ -73,9 +74,9 @@ class DataOracle:
         offset = int.from_bytes(rlc[2:4], "big") if si in (2, 3) else 0
         segment = rlc[4 if si in (2, 3) else 2:]
         self.record("drb-amd", direction, drb, lcid, epoch, generation, sn, si, offset, segment.hex())
-        if self.pressure and (direction, drb, sn) == (0, 1, 1) and self.pressure_deadline is None:
-            self.pressure_deadline = time.monotonic() + 0.12
-        if self.pressure_deadline is not None and not self.pressure_acked and (direction, drb, sn) == (0, 2, 0):
+        if self.pressure and (direction, drb, sn) == (0, 1, 1):
+            self.pressure_started = True
+        if self.pressure_status_dropped and not self.pressure_acked and (direction, drb, sn) == (0, 2, 0):
             self.pressure_sibling = True
         key = direction, drb, sn
         if key not in self.sealed:

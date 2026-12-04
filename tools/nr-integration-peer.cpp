@@ -525,6 +525,18 @@ class NasPeer
         std::cout << "NR-SESSION-RELEASE psi=" << psi << std::endl;
     }
 };
+
+void waitForFixtureEvent(const char *name)
+{
+    const auto deadline = std::chrono::steady_clock::now() + 3s;
+    while (!std::filesystem::exists(name))
+    {
+        if (std::chrono::steady_clock::now() >= deadline)
+            throw std::runtime_error(std::string("missing DRB fixture event: ") + name);
+        std::this_thread::sleep_for(5ms);
+    }
+}
+
 } // namespace nr_fixture
 
 int main(int argc, char **argv)
@@ -627,17 +639,20 @@ int main(int argc, char **argv)
         if (full)
             a.downlink("wrong-alpha-qfi", false, 0, sessionQfi(2, full));
         if (pressure)
+        {
             a.admissionBurst();
+            waitForFixtureEvent("drb-admission-blocked");
+        }
         b.uplink("beta-from-ue");
+        if (pressure)
+        {
+            std::ofstream delivered("drb-sibling-delivered");
+            require(delivered.good(), "unable to signal verified Beta delivery");
+        }
         b.downlink("beta-from-upf");
         if (pressure)
         {
-            const auto deadline = std::chrono::steady_clock::now() + 3s;
-            while (!std::filesystem::exists("drb-admission-drained"))
-            {
-                require(std::chrono::steady_clock::now() < deadline, "production AM admission did not drain");
-                std::this_thread::sleep_for(5ms);
-            }
+            waitForFixtureEvent("drb-admission-drained");
             a.uplink("alpha-after-pressure");
             std::cout << "NR-DRB-ADMISSION-RECOVERED" << std::endl;
         }

@@ -104,8 +104,9 @@ to the N3 record. Records use synthetic data and stay bounded. The synthetic
 oracle key stays in the parent-owned temporary runtime directory.
 
 The admission fault sends a fixed burst of 32 IPv4 datagrams over Alpha's
-TUN while the relay delays Alpha STATUS. Beta traffic continues while
-Alpha is backpressured. The oracle requires Alpha refusal at the RRC
+TUN and waits for the relay to observe and drop an Alpha STATUS. The core
+peer then verifies Beta's actual N3 delivery. The relay resumes forwarding
+Alpha STATUS after that event. The oracle requires Alpha refusal at the RRC
 admission point, recovery after a real STATUS, a contiguous PDCP COUNT
 sequence and exact post-recovery TUN/N3 delivery. The oversized probes fail
 the fixture session's AMBR and do not reach N3. The controlled burst is
