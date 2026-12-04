@@ -27,6 +27,7 @@ extern "C"
     struct ASN_RRC_UL_CCCH_Message;
     struct ASN_RRC_UL_CCCH1_Message;
     struct ASN_RRC_UL_DCCH_Message;
+    struct ASN_RRC_RRCReconfigurationComplete;
 
     struct ASN_RRC_RRCSetupRequest;
     struct ASN_RRC_RRCSetupComplete;
@@ -48,6 +49,15 @@ class GnbRrcTask : public NtsTask
     std::unordered_map<int, std::unique_ptr<RrcUeContext>> m_ueCtx;
     int m_tidCounter;
 
+    struct DataTransaction
+    {
+        uint64_t token;
+        int tid;
+        pdcp::Tick deadline;
+        std::map<int, std::unique_ptr<bearer::Drb>> additions;
+        std::vector<int> releases;
+    };
+
     struct Radio
     {
         uint64_t lastEpoch{};
@@ -61,6 +71,10 @@ class GnbRrcTask : public NtsTask
         bool established{};
         bool secured{};
         bool releasing{};
+        bearer::UpKeys upKeys;
+        uint8_t lastDrb{};
+        std::map<int, std::unique_ptr<bearer::Drb>> data;
+        std::optional<DataTransaction> dataTransaction;
     };
 
     std::unordered_map<int, Radio> m_radio;
@@ -124,6 +138,14 @@ class GnbRrcTask : public NtsTask
     RrcUeContext *findUe(int id);
 
     void receiveBearer(int ueId, const OctetString &wire);
+    void configureData(NmGnbNgapToRrc &request);
+    void completeData(int ueId, const ASN_RRC_RRCReconfigurationComplete &message);
+    void finishData(int ueId, uint64_t epoch, uint64_t token, bool accepted,
+                    std::vector<bearer::Binding> bindings = {});
+    void submitData(const NmGnbRlsToRrc &message);
+    void receiveData(int ueId, rls::BearerFrame &&frame, pdcp::Tick now);
+    void driveData(int ueId, Radio &radio, pdcp::Tick now);
+
     void receiveSrb1(int ueId, Radio &radio, const OctetString &sealed, pdcp::Tick now);
     void sendBearer(int ueId, rls::BearerFrame &&frame);
     void driveBearer(int ueId);

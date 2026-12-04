@@ -1,0 +1,107 @@
+#include "drb.hpp"
+
+#include <nr/common/security/secret_octets.hpp>
+#include <utils/common.hpp>
+
+namespace nr::bearer
+{
+namespace
+{
+
+security::Direction Direction(rls::BearerDirection tx, bool sending)
+{
+    return ((tx == rls::BearerDirection::Uplink) == sending) ? security::Direction::Uplink
+                                                            : security::Direction::Downlink;
+}
+
+} // namespace
+
+UpKeys::UpKeys(UpKeys &&other) noexcept
+{
+    *this = std::move(other);
+}
+
+UpKeys &UpKeys::operator=(UpKeys &&other) noexcept
+{
+    if (this != &other)
+    {
+        clear();
+        m_enc = other.m_enc;
+        m_int = other.m_int;
+        m_epoch = other.m_epoch;
+        other.clear();
+    }
+    return *this;
+}
+
+bool UpKeys::establish(const security::RootKey &root, uint64_t epoch)
+{
+    if (!epoch || m_epoch)
+        return false;
+    m_enc = security::DeriveAlgorithmKey(root, security::Purpose::UpEncryption, security::Algorithm::Aes);
+    m_int = security::DeriveAlgorithmKey(root, security::Purpose::UpIntegrity, security::Algorithm::Aes);
+    if (!m_enc || !m_int)
+    {
+        clear();
+        return false;
+    }
+    m_epoch = epoch;
+    return true;
+}
+
+void UpKeys::clear() noexcept
+{
+    if (m_enc)
+        security::Wipe(m_enc->bytes.data(), m_enc->bytes.size());
+    if (m_int)
+        security::Wipe(m_int->bytes.data(), m_int->bytes.size());
+    m_enc.reset();
+    m_int.reset();
+    m_epoch = 0;
+}
+
+std::optional<security::Context> UpKeys::context(uint8_t drb, security::Direction direction, uint64_t epoch) const
+{
+    if (!m_epoch || m_epoch != epoch)
+        return std::nullopt;
+    return security::Context::Create({m_epoch, security::BearerClass::Data, drb, direction},
+                                     {security::Algorithm::Aes, security::Algorithm::Aes, true, true},
+                                     &*m_enc, &*m_int);
+}
+
+Drb::Drb(Binding binding, rls::BearerDirection tx, const UpKeys &keys)
+    : m_binding(binding), m_sdap(binding.map, sdap::Header::Present, sdap::Header::Present),
+      m_tx(tx == rls::BearerDirection::Uplink ? sdap::Direction::Uplink : sdap::Direction::Downlink),
+      m_radio(tx, binding.epoch, binding.map.bearer, binding.map.channel, binding.generation,
+              keys.context(binding.map.bearer, Direction(tx, true), binding.epoch).value(),
+              keys.context(binding.map.bearer, Direction(tx, false), binding.epoch).value())
+{
+}
+
+bool Drb::submit(int psi, int qfi, uint32_t generation, const OctetString &data)
+{
+    if (generation != m_binding.generation || !utils::IsCompleteIpv4(data))
+        return false;
+    auto pdu = m_sdap.encode(m_tx, psi, qfi, data);
+    return pdu && m_radio.submit(*pdu);
+}
+
+pdcp::RxResult Drb::receive(rls::BearerFrame &&frame, pdcp::Tick now)
+{
+    if (!m_radio.receive(std::move(frame), now))
+        return pdcp::RxResult::Invalid;
+    if (auto sealed = m_radio.takeRlc())
+        return m_radio.decode(*sealed, now);
+    return pdcp::RxResult::Accepted;
+}
+
+std::optional<OctetString> Drb::takeIp()
+{
+    const auto direction = m_tx == sdap::Direction::Uplink ? sdap::Direction::Downlink : sdap::Direction::Uplink;
+    while (auto data = m_radio.takeSdu())
+        if (auto ip = m_sdap.decode(direction, m_binding.map.bearer, *data); ip && utils::IsCompleteIpv4(*ip))
+            return ip;
+    return std::nullopt;
+}
+
+} // namespace nr::bearer

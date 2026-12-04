@@ -136,7 +136,7 @@ std::unique_ptr<RlsMessage> DecodeRlsMessage(const OctetView &stream)
 
         if (res->pduType == EPduType::BEARER &&
             (res->pduId || res->payload || pduLength != stream.remainingSize() ||
-             pduLength > BearerHeaderSize + BearerGrantLimit))
+             pduLength > DataBearerHeaderSize + BearerGrantLimit))
             return nullptr;
         res->pdu = stream.readOctetString(static_cast<int>(pduLength));
         return res;

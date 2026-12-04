@@ -22,6 +22,7 @@ class RlsControlTask : public NtsTask
   private:
     std::unique_ptr<Logger> m_logger;
     const bool m_bearerAware;
+    const bool m_fullBearer;
     uint64_t m_sti;
     NtsTask *m_mainTask;
     RlsUdpTask *m_udpTask;

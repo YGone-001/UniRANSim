@@ -63,6 +63,7 @@ jobs:
           sudo test -c /dev/net/tun
           sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-integration-asan --repeat 1
           sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-srb-asan --bearer-aware --repeat 1
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-drb-asan --full-bearer --repeat 1
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -70,6 +71,7 @@ jobs:
           path: |
             nr-integration-asan/
             nr-srb-asan/
+            nr-drb-asan/
 
   coverage:
     name: Coverage
@@ -90,6 +92,11 @@ jobs:
           sudo test -c /dev/net/tun
           sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage nr-integration-coverage --repeat 3
           sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage nr-srb-coverage --bearer-aware --repeat 3
+          sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage nr-drb-coverage --full-bearer --repeat 3
+          for scenario in drb-loss drb-tamper drb-timeout drb-transaction drb-profile-mismatch drb-release-config drb-nas-qfi drb-invalid-lcid drb-unsupported-pdcp drb-unsupported-rlc; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-drb-faults/$scenario" \
+              --full-bearer --scenario "$scenario" --repeat 1
+          done
           for scenario in barred loss mismatch command-mac unsupported-command protected-mac wrong-key missing-key capability transaction timeout release-pending; do
             sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-srb-faults/$scenario" \
               --bearer-aware --scenario "$scenario" --repeat 1
@@ -102,6 +109,8 @@ jobs:
             nr-integration-coverage/
             nr-srb-coverage/
             nr-srb-faults/
+            nr-drb-coverage/
+            nr-drb-faults/
       - name: Report
         run: |
           # This file can only be emitted by the production gNB process.
@@ -124,6 +133,15 @@ jobs:
             src/nr/common/CMakeFiles/nr-bearer.dir/bearer/srb.cpp
             src/nr/common/CMakeFiles/nr-bearer.dir/bearer/rrc_config.cpp
             src/nr/common/CMakeFiles/nr-bearer.dir/bearer/rrc_security.cpp
+            src/nr/common/CMakeFiles/nr-bearer.dir/bearer/drb.cpp
+            src/nr/common/CMakeFiles/nr-bearer.dir/bearer/drb_config.cpp
+            src/nr/common/CMakeFiles/nr-sdap.dir/sdap/entity.cpp
+            src/nr/gnb/CMakeFiles/gnb.dir/rrc/drb.cpp
+            src/nr/gnb/CMakeFiles/gnb.dir/ngap/session.cpp
+            src/nr/gnb/CMakeFiles/gnb.dir/gtp/task.cpp
+            src/nr/ue/CMakeFiles/ue.dir/rrc/drb.cpp
+            src/nr/ue/CMakeFiles/ue.dir/nas/sm/sap.cpp
+            src/nr/ue/CMakeFiles/ue.dir/tun/task.cpp
           )
           for object in "${runtime_objects[@]}"; do
             test -s "cmake-build-coverage/$object.gcda"

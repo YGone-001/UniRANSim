@@ -65,6 +65,9 @@ void GnbRrcTask::onLoop()
                 handleDownlinkNasDelivery(w.ueId, w.pdu);
             break;
         }
+        case NmGnbNgapToRrc::CONFIGURE_DRBS:
+            configureData(w);
+            break;
         case NmGnbNgapToRrc::ACTIVATE_SECURITY:
             startSecurity(w);
             break;

@@ -7,7 +7,7 @@ profile is enabled independently in both the UE and gNB YAML files.
 rlsBearerAware: true
 ```
 
-Without this field or with the value false the radio profile is legacy.
+With both opt-in fields omitted or false the radio profile is legacy.
 A bearer-aware heartbeat and its acknowledgement append one profile octet
 with value 1. Legacy messages keep their original length. Unknown profiles
 and peer-profile mismatches stop association, with a diagnostic at reception.
@@ -40,11 +40,20 @@ old radio connection.
 
 MIB, SIB1 and Paging keep the broadcast/paging RLS transport. Only the gNB
 originates those channels. Dedicated CCCH/DCCH of an aware peer enters the
-RLC decoder; a raw dedicated PDU is rejected. User-plane IPv4 keeps the
-existing DATA type, PSI, UDP RLS and N3 GTP-U, with its existing session and
-rate-limiting behavior. The profile has simulator grants, with no NR MAC,
-PHY, RF or production DRB bearer security.
+RLC decoder. A raw dedicated PDU is rejected. Legacy and profile 1 carry
+IPv4 in the existing DATA type with PSI and N3 GTP-U. Profile 2 uses
+protected DRB frames and rejects raw user DATA.
 
 The test-only loopback relay lives in `tools/nr_fixture_bearer.py` and is
 started only in a new harness-owned network namespace. Production
 executables have no relay dependency or fault option.
+
+## Full bearer-aware data transport
+
+Set `rlsFullBearer: true` on both peers to advertise profile 2. The existing
+profile-1 SRB envelope is used for CCCH/DCCH in profile 2. DRB envelopes have
+version 2, direction, DRB and LCID octets, an eight-octet epoch, a four-octet
+generation and a two-octet extent. The following bytes are one complete RLC
+PDU. The RRC bearer checks all binding fields before consuming any RLC state.
+The test relay validates received production bytes in both directions.
+See the [DRB runtime](nr-drb-runtime.md).

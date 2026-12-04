@@ -30,7 +30,8 @@ monolithic `common-lib`.
 | `nr-rlc` | `src/lib/rlc/*.{hpp,cpp}` | `utils` |
 | `nr-security` | `src/nr/common/security/*.{hpp,cpp}` | `PRIVATE common-crypto` |
 | `nr-pdcp` | `src/nr/common/pdcp/*.{hpp,cpp}` | `PUBLIC nr-security` |
-| `nr-bearer` | `src/nr/common/bearer/*.{hpp,cpp}` | `PUBLIC nr-pdcp nr-rlc nr-rls nr-rrc`, `PRIVATE common-crypto` |
+| `nr-sdap` | `src/nr/common/sdap/*.{hpp,cpp}` | `PUBLIC utils` |
+| `nr-bearer` | `src/nr/common/bearer/*.{hpp,cpp}` | `PUBLIC nr-pdcp nr-rlc nr-rls nr-rrc nr-sdap`, `PRIVATE common-crypto` |
 | `gnb` | `src/nr/gnb/` | `utils`, `common-app`, `common-asn-utils`, `common-sctp`, `common-udp`, `nr-app`, `nr-nas`, `nr-ngap`, `nr-rrc`, `nr-rls`, `asn-ngap`, `asn-rrc` |
 | `ue` | `src/nr/ue/` | `utils`, `common-app`, `common-asn-utils`, `common-crypto`, `common-udp`, `nr-app`, `nr-nas`, `nr-rrc`, `nr-rls`, `asn-rrc`, `tun-platform` |
 
@@ -85,9 +86,9 @@ The combined `nr-tests` executable exercises both RATs and is built only when bo
 - Shared infrastructure (`utils`, `tun-platform`, `common-crypto`, `common-udp`, `common-sctp`, `common-asn-utils`, `common-app`) must not depend on any NR or LTE target.
 - LTE targets must not depend on NR node or NR protocol/codec targets (`gnb`, `ue`, `asn-ngap`, `asn-rrc`, `nr-*`).
 - NR targets must not depend on LTE node or LTE protocol/codec targets (`lte-*`, `asn-lte-rrc`).
-- `nr-cli` must not depend on `gnb`, `ue`, `asn-ngap`, `asn-rrc`, `nr-ngap`, `nr-rrc`, `nr-nas`, `nr-rls`, `nr-rlc`, `nr-pdcp`, `nr-security`, or `nr-bearer`.
-- `nr-bearer`, `nr-rlc`, `nr-pdcp` and `nr-security` cannot depend on
-  complete NR nodes. UE and gNB RRC consume `nr-bearer` for signaling.
+- `nr-cli` must not depend on `gnb`, `ue`, `asn-ngap`, `asn-rrc`, `nr-ngap`, `nr-rrc`, `nr-nas`, `nr-rls`, `nr-rlc`, `nr-pdcp`, `nr-security`, `nr-sdap`, or `nr-bearer`.
+- `nr-bearer`, `nr-rlc`, `nr-pdcp`, `nr-sdap` and `nr-security` cannot depend on
+  complete NR nodes. UE and gNB RRC consume `nr-bearer` for signaling and full-profile data.
   `nr-pdcp` and `nr-security` remain independent of `nr-rlc`.
 - Intra-LTE isolation: `lte-ue`/`lte-ue-lib` -/-> `lte-enb-lib`; `lte-enb`/`lte-enb-lib` -/-> `lte-ue-lib`; `lte-identity` -/-> `lte-ue-lib`, `lte-enb-lib`, `asn-lte-rrc`.
 

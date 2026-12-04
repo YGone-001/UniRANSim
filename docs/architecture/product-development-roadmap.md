@@ -15,10 +15,10 @@ identifiers:
 
 | Priority | Gap | Classification | Cause / Ownership |
 |---|---|---|---|
-| **P1** | NR RLC, NR PDCP and NR AS security foundations are `DETERMINISTICALLY_VERIFIED`. SRB production integration and RRC AS activation are `MULTIPROCESS_VERIFIED`. DRB production integration and SDAP are `NOT_IMPLEMENTED` | Runtime integration gap | UniRANSim NR |
+| **P1** | NR RLC, NR PDCP and NR AS security foundations are `DETERMINISTICALLY_VERIFIED`. SRB integration, initial RRC AS activation and the full bearer-aware single-default-flow DRB are `MULTIPROCESS_VERIFIED`. Multi-flow QoS and mobility remain open | Bounded profile | UniRANSim NR |
 | **P1** | IPv6 / IPv4v6 user-plane unimplemented across LTE and NR (YAML fields dormant) | Missing product functionality | UniRANSim LTE + NR |
 | **P1** | LTE `ModifyEpsBearerContextRequest` not wired into `src/lte/ue/app.cpp`; live S1 HO & live AS SMC incomplete | Incomplete procedure / runtime gap | UniRANSim LTE / Missing auth |
-| **P1** | NR NGAP missing PDU Session Modify / N2 HO / Path Switch; NR RRC missing DRB reconfiguration and mobility | Incomplete protocol procedure | UniRANSim NR |
+| **P1** | NR NGAP missing PDU Session Modify / N2 HO / Path Switch; NR RRC lacks mobility and advanced DRB reconfiguration | Incomplete protocol procedure | UniRANSim NR |
 | **P1** | Real 5GC interoperability not verified in UniRANSim | Core-network interoperability gap | UniRANSim NR / External core |
 | **P2** | QoS rate enforcement (LTE GBR/MBR/UE-AMBR, NR multi-QFI QoS rules) absent | Standards compliance limitation | UniRANSim LTE + NR |
 | **P2** | LTE runtime CLI parity with `nr-cli` absent | Operational usability issue | UniRANSim LTE |
@@ -61,15 +61,12 @@ independent vectors and verified [PDCP/RLC composition](../protocols/nr-pdcp-rlc
 
 [Production signaling](../protocols/nr-srb-runtime.md) uses SRB0/RLC TM,
 SRB1/PDCP12/AM12 and initial RRC AS activation in the opt-in simulated
-profile. Both simulator profiles keep the legacy IPv4 user plane.
-
-- **DRB prerequisites** include RRC reconfiguration for the session's
-  DRBs, SDAP/QFI ownership, direction-specific PDCP and RLC bindings, and
-  session-to-radio data routing. Verify key lifecycle and mode-specific
-  release before accepting protected NR user plane.
+profile. The full bearer-aware profile adds [protected IPv4 and a
+  single default SDAP flow](../user-plane/nr-protected-user-plane.md)
+  through PDCP12 and RLC AM12.
 - **Deferred protocol work** includes status reporting, PDCP discard and
   data recovery, split/duplicated bearers, ROHC, DAPS, mobility and NR MAC.
-  Production bearer activation needs separate acceptance through both nodes.
+  Real 5GC operation needs separate evidence.
 
 ### Package 4 (P1/P2): Dual-Stack IPv6 / IPv4v6 User Plane (LTE & NR)
 

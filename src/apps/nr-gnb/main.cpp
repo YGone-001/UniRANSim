@@ -40,6 +40,9 @@ static nr::gnb::GnbConfig *ReadConfigYaml()
     auto config = YAML::LoadFile(g_options.configFile);
     if (yaml::HasField(config, "rlsBearerAware"))
         result->rlsBearerAware = yaml::GetBool(config, "rlsBearerAware");
+    if (yaml::HasField(config, "rlsFullBearer"))
+        result->rlsFullBearer = yaml::GetBool(config, "rlsFullBearer");
+    result->rlsBearerAware = result->rlsBearerAware || result->rlsFullBearer;
 
     result->plmn.mcc = yaml::GetInt32(config, "mcc", 1, 999);
     yaml::GetString(config, "mcc", 3, 3);

@@ -21,6 +21,8 @@ void GnbRrcTask::closeBearer(int ueId)
     auto it = m_radio.find(ueId);
     if (it != m_radio.end())
     {
+        if (it->second.dataTransaction)
+            finishData(ueId, it->second.lastEpoch, it->second.dataTransaction->token, false);
         Radio closed;
         closed.lastEpoch = it->second.lastEpoch;
         it->second = std::move(closed);
@@ -36,7 +38,18 @@ void GnbRrcTask::driveBearer(int ueId)
         return;
     auto &radio = it->second;
     const auto now = bearer::Now();
-    if (radio.deadline && now >= *radio.deadline)
+    if (radio.dataTransaction && now >= radio.dataTransaction->deadline)
+    {
+        m_logger->warn("NR DRB RRCReconfiguration timed out UE[%d]", ueId);
+        finishData(ueId, radio.lastEpoch, radio.dataTransaction->token, false);
+        radio.dataTransaction.reset();
+        auto failure = std::make_unique<NmGnbRrcToNgap>(NmGnbRrcToNgap::RADIO_LINK_FAILURE);
+        failure->ueId = ueId;
+        failure->radioEpoch = radio.lastEpoch;
+        m_base->ngapTask->push(std::move(failure));
+        releaseConnection(ueId);
+    }
+    else if (radio.deadline && now >= *radio.deadline)
     {
         if (radio.securityTransaction)
             m_logger->warn("NR AS security procedure timed out UE[%d]", ueId);
@@ -47,6 +60,8 @@ void GnbRrcTask::driveBearer(int ueId)
         for (auto *rb : {radio.srb0.get(), radio.srb1.get()})
             if (rb)
                 rb->drive(now, [this, ueId](auto &&frame) { sendBearer(ueId, std::move(frame)); });
+        if (!radio.releasing)
+            driveData(ueId, radio, now);
         if (radio.srb1 && radio.srb1->failed())
             handleRadioLinkFailure(ueId);
         else if (radio.releasing && radio.srb1 && radio.srb1->idle())
@@ -61,6 +76,11 @@ void GnbRrcTask::armBearerWake()
     for (const auto &[id, radio] : m_radio)
     {
         bearer::KeepEarliest(next, radio.deadline);
+        if (radio.dataTransaction)
+            bearer::KeepEarliest(next, radio.dataTransaction->deadline);
+        if (!radio.releasing)
+            for (const auto &[drbId, drb] : radio.data)
+                bearer::KeepEarliest(next, drb->deadline());
         for (auto *rb : {radio.srb0.get(), radio.srb1.get()})
             if (rb)
                 bearer::KeepEarliest(next, rb->deadline());
@@ -75,6 +95,11 @@ void GnbRrcTask::processBearerWake()
     for (auto &[id, radio] : m_radio)
     {
         auto due = radio.deadline;
+        if (radio.dataTransaction)
+            bearer::KeepEarliest(due, radio.dataTransaction->deadline);
+        if (!radio.releasing)
+            for (const auto &[drbId, drb] : radio.data)
+                bearer::KeepEarliest(due, drb->deadline());
         for (auto *rb : {radio.srb0.get(), radio.srb1.get()})
             if (rb)
                 bearer::KeepEarliest(due, rb->deadline());
@@ -94,6 +119,11 @@ void GnbRrcTask::receiveBearer(int ueId, const OctetString &wire)
     }
 
     const auto now = bearer::Now();
+    if (frame->data())
+    {
+        receiveData(ueId, std::move(*frame), now);
+        return;
+    }
     if (frame->bearer == rls::SignallingBearer::Srb0)
     {
         auto &radio = m_radio[ueId];
@@ -221,6 +251,11 @@ void GnbRrcTask::receiveSrb1(int ueId, Radio &radio, const OctetString &sealed, 
         m_logger->info("NR AS active UE[%d] tid=%d UL COUNT=%llu DL COUNT next=%llu",
                        ueId, radio.securityTid, static_cast<unsigned long long>(srb.nextRxCount() - 1),
                        static_cast<unsigned long long>(srb.nextTxCount()));
+        if (m_config->rlsFullBearer && !radio.upKeys.establish(key, radio.lastEpoch))
+        {
+            handleRadioLinkFailure(ueId);
+            return;
+        }
         finishSecurity(ueId, radio.lastEpoch, radio.securityTransaction, true);
         radio.securityTransaction = 0;
         radio.initialKey.clear();

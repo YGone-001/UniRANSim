@@ -39,6 +39,12 @@ void UeRrcTask::handleNasSapMessage(NmUeNasToRrc &msg)
 {
     switch (msg.present)
     {
+    case NmUeNasToRrc::DRB_UPLINK:
+        submitData(msg);
+        break;
+    case NmUeNasToRrc::DRB_RESULT:
+        dataConfigResult(msg);
+        break;
     case NmUeNasToRrc::UPLINK_NAS_DELIVERY: {
         if (m_base->config->rlsBearerAware && msg.radioEpoch &&
             (!m_srb1 || m_srb1->epoch() != msg.radioEpoch))

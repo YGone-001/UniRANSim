@@ -27,6 +27,8 @@ extern "C"
     struct ASN_NGAP_DownlinkNASTransport;
     struct ASN_NGAP_RerouteNASRequest;
     struct ASN_NGAP_PDUSessionResourceSetupRequest;
+    struct ASN_NGAP_PDUSessionResourceSetupItemSURes;
+    struct ASN_NGAP_PDUSessionResourceFailedToSetupItemSURes;
     struct ASN_NGAP_InitialContextSetupRequest;
     struct ASN_NGAP_UEContextReleaseCommand;
     struct ASN_NGAP_UEContextModificationRequest;
@@ -61,6 +63,24 @@ class NgapTask : public NtsTask
         asn::Unique<ASN_NGAP_InitialContextSetupRequest> request;
         std::deque<OctetString> downlink;
     };
+    struct StagedSession
+    {
+        int psi;
+        std::unique_ptr<PduSessionResource> resource;
+        OctetString responseTransfer;
+    };
+    struct PendingData
+    {
+        uint64_t token{};
+        uint64_t epoch{};
+        std::vector<StagedSession> additions;
+        std::vector<std::pair<int, NgapCause>> failures;
+        std::set<int> releases;
+        bool awaitingGtp{};
+    };
+    std::unordered_map<int, PendingData> m_pendingData;
+    uint64_t m_nextDataToken{};
+
     std::unordered_map<int, PendingContext> m_pendingContext;
     uint64_t m_nextSecurityTransaction{};
 
@@ -123,6 +143,13 @@ class NgapTask : public NtsTask
     void receiveSessionResourceReleaseCommand(int amfId, ASN_NGAP_PDUSessionResourceReleaseCommand *msg);
     std::optional<NgapCause> preparePduSessionResource(NgapUeContext *ue, PduSessionResource *resource);
     void commitPduSessionResource(NgapUeContext *ue, std::unique_ptr<PduSessionResource> resource);
+
+    void completeData(const NmGnbRrcToNgap &result);
+    void completeDataTransport(const NmGnbGtpToNgap &result);
+    void sendDataSetup(NgapUeContext *ue, PendingData &pending, bool accepted);
+    void releaseSessions(NgapUeContext *ue, const std::set<int> &psIds, bool transportReleased = false);
+    void sendSessionSetupResponse(int id, const std::vector<ASN_NGAP_PDUSessionResourceSetupItemSURes *> &success,
+                                  const std::vector<ASN_NGAP_PDUSessionResourceFailedToSetupItemSURes *> &failed);
 
     /* UE context management */
     void receiveInitialContextSetup(int amfId, ASN_NGAP_InitialContextSetupRequest *msg);

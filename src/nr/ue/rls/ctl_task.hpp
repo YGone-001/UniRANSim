@@ -26,6 +26,7 @@ class RlsControlTask : public NtsTask
   private:
     std::unique_ptr<Logger> m_logger;
     const bool m_bearerAware;
+    const bool m_fullBearer;
     RlsSharedContext *m_shCtx;
     int m_servingCell;
     NtsTask *m_mainTask;

@@ -68,7 +68,7 @@ remains open.
 | Area | Status | Notes |
 |---|---|---|
 | NR gNB/UE core procedures | Deterministically verified with production processes | Initial registration, 5G-AKA with NIA2/NEA2, and IPv4 PDU session setup and release with isolated test peers |
-| NR user plane (TUN <-> RLS UDP <-> N3 GTP-U) | Deterministically verified with a Linux TUN | Two IPv4 sessions exercised over UDP RLS and N3. User plane remains raw IPv4/RLS with no DRB PDCP/RLC |
+| NR user plane (TUN and N3 GTP-U) | Multiprocess verified with a Linux TUN | Legacy and SRB-aware profiles carry raw IPv4. `rlsFullBearer: true` on both nodes enables [RRC-configured DRB12/AM12 with SDAP and NEA2/NIA2](docs/user-plane/nr-protected-user-plane.md). Synthetic fixtures verify two IPv4 sessions and release. |
 | NR RLC engine | Deterministically verified in isolation | TM, UM with 6/12-bit SN and AM with 12/18-bit SN. Supported wire formats, timers, segmentation and recovery are covered in `nr-tests` |
 | NR PDCP and AS security foundation | Deterministically verified in isolation | SRB12, DRB12 and DRB18 with initial key derivation and NEA2/NIA2 |
 | NR signaling bearers and initial RRC AS security | Multiprocess verified in the opt-in bearer-aware RLS profile | SRB0 with RLC TM; SRB1 with PDCP12 and RLC AM12; real SecurityModeCommand/Complete using NEA2/NIA2 |

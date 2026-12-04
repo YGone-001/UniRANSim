@@ -28,6 +28,9 @@ void GnbRrcTask::handleRlsSapMessage(NmGnbRlsToRrc &msg)
         m_radio.erase(msg.ueId);
         break;
     }
+    case NmGnbRlsToRrc::DOWNLINK_DRB:
+        submitData(msg);
+        break;
     case NmGnbRlsToRrc::UPLINK_RRC: {
         handleUplinkRrc(msg.ueId, msg.rrcChannel, msg.data);
         break;

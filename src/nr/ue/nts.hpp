@@ -11,7 +11,7 @@
 #include "types.hpp"
 #include "ue.hpp"
 
-#include <nr/common/bearer/srb.hpp>
+#include <nr/common/bearer/drb.hpp>
 #include <utility>
 
 #include <lib/app/cli_base.hpp>
@@ -67,6 +67,8 @@ struct NmUeRrcToNas : NtsMessage
     {
         NAS_NOTIFY,
         NAS_DELIVERY,
+        DRB_CONFIGURATION,
+        DRB_DOWNLINK,
         RRC_CONNECTION_SETUP,
         RRC_CONNECTION_RELEASE,
         RRC_ESTABLISHMENT_FAILURE,
@@ -78,7 +80,13 @@ struct NmUeRrcToNas : NtsMessage
 
     uint64_t radioEpoch{};
 
-    // NAS_DELIVERY
+    uint64_t dataTransaction{};
+    bearer::Binding drb{};
+    std::vector<bearer::Binding> drbAdd;
+    std::vector<bearer::Binding> drbRelease;
+    std::vector<OctetString> dedicatedNas;
+
+    // NAS_DELIVERY or DRB_DOWNLINK
     OctetString nasPdu;
 
     // PAGING
@@ -98,12 +106,17 @@ struct NmUeNasToRrc : NtsMessage
     {
         LOCAL_RELEASE_CONNECTION,
         UPLINK_NAS_DELIVERY,
+        DRB_RESULT,
+        DRB_UPLINK,
         RRC_NOTIFY,
         PERFORM_UAC,
     } present;
 
     uint64_t radioEpoch{};
     bearer::AsKey initialAsKey;
+    uint64_t dataTransaction{};
+    bearer::Binding drb{};
+    bool dataAccepted{};
 
     // UPLINK_NAS_DELIVERY
     uint32_t pduId{};

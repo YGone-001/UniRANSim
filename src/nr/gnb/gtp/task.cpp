@@ -10,6 +10,8 @@
 
 #include <nr/gnb/gtp/proto.hpp>
 #include <nr/gnb/rls/task.hpp>
+#include <nr/gnb/ngap/task.hpp>
+#include <utils/common.hpp>
 #include <utils/constants.hpp>
 #include <utils/libc_error.hpp>
 
@@ -73,6 +75,9 @@ void GtpTask::onLoop()
             handleSessionCreate(std::move(w.resource));
             break;
         }
+        case NmGnbNgapToGtp::DATA_TRANSACTION:
+            handleDataTransaction(w);
+            break;
         case NmGnbNgapToGtp::SESSION_RELEASE: {
             handleSessionRelease(w.ueId, w.psi);
             break;
@@ -85,7 +90,7 @@ void GtpTask::onLoop()
         switch (w.present)
         {
         case NmGnbRlsToGtp::DATA_PDU_DELIVERY: {
-            handleUplinkData(w.ueId, w.psi, std::move(w.pdu));
+            handleUplinkData(w.ueId, w.psi, std::move(w.pdu), w.drb);
             break;
         }
         }
@@ -109,6 +114,39 @@ void GtpTask::handleUeContextUpdate(const GtpUeContextUpdate &msg)
     ue->ueAmbr = msg.ueAmbr;
 
     updateAmbrForUe(ue->ueId);
+}
+
+void GtpTask::handleDataTransaction(NmGnbNgapToGtp &message)
+{
+    auto result = std::make_unique<NmGnbGtpToNgap>();
+    result->ueId = message.ueId;
+    result->epoch = message.epoch;
+    result->transaction = message.transaction;
+    bool valid = m_udpServer && m_ueContexts.count(message.ueId) &&
+                 message.additions.empty() != message.releases.empty();
+    std::set<uint32_t> teids;
+    std::set<int> sessions;
+    for (const auto &resource : message.additions)
+        valid = valid && resource && resource->ueId == message.ueId && resource->downTunnel.teid &&
+                resource->radioBinding.epoch == message.epoch && resource->radioBinding.map.valid() &&
+                resource->radioBinding.map.session == resource->psi &&
+                sessions.insert(resource->psi).second && teids.insert(resource->downTunnel.teid).second &&
+                !m_sessionTree.findBySessionId(message.ueId, resource->psi) &&
+                !m_sessionTree.findByDownTeid(resource->downTunnel.teid);
+    for (int psi : message.releases)
+    {
+        const auto it = m_pduSessions.find(MakeSessionResInd(message.ueId, psi));
+        valid = valid && it != m_pduSessions.end() && it->second->radioBinding.epoch == message.epoch;
+    }
+    if (valid)
+    {
+        for (auto &resource : message.additions)
+            handleSessionCreate(std::move(resource));
+        for (int psi : message.releases)
+            handleSessionRelease(message.ueId, psi);
+    }
+    result->accepted = valid;
+    m_base->ngapTask->push(std::move(result));
 }
 
 void GtpTask::handleSessionCreate(std::unique_ptr<PduSessionResource> session)
@@ -168,21 +206,9 @@ void GtpTask::handleUeContextDelete(int ueId)
     m_ueContexts.erase(ueId);
 }
 
-static bool IsCompleteIpv4(const OctetString &packet)
+void GtpTask::handleUplinkData(int ueId, int psi, OctetString &&pdu, const bearer::Binding &binding)
 {
-    if (packet.length() < 20)
-        return false;
-
-    const auto *data = packet.data();
-    const int headerLength = (data[0] & 0x0f) * 4;
-    const int totalLength = (data[2] << 8) | data[3];
-    return (data[0] >> 4) == 4 && headerLength >= 20 && totalLength >= headerLength &&
-        totalLength <= packet.length();
-}
-
-void GtpTask::handleUplinkData(int ueId, int psi, OctetString &&pdu)
-{
-    if (!IsCompleteIpv4(pdu) || !m_udpServer)
+    if (!utils::IsCompleteIpv4(pdu) || !m_udpServer)
         return;
 
     uint64_t sessionInd = MakeSessionResInd(ueId, psi);
@@ -194,9 +220,23 @@ void GtpTask::handleUplinkData(int ueId, int psi, OctetString &&pdu)
     }
 
     auto &pduSession = m_pduSessions[sessionInd];
-    const auto &flows = pduSession->qosFlows;
-    if (!flows || flows->list.count == 0 || !flows->list.array || !flows->list.array[0])
-        return;
+    int qfi = 0;
+    if (m_base->config->rlsFullBearer)
+    {
+        const auto &expected = pduSession->radioBinding;
+        if (!expected.map.valid() || expected.epoch != binding.epoch || expected.generation != binding.generation ||
+            expected.map.session != binding.map.session || expected.map.bearer != binding.map.bearer ||
+            expected.map.channel != binding.map.channel || expected.map.flow != binding.map.flow)
+            return;
+        qfi = expected.map.flow;
+    }
+    else
+    {
+        const auto &flows = pduSession->qosFlows;
+        if (!flows || flows->list.count == 0 || !flows->list.array || !flows->list.array[0])
+            return;
+        qfi = static_cast<int>(flows->list.array[0]->qosFlowIdentifier);
+    }
 
     if (m_rateLimiter->allowUplinkPacket(sessionInd, static_cast<int64_t>(pdu.length())))
     {
@@ -206,8 +246,7 @@ void GtpTask::handleUplinkData(int ueId, int psi, OctetString &&pdu)
         gtp.teid = pduSession->upTunnel.teid;
 
         auto ul = std::make_unique<gtp::UlPduSessionInformation>();
-        // TODO: currently using first QSI
-        ul->qfi = static_cast<int>(flows->list.array[0]->qosFlowIdentifier);
+        ul->qfi = qfi;
 
         auto cont = std::make_unique<gtp::PduSessionContainerExtHeader>();
         cont->pduSessionInformation = std::move(ul);
@@ -235,7 +274,7 @@ void GtpTask::handleUdpReceive(const udp::NwUdpServerReceive &msg)
     switch (gtp->msgType)
     {
     case gtp::GtpMessage::MT_G_PDU: {
-        if (!IsCompleteIpv4(gtp->payload))
+        if (!utils::IsCompleteIpv4(gtp->payload))
             return;
 
         auto sessionInd = m_sessionTree.findByDownTeid(gtp->teid);
@@ -245,11 +284,34 @@ void GtpTask::handleUdpReceive(const udp::NwUdpServerReceive &msg)
             return;
         }
 
+        bearer::Binding binding{};
+        if (m_base->config->rlsFullBearer)
+        {
+            const auto session = m_pduSessions.find(sessionInd);
+            if (session == m_pduSessions.end())
+                return;
+            binding = session->second->radioBinding;
+            if (!binding.map.valid() || msg.fromAddress != InetAddress(session->second->upTunnel.address, cons::GtpPort) ||
+                gtp->extHeaders.size() != 1 ||
+                gtp->extHeaders.front()->type != gtp::ExtHeaderType::PduSessionContainerExtHeader)
+            {
+                m_logger->debug("NR full profile refused N3 peer or PDU Session Container");
+                return;
+            }
+            const auto &container = static_cast<const gtp::PduSessionContainerExtHeader &>(*gtp->extHeaders.front());
+            const auto *dl = dynamic_cast<const gtp::DlPduSessionInformation *>(container.pduSessionInformation.get());
+            if (!dl || dl->qfi != binding.map.flow || dl->rqi || dl->qmp || dl->ppi || dl->dlQfiSeq)
+            {
+                m_logger->debug("NR full profile refused inconsistent N3 QFI");
+                return;
+            }
+        }
         if (m_rateLimiter->allowDownlinkPacket(sessionInd, gtp->payload.length()))
         {
             auto w = std::make_unique<NmGnbGtpToRls>(NmGnbGtpToRls::DATA_PDU_DELIVERY);
             w->ueId = GetUeId(sessionInd);
             w->psi = GetPsi(sessionInd);
+            w->drb = binding;
             w->pdu = std::move(gtp->payload);
             m_base->rlsTask->push(std::move(w));
         }

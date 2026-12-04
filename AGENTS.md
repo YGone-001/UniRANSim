@@ -104,7 +104,8 @@ code.
 - Keep both standalone RAT CI builds and the blocking NR coverage and
   sanitizer integration steps. The NR RLC engine has isolated deterministic
   verification. The opt-in production NR profile uses PDCP/RLC for signaling.
-  Both profiles retain the raw IPv4/RLS/N3 user plane.
+  Legacy and SRB-aware profiles retain the raw IPv4/RLS/N3 user plane.
+  Full bearer-aware profile 2 uses protected NR data radio bearers.
   The deterministic profile carries no real-5GC claim.
 - Records: `docs/user-plane/nr-gtpu-session-lifecycle.md`,
   `docs/protocols/nr-registration-pdu-session-runtime.md` and
@@ -113,7 +114,8 @@ code.
 ## NR RLC engine and bearer boundary
 
 - `nr-rlc` belongs to NR and links into the combined test executable. Production
-  `nr-ue` and `nr-gnb` keep the existing RLS data path for raw IPv4. CMake
+  `nr-ue` and `nr-gnb` keep raw IPv4 for profiles 0 and 1 and use RLC AM12
+  for DRB traffic in profile 2. CMake
   gates keep `nr-rlc` outside `nr-cli` and LTE-only closure.
 - TS 38.322 V18.2.0 defines the tested wire formats. TM has no SN. UM supports
   6/12 bits and AM supports 12/18 bits. Keep independent vectors and checked
@@ -169,6 +171,28 @@ code.
 - Run `--test-case="nr/security/*,nr/pdcp/*"`. See
   `docs/protocols/nr-pdcp-engine.md`, `docs/protocols/nr-as-security-foundation.md`
   and `docs/protocols/nr-pdcp-rlc-bearer-integration-contract.md`.
+
+## NR full bearer-aware data boundary
+
+- `rlsFullBearer: true` is opt-in at both peers. Profile 2 keeps the SRB
+  frame format, uses explicit DRB/LCID/epoch/generation for data and refuses
+  raw RLS user DATA. Keep `nr-sdap` and the data bearer owners outside LTE
+  and `nr-cli` closure.
+- The bounded profile is IPv4, one non-GBR default QFI and one DRB per
+  session, PDCP12, AM12, and both NEA2 and NIA2. Resolve PSI/QFI from the
+  authenticated NAS and NGAP procedures plus protected RRC configuration.
+  Count and generation are per bearer. Never reuse a DRB identity under
+  the same AS key or treat an RLS acknowledgement as RLC STATUS.
+- The configured SDAP data octet stays clear and is included in the PDCP
+  integrity input. Cipher only the IP packet and MAC-I. Key ownership
+  remains in RRC and PDCP; logging or forwarding key material is forbidden.
+- A matching authenticated RRC completion and confirmed GTP batch precede
+  NGAP setup success. Release fences late traffic and clears the bearer,
+  NAS binding, TUN, both TEID indexes and session limiters. Other sessions
+  retain their COUNT and readiness unless context release is required.
+- The harness requires three fresh private-namespace runs, exact TUN/N3
+  traffic, independent OpenSSL verification, and cleanup. See
+  `docs/user-plane/nr-protected-user-plane.md`.
 
 ## GTP-U receive path
 

@@ -150,6 +150,9 @@ class N2
   public:
     explicit N2(int fd) : fd(fd)
     {
+        int enabled = 1;
+        require(setsockopt(fd, IPPROTO_SCTP, SCTP_NODELAY, &enabled, sizeof(enabled)) == 0,
+                "SCTP_NODELAY unavailable");
         sctp_event_subscribe events{};
         events.sctp_data_io_event = 1;
         require(setsockopt(fd, IPPROTO_SCTP, SCTP_EVENTS, &events, sizeof(events)) == 0, "SCTP events unavailable");
@@ -235,10 +238,12 @@ class N2
     bool waitForUplink(int timeout) const { return readable(fd, timeout); }
 
     void initialContext(const OctetString &securityKey, const OctetString &nas, const std::string &scenario) const;
-    uint32_t sessionSetup(int psi, const OctetString &nas, bool duplicate = false) const;
-    void sendSessionRelease(int psi) const;
+    uint32_t sessionSetup(int psi, const OctetString &nas, bool reject = false, bool full = false,
+                          bool requireProtection = true, bool releaseWhilePending = false) const;
+    void sendSessionRelease(int psi, const OctetString &nas = {}) const;
     void receiveSessionRelease(int psi) const;
     void paging() const;
+    void waitForContextReleaseRequest() const;
     void releaseContext() const;
 };
 } // namespace nr_fixture

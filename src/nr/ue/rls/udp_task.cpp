@@ -29,7 +29,8 @@ namespace nr::ue
 {
 
 RlsUdpTask::RlsUdpTask(TaskBase *base, RlsSharedContext *shCtx, const std::vector<std::string> &searchSpace)
-    : m_bearerProfile(base->config->rlsBearerAware ? rls::BearerProfileVersion : 0), m_server{}, m_ctlTask{}, m_shCtx{shCtx}, m_searchSpace{}, m_cells{}, m_cellIdToSti{}, m_lastLoop{},
+    : m_bearerProfile(base->config->rlsFullBearer ? rls::FullBearerProfileVersion :
+                          base->config->rlsBearerAware ? rls::BearerProfileVersion : 0), m_server{}, m_ctlTask{}, m_shCtx{shCtx}, m_searchSpace{}, m_cells{}, m_cellIdToSti{}, m_lastLoop{},
       m_cellIdCounter{}
 {
     m_logger = base->logBase->makeUniqueLogger(base->config->getLoggerPrefix() + "rls-udp");

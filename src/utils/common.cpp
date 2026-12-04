@@ -31,6 +31,18 @@ static_assert(sizeof(long long) == sizeof(uint64_t));
 
 static std::atomic<int> g_idCounter = 1;
 
+bool utils::IsCompleteIpv4(const OctetString &packet)
+{
+    if (packet.length() < 20)
+        return false;
+
+    const auto *data = packet.data();
+    const int headerLength = (data[0] & 0x0f) * 4;
+    const int totalLength = (data[2] << 8) | data[3];
+    return (data[0] >> 4) == 4 && headerLength >= 20 && totalLength >= headerLength &&
+        totalLength <= packet.length();
+}
+
 static bool IPv6FromString(const char *szAddress, uint8_t *address)
 {
     auto asciiToHex = [](char c) -> int {

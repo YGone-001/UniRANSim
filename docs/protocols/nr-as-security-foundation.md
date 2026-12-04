@@ -81,3 +81,13 @@ The vectors cover both directions, SRB and DRB key domains, RB 32 and the
 32-bit COUNT limit. Protected negative cases vary both keys, direction,
 bearer ID, COUNT, header, payload, MAC-I and length. The cipher-only vector
 intentionally shows that modified data can be delivered without integrity.
+
+## Production user-plane key ownership
+
+The full bearer-aware RRC owners derive K_UPenc and K_UPint after
+authenticated initial AS activation. NAS provides K_gNB to UE RRC, and
+NGAP provides K_gNB to gNB RRC. Further user-plane setup passes typed
+identities, with no root key or credential in SDAP, RLS, GTP or NAS
+exchange messages. Each DRB owns two directional PDCP contexts. The RRC
+context retires each used DRB ID for the lifetime of its K_gNB, and
+destroys the derived keys on release. See the [DRB runtime](nr-drb-runtime.md).

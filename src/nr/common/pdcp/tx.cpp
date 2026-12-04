@@ -6,10 +6,10 @@
 namespace nr::pdcp
 {
 
-Tx::Tx(Profile profile, security::Context &&security, Lower lower)
-    : m_profile(profile), m_security(std::move(security)), m_lower(std::move(lower))
+Tx::Tx(Profile profile, security::Context &&security, Lower lower, SdapHeader sdap)
+    : m_profile(profile), m_sdap(sdap), m_security(std::move(security)), m_lower(std::move(lower))
 {
-    if (!detail::ValidBinding(profile, m_security) || !m_lower)
+    if (!detail::ValidBinding(profile, m_security, m_sdap) || !m_lower)
         throw std::invalid_argument("invalid NR PDCP transmit binding");
 }
 
@@ -19,7 +19,8 @@ TxResult Tx::submit(const uint8_t *sdu, size_t size)
         return TxResult::Released;
     if (hasPending())
         return TxResult::Busy;
-    if (!sdu || !size || size > MaxSduSize)
+    const auto sdap = ClearSdapBytes(m_sdap);
+    if (!sdu || size <= sdap || size > MaxSduSize)
         return TxResult::Invalid;
     if (m_next == CountLimit)
         return TxResult::Exhausted;
@@ -40,7 +41,8 @@ TxResult Tx::submit(const uint8_t *sdu, size_t size)
             return TxResult::Invalid;
         std::copy(tag->begin(), tag->end(), protectedPdu.data() + clearSize);
     }
-    if (!m_security.cipher(count, protectedPdu.data() + header, protectedPdu.size() - header))
+    const auto offset = header + sdap;
+    if (!m_security.cipher(count, protectedPdu.data() + offset, protectedPdu.size() - offset))
         return TxResult::Invalid;
 
     m_pending = std::move(protectedPdu);

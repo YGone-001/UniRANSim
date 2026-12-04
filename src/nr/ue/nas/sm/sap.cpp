@@ -14,6 +14,7 @@
 #include <nr/ue/app/task.hpp>
 #include <nr/ue/nas/mm/mm.hpp>
 #include <nr/ue/rls/task.hpp>
+#include <nr/ue/rrc/task.hpp>
 
 namespace nr::ue
 {
@@ -70,6 +71,17 @@ void NasSm::handleUplinkDataRequest(int psi, OctetString &&data)
             handleUplinkStatusChange(psi, false);
         }
 
+        if (m_base->config->rlsFullBearer)
+        {
+            const auto binding = m_drbBindings.find(psi);
+            if (binding == m_drbBindings.end() || binding->second.epoch != m_mm->m_connectedRadioEpoch)
+                return;
+            auto delivery = std::make_unique<NmUeNasToRrc>(NmUeNasToRrc::DRB_UPLINK);
+            delivery->drb = binding->second;
+            delivery->nasPdu = std::move(data);
+            m_base->rrcTask->push(std::move(delivery));
+            return;
+        }
         auto m = std::make_unique<NmUeNasToRls>(NmUeNasToRls::DATA_PDU_DELIVERY);
         m->psi = psi;
         m->pdu = std::move(data);
@@ -97,6 +109,9 @@ void NasSm::handleDownlinkDataRequest(int psi, OctetString &&data)
         state != EMmSubState::MM_SERVICE_REQUEST_INITIATED_PS)
         return;
 
+    if (m_base->config->rlsFullBearer &&
+        (!m_drbBindings.count(psi) || m_pduSessions[psi]->psState != EPsState::ACTIVE))
+        return;
     auto w = std::make_unique<NmUeNasToApp>(NmUeNasToApp::DOWNLINK_DATA_DELIVERY);
     w->psi = psi;
     w->data = std::move(data);

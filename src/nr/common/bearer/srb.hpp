@@ -11,13 +11,15 @@ namespace nr::bearer
 {
 
 // The RRC actor owns the runtime. Callbacks defer copies to queues owned by this instance.
-class Srb final : private rlc::IRlcConsumer
+class RadioBearer final : private rlc::IRlcConsumer
 {
   public:
     using Emit = std::function<void(rls::BearerFrame &&)>;
     enum class Protection { Bootstrap, Integrity, Full };
 
-    Srb(rls::SignallingBearer bearer, rls::BearerDirection direction, uint64_t epoch);
+    RadioBearer(rls::SignallingBearer bearer, rls::BearerDirection direction, uint64_t epoch);
+    RadioBearer(rls::BearerDirection direction, uint64_t epoch, uint8_t drb, uint8_t lcid,
+                uint32_t generation, security::Context &&tx, security::Context &&rx);
     uint64_t epoch() const { return m_epoch; }
     bool submit(const OctetString &sdu);
     bool receive(rls::BearerFrame &&frame, pdcp::Tick now);
@@ -41,7 +43,11 @@ class Srb final : private rlc::IRlcConsumer
     void sduSuccessfulDelivery(rlc::IRlcEntity *, int) override;
     bool admit(const uint8_t *data, size_t size);
 
+    void startAm(security::Context &&tx, security::Context &&rx);
     const rls::SignallingBearer m_bearer;
+    const uint8_t m_drb{};
+    const uint8_t m_lcid{};
+    const uint32_t m_generation{};
     const rls::BearerDirection m_txDirection;
     const uint64_t m_epoch;
     std::unique_ptr<rlc::IRlcEntity> m_rlc;
@@ -53,6 +59,8 @@ class Srb final : private rlc::IRlcConsumer
     size_t m_unacknowledged = 0;
     bool m_failed = false;
 };
+
+using Srb = RadioBearer;
 
 pdcp::Tick Now();
 

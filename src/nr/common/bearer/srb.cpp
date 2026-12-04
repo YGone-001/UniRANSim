@@ -51,7 +51,7 @@ bool Wake::consume(int token)
     return true;
 }
 
-Srb::Srb(rls::SignallingBearer bearer, rls::BearerDirection direction, uint64_t epoch)
+RadioBearer::RadioBearer(rls::SignallingBearer bearer, rls::BearerDirection direction, uint64_t epoch)
     : m_bearer(bearer), m_txDirection(direction), m_epoch(epoch)
 {
     if (m_bearer == rls::SignallingBearer::Srb0)
@@ -60,13 +60,29 @@ Srb::Srb(rls::SignallingBearer bearer, rls::BearerDirection direction, uint64_t 
         return;
     }
 
-    m_rlc.reset(rlc::NewAmEntity(this, 12, RlcCapacity, RlcCapacity, -1, -1, 8, 45, 35, 0));
     auto tx = security::Context::Create(identity(true), {}, nullptr, nullptr);
     auto rx = security::Context::Create(identity(false), {}, nullptr, nullptr);
-    m_tx = std::make_unique<pdcp::Tx>(pdcp::Profile::Srb12, std::move(tx.value()),
-                                    [this](const pdcp::Bytes &pdu) { return admit(pdu.data(), pdu.size()); });
-    m_rx = std::make_unique<pdcp::Rx>(pdcp::RxConfig{pdcp::Profile::Srb12, std::nullopt, RlcCapacity},
-                                    std::move(rx.value()), [this](uint32_t, const pdcp::Bytes &sdu) {
+    startAm(std::move(tx.value()), std::move(rx.value()));
+}
+
+RadioBearer::RadioBearer(rls::BearerDirection direction, uint64_t epoch, uint8_t drb, uint8_t lcid, uint32_t generation,
+                         security::Context &&tx, security::Context &&rx)
+    : m_bearer(rls::SignallingBearer::Srb1), m_drb(drb), m_lcid(lcid), m_generation(generation),
+      m_txDirection(direction), m_epoch(epoch)
+{
+    startAm(std::move(tx), std::move(rx));
+}
+
+void RadioBearer::startAm(security::Context &&tx, security::Context &&rx)
+{
+    m_rlc.reset(rlc::NewAmEntity(this, 12, RlcCapacity, RlcCapacity, -1, -1, 8, 45, 35, 0));
+    const auto profile = m_drb ? pdcp::Profile::Drb12 : pdcp::Profile::Srb12;
+    const auto header = m_drb ? pdcp::SdapHeader::Present : pdcp::SdapHeader::Absent;
+    const auto reorder = m_drb ? std::optional<pdcp::Tick>{100} : std::nullopt;
+    m_tx = std::make_unique<pdcp::Tx>(profile, std::move(tx),
+                                    [this](const pdcp::Bytes &pdu) { return admit(pdu.data(), pdu.size()); }, header);
+    m_rx = std::make_unique<pdcp::Rx>(pdcp::RxConfig{profile, reorder, RlcCapacity, header},
+                                    std::move(rx), [this](uint32_t, const pdcp::Bytes &sdu) {
                                         if (m_upper.size() == DeferredCapacity)
                                             m_failed = true;
                                         else
@@ -74,14 +90,15 @@ Srb::Srb(rls::SignallingBearer bearer, rls::BearerDirection direction, uint64_t 
                                     });
 }
 
-security::Identity Srb::identity(bool tx) const
+security::Identity RadioBearer::identity(bool tx) const
 {
     const bool uplink = (m_txDirection == rls::BearerDirection::Uplink) == tx;
-    return {m_epoch, security::BearerClass::Signalling, 1,
+    return {m_epoch, m_drb ? security::BearerClass::Data : security::BearerClass::Signalling,
+            m_drb ? m_drb : uint8_t{1},
             uplink ? security::Direction::Uplink : security::Direction::Downlink};
 }
 
-bool Srb::admit(const uint8_t *data, size_t size)
+bool RadioBearer::admit(const uint8_t *data, size_t size)
 {
     if (!m_rlc->tryReceiveSdu(data, static_cast<int>(size), 0))
         return false;
@@ -90,7 +107,7 @@ bool Srb::admit(const uint8_t *data, size_t size)
     return true;
 }
 
-bool Srb::submit(const OctetString &sdu)
+bool RadioBearer::submit(const OctetString &sdu)
 {
     if (m_failed)
         return false;
@@ -100,11 +117,12 @@ bool Srb::submit(const OctetString &sdu)
     return result == pdcp::TxResult::Submitted || result == pdcp::TxResult::Pending;
 }
 
-bool Srb::receive(rls::BearerFrame &&frame, pdcp::Tick now)
+bool RadioBearer::receive(rls::BearerFrame &&frame, pdcp::Tick now)
 {
     const auto expected = m_txDirection == rls::BearerDirection::Uplink ? rls::BearerDirection::Downlink
                                                                         : rls::BearerDirection::Uplink;
     if (m_failed || frame.epoch != m_epoch || frame.bearer != m_bearer || frame.direction != expected ||
+        frame.drb != m_drb || frame.lcid != m_lcid || frame.generation != m_generation ||
         frame.pdu.length() < 1 || frame.pdu.length() > rls::BearerGrantLimit)
         return false;
     m_rlc->timerCycle(static_cast<int64_t>(now));
@@ -112,7 +130,7 @@ bool Srb::receive(rls::BearerFrame &&frame, pdcp::Tick now)
     return true;
 }
 
-void Srb::drive(pdcp::Tick now, const Emit &emit)
+void RadioBearer::drive(pdcp::Tick now, const Emit &emit)
 {
     m_wake.reset();
     m_rlc->timerCycle(static_cast<int64_t>(now));
@@ -123,16 +141,17 @@ void Srb::drive(pdcp::Tick now, const Emit &emit)
         if (m_tx && m_tx->hasPending())
             m_tx->retry();
         std::array<uint8_t, rls::BearerGrantLimit> pdu{};
-        const int size = m_rlc->createPdu(pdu.data(), m_tx ? AmGrant : rls::BearerGrantLimit);
+        const int grant = m_drb ? 32 : m_tx ? AmGrant : rls::BearerGrantLimit;
+        const int size = m_rlc->createPdu(pdu.data(), grant);
         if (size == 0)
             return;
-        emit({m_txDirection, m_bearer, m_epoch, OctetString::FromArray(pdu.data(), size)});
+        emit({m_txDirection, m_bearer, m_epoch, OctetString::FromArray(pdu.data(), size), m_drb, m_lcid, m_generation});
     }
     if (!m_failed)
         m_wake = now + 1;
 }
 
-std::optional<pdcp::Tick> Srb::deadline() const
+std::optional<pdcp::Tick> RadioBearer::deadline() const
 {
     auto earliest = m_wake;
     const auto add = [&](pdcp::Tick due) { earliest = earliest ? std::min(*earliest, due) : due; };
@@ -144,12 +163,12 @@ std::optional<pdcp::Tick> Srb::deadline() const
     return earliest;
 }
 
-bool Srb::idle() const
+bool RadioBearer::idle() const
 {
     return !m_tx || (!m_tx->hasPending() && m_unacknowledged == 0);
 }
 
-void Srb::deliverSdu(rlc::IRlcEntity *, uint8_t *data, int size)
+void RadioBearer::deliverSdu(rlc::IRlcEntity *, uint8_t *data, int size)
 {
     if (!m_tx && m_upper.size() < DeferredCapacity)
         m_upper.push_back(OctetString::FromArray(data, size));
@@ -159,23 +178,23 @@ void Srb::deliverSdu(rlc::IRlcEntity *, uint8_t *data, int size)
         m_failed = true;
 }
 
-void Srb::sduSuccessfulDelivery(rlc::IRlcEntity *, int)
+void RadioBearer::sduSuccessfulDelivery(rlc::IRlcEntity *, int)
 {
     if (m_unacknowledged)
         --m_unacknowledged;
 }
 
-std::optional<OctetString> Srb::takeRlc()
+std::optional<OctetString> RadioBearer::takeRlc()
 {
     return Take(m_lower);
 }
 
-std::optional<OctetString> Srb::takeSdu()
+std::optional<OctetString> RadioBearer::takeSdu()
 {
     return Take(m_upper);
 }
 
-pdcp::RxResult Srb::decode(const OctetString &pdu, pdcp::Tick now, security::Context *activating)
+pdcp::RxResult RadioBearer::decode(const OctetString &pdu, pdcp::Tick now, security::Context *activating)
 {
     if (!m_rx)
         return pdcp::RxResult::Invalid;
@@ -184,27 +203,27 @@ pdcp::RxResult Srb::decode(const OctetString &pdu, pdcp::Tick now, security::Con
     return m_rx->receive(pdu.data(), pdu.length(), now);
 }
 
-bool Srb::promoteTx(security::Context &&candidate)
+bool RadioBearer::promoteTx(security::Context &&candidate)
 {
     return m_tx && m_tx->promote(std::move(candidate));
 }
 
-bool Srb::promoteRx(security::Context &&candidate)
+bool RadioBearer::promoteRx(security::Context &&candidate)
 {
     return m_rx && m_rx->promote(std::move(candidate));
 }
 
 std::optional<security::Context> MakeContext(const security::RootKey &key, security::Identity identity,
-                                             Srb::Protection protection)
+                                             RadioBearer::Protection protection)
 {
-    if (protection == Srb::Protection::Bootstrap)
+    if (protection == RadioBearer::Protection::Bootstrap)
         return security::Context::Create(identity, {}, nullptr, nullptr);
     auto enc = security::DeriveAlgorithmKey(key, security::Purpose::RrcEncryption, security::Algorithm::Aes);
     auto mac = security::DeriveAlgorithmKey(key, security::Purpose::RrcIntegrity, security::Algorithm::Aes);
     if (!enc || !mac)
         return std::nullopt;
     auto ctx = security::Context::Create(identity, {security::Algorithm::Aes, security::Algorithm::Aes,
-                                                    protection == Srb::Protection::Full, true}, &*enc, &*mac);
+                                                    protection == RadioBearer::Protection::Full, true}, &*enc, &*mac);
     security::Wipe(enc->bytes.data(), enc->bytes.size());
     security::Wipe(mac->bytes.data(), mac->bytes.size());
     return ctx;

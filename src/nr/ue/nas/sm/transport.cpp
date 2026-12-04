@@ -96,6 +96,17 @@ void NasSm::receiveSmMessage(const nas::SmMessage &msg)
         return;
     }
 
+    if (!m_drbProposals.empty() && msg.messageType != nas::EMessageType::PDU_SESSION_ESTABLISHMENT_ACCEPT)
+        return;
+    if (!m_drbReleases.empty())
+    {
+        const auto psi = msg.pduSessionId;
+        if (msg.messageType == nas::EMessageType::PDU_SESSION_RELEASE_COMMAND && !msg.pti &&
+            m_drbReleases.count(psi) && m_pduSessions[psi]->psState == EPsState::ACTIVE)
+            m_stagedReleases.emplace(psi, nas::utils::DeepCopyMsg(msg));
+        return;
+    }
+
     switch (msg.messageType)
     {
     case nas::EMessageType::PDU_SESSION_ESTABLISHMENT_ACCEPT:

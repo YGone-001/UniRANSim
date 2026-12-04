@@ -24,6 +24,10 @@ namespace testing
 struct StateSeed;
 }
 
+// A configured data header only. SDAP control PDUs are outside this PDCP profile.
+enum class SdapHeader { Absent, Present };
+inline size_t ClearSdapBytes(SdapHeader header) { return header == SdapHeader::Present ? 1 : 0; }
+
 enum class TxResult { Submitted, Pending, Busy, Invalid, Exhausted, Released };
 
 class Tx
@@ -32,7 +36,7 @@ class Tx
     // true means the lower layer has taken a copy. The view is valid only during the call.
     using Lower = std::function<bool(const Bytes &)>;
 
-    Tx(Profile profile, security::Context &&security, Lower lower);
+    Tx(Profile profile, security::Context &&security, Lower lower, SdapHeader sdap = SdapHeader::Absent);
     Tx(const Tx &) = delete;
     Tx &operator=(const Tx &) = delete;
 
@@ -47,6 +51,7 @@ class Tx
     friend struct testing::StateSeed;
 
     Profile m_profile;
+    const SdapHeader m_sdap;
     security::Context m_security;
     Lower m_lower;
     uint64_t m_next = 0;
@@ -58,6 +63,7 @@ struct RxConfig
     Profile profile;
     std::optional<Tick> reorderingMs; // nullopt means infinity, zero permits immediate expiry
     size_t bufferBytes;
+    SdapHeader sdap = SdapHeader::Absent;
 };
 
 struct RxState
@@ -109,9 +115,10 @@ class Rx
 namespace detail
 {
 
-inline bool ValidBinding(Profile profile, const security::Context &context)
+inline bool ValidBinding(Profile profile, const security::Context &context, SdapHeader sdap)
 {
     return SnBits(profile) && context.valid() &&
+           (sdap == SdapHeader::Absent || (sdap == SdapHeader::Present && profile != Profile::Srb12)) &&
            (profile == Profile::Srb12) == (context.identity().bearerClass == security::BearerClass::Signalling);
 }
 

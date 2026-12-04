@@ -17,6 +17,10 @@ void UeRrcTask::sendBearer(rls::BearerFrame &&frame)
 
 void UeRrcTask::resetBearers()
 {
+    m_drb.clear();
+    m_dataTransaction.reset();
+    m_spentDrb.clear();
+    m_upKeys.clear();
     m_srb0.reset();
     m_srb1.reset();
     m_pendingNas.clear();
@@ -40,13 +44,27 @@ void UeRrcTask::driveBearers()
         return;
     }
 
+    if (m_dataTransaction && now >= m_dataTransaction->deadline)
+    {
+        m_logger->warn("NR DRB configuration timed out at UE");
+        handleRadioLinkFailure(rls::ERlfCause::SIGNALLING_BEARER_FAILURE);
+        return;
+    }
     auto next = m_radioDeadline;
+    if (m_dataTransaction)
+        bearer::KeepEarliest(next, m_dataTransaction->deadline);
     for (auto *rb : {m_srb0.get(), m_srb1.get()})
     {
         if (!rb)
             continue;
         rb->drive(now, [this](auto &&frame) { sendBearer(std::move(frame)); });
         bearer::KeepEarliest(next, rb->failed() ? std::optional<pdcp::Tick>{now} : rb->deadline());
+    }
+    for (auto &[id, drb] : m_drb)
+    {
+        drb->drive(now, [this](auto &&frame) { sendBearer(std::move(frame)); });
+        drainData(*drb);
+        bearer::KeepEarliest(next, drb->deadline());
     }
     if (const auto timer = m_radioWake.arm(next, now))
         setTimer(timer->first, timer->second);
@@ -58,6 +76,11 @@ void UeRrcTask::receiveBearer(int cellId, const OctetString &wire)
     if (!frame || cellId != m_radioCell)
         return;
     const auto now = bearer::Now();
+    if (frame->data())
+    {
+        receiveData(std::move(*frame), now);
+        return;
+    }
     auto *rb = frame->bearer == rls::SignallingBearer::Srb0 ? m_srb0.get() : m_srb1.get();
     if (!rb || !rb->receive(std::move(*frame), now))
     {
@@ -117,6 +140,12 @@ void UeRrcTask::receiveSrb1(const OctetString &sealed, pdcp::Tick now)
             if (!verified || !txIntegrity || !txFull || !rxFull || !m_srb1->promoteTx(std::move(*txIntegrity)) ||
                 !m_srb1->submit(complete) || !m_srb1->promoteTx(std::move(*txFull)) ||
                 !m_srb1->promoteRx(std::move(*rxFull)))
+            {
+                m_radioFailed = true;
+                driveBearers();
+                return;
+            }
+            if (m_base->config->rlsFullBearer && !m_upKeys.establish(*key, m_srb1->epoch()))
             {
                 m_radioFailed = true;
                 driveBearers();

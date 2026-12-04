@@ -111,6 +111,15 @@ void GnbRlsTask::onLoop()
         switch (w.present)
         {
         case NmGnbGtpToRls::DATA_PDU_DELIVERY: {
+            if (m_base->config->rlsFullBearer)
+            {
+                auto out = std::make_unique<NmGnbRlsToRrc>(NmGnbRlsToRrc::DOWNLINK_DRB);
+                out->ueId = w.ueId;
+                out->drb = w.drb;
+                out->data = std::move(w.pdu);
+                m_base->rrcTask->push(std::move(out));
+                break;
+            }
             auto m = std::make_unique<NmGnbRlsToRls>(NmGnbRlsToRls::DOWNLINK_DATA);
             m->ueId = w.ueId;
             m->psi = w.psi;

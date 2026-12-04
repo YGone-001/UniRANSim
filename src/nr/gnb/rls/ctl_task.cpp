@@ -24,7 +24,7 @@ namespace nr::gnb
 {
 
 RlsControlTask::RlsControlTask(TaskBase *base, uint64_t sti)
-    : m_bearerAware(base->config->rlsBearerAware), m_sti{sti}, m_mainTask{}, m_udpTask{}, m_pduMap{}, m_pendingAck{}
+    : m_bearerAware(base->config->rlsBearerAware), m_fullBearer(base->config->rlsFullBearer), m_sti{sti}, m_mainTask{}, m_udpTask{}, m_pduMap{}, m_pendingAck{}
 {
     m_logger = base->logBase->makeUniqueLogger("rls-ctl");
 }
@@ -128,6 +128,11 @@ void RlsControlTask::handleRlsMessage(int ueId, rls::RlsMessage &msg)
 
         if (m.pduType == rls::EPduType::DATA)
         {
+            if (m_fullBearer)
+            {
+                m_logger->warn("NR full bearer profile refused raw user DATA");
+                return;
+            }
             auto w = std::make_unique<NmGnbRlsToRls>(NmGnbRlsToRls::UPLINK_DATA);
             w->ueId = ueId;
             w->psi = static_cast<int>(m.payload);
@@ -225,6 +230,8 @@ void RlsControlTask::handleDownlinkRrcDelivery(int ueId, uint32_t pduId, rrc::Rr
 
 void RlsControlTask::handleDownlinkDataDelivery(int ueId, int psi, OctetString &&data)
 {
+    if (m_fullBearer)
+        return;
     rls::RlsPduTransmission msg{m_sti};
     msg.pduType = rls::EPduType::DATA;
     msg.pdu = std::move(data);

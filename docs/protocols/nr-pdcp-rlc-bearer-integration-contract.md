@@ -52,7 +52,7 @@ Use `nr-tests --test-case="nr/pdcp/composition:*"` for traces and assertions.
   old scheduled work, resolves pending application ownership and invalidates
   the security context.
 
-## Production prerequisites
+## Integration contract
 
 1. Define a compatible peer/RLS transport profile with logical-channel
    identity, epoch, grants and failure handling. Map CCCH/SRB0 to RLC TM
@@ -73,6 +73,8 @@ Use `nr-tests --test-case="nr/pdcp/composition:*"` for traces and assertions.
    state. Add production acceptance for both endpoints through actual
    RRC configuration and delivery.
 
-Production UE/gNB integration, live AS activation, NR MAC scheduling, RF,
-advanced bearer features and real-network interoperability are outside the
-fixture. The production TUN/RLS/N3 regression remains a separate acceptance.
+The independent two-endpoint fixture covers the engine contract.
+[Production DRB12/AM12](nr-drb-runtime.md) applies it with protected RRC
+configuration and an explicit default SDAP QFI. The production acceptance
+uses real TUN/N3 and simulated RLS, with NR MAC scheduling, RF and
+real-network interoperability outside the exercised scope.

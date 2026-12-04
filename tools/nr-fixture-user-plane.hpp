@@ -73,6 +73,7 @@ class Traffic
     const uint32_t dlTeid;
     const uint32_t ulTeid;
     const int psi;
+    const uint8_t qfi;
     const sockaddr_in ue;
     const sockaddr_in remote;
     const sockaddr_in n3 = endpoint("127.0.0.2", 2152);
@@ -80,8 +81,8 @@ class Traffic
     Socket app{socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)};
 
   public:
-    Traffic(int upf, uint32_t dlTeid, uint32_t ulTeid, int psi, const char *ueIp, const char *remoteIp)
-        : upf(upf), dlTeid(dlTeid), ulTeid(ulTeid), psi(psi), ue(endpoint(ueIp, 41000 + psi)),
+    Traffic(int upf, uint32_t dlTeid, uint32_t ulTeid, int psi, const char *ueIp, const char *remoteIp, int qfi)
+        : upf(upf), dlTeid(dlTeid), ulTeid(ulTeid), psi(psi), qfi(qfi), ue(endpoint(ueIp, 41000 + psi)),
           remote(endpoint(remoteIp, 42000 + psi)), tun(waitForTun(ue, true))
     {
         require(setsockopt(app, SOL_SOCKET, SO_BINDTODEVICE, tun.c_str(), tun.size() + 1) == 0,
@@ -108,7 +109,7 @@ class Traffic
             0x34, 0xff, static_cast<uint8_t>((8 + innerSize) >> 8), static_cast<uint8_t>(8 + innerSize),
             static_cast<uint8_t>(ulTeid >> 24), static_cast<uint8_t>(ulTeid >> 16),
             static_cast<uint8_t>(ulTeid >> 8), static_cast<uint8_t>(ulTeid),
-            0, 0, 0, 0x85, 1, 0x10, 9, 0};
+            0, 0, 0, 0x85, 1, 0x10, qfi, 0};
         require(std::equal(header.begin(), header.end(), wire), "UL TEID or PDU Session Container bytes differ");
         const auto *ip = wire + header.size();
         require(ip[0] == 0x45 && ip[9] == IPPROTO_UDP && read16(ip + 2) == innerSize && ipChecksum(ip) == 0 &&
@@ -121,7 +122,7 @@ class Traffic
                   << OctetString::FromArray(wire, n).toHexString() << std::endl;
     }
 
-    void downlink(const std::string &payload, bool expected = true, uint32_t otherTeid = 0) const
+    void downlink(const std::string &payload, bool expected = true, uint32_t otherTeid = 0, uint8_t otherQfi = 0) const
     {
         const auto teid = otherTeid ? otherTeid : dlTeid;
         const auto innerSize = 28 + payload.size();
@@ -133,7 +134,7 @@ class Traffic
         put16(wire.data() + 6, teid & 0xffff);
         wire[11] = 0x85;
         wire[12] = 1;
-        wire[14] = 9;
+        wire[14] = otherQfi ? otherQfi : qfi;
 
         auto *ip = wire.data() + 16;
         ip[0] = 0x45;

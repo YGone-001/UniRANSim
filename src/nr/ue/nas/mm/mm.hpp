@@ -206,6 +206,8 @@ class NasMm
 
   private: /* Service Access Point */
     void handleRrcEvent(const NmUeRrcToNas &msg);
+    void receiveRadioNas(const OctetString &pdu, uint64_t epoch);
+    void configureDrbs(const NmUeRrcToNas &msg);
     void handleNasEvent(const NmUeNasToNas &msg);
 };
 

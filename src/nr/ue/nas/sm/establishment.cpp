@@ -139,8 +139,6 @@ void NasSm::receiveEstablishmentAccept(const nas::PduSessionEstablishmentAccept 
     if (!checkPtiAndPsi(msg))
         return;
 
-    freeProcedureTransactionId(msg.pti);
-
     auto &pduSession = m_pduSessions[msg.pduSessionId];
     if (pduSession->psState != EPsState::ACTIVE_PENDING)
     {
@@ -148,6 +146,32 @@ void NasSm::receiveEstablishmentAccept(const nas::PduSessionEstablishmentAccept 
         sendSmCause(nas::ESmCause::MESSAGE_TYPE_NOT_COMPATIBLE_WITH_THE_PROTOCOL_STATE, msg.pti, msg.pduSessionId);
         return;
     }
+
+    if (m_base->config->rlsFullBearer)
+    {
+        const auto proposal = m_drbProposals.find(msg.pduSessionId);
+        const auto flow = sdap::DefaultQfi(msg.authorizedQoSRules.data);
+        if (proposal == m_drbProposals.end() || !flow || *flow != proposal->second.map.flow ||
+            msg.selectedPduSessionType.pduSessionType != nas::EPduSessionType::IPV4 ||
+            !msg.pduAddress || msg.pduAddress->sessionType != nas::EPduSessionType::IPV4 || msg.pduAddress->pduAddressInformation.length() != 4 ||
+            (msg.authorizedQoSFlowDescriptions &&
+             (msg.authorizedQoSFlowDescriptions->list.size() != 1 ||
+              msg.authorizedQoSFlowDescriptions->list.front().qfi != *flow)))
+        {
+            m_logger->warn("NR NAS rejected PDU session/DRB QFI mismatch PSI=%d", msg.pduSessionId);
+            m_stagedAccepts.erase(msg.pduSessionId);
+            return;
+        }
+        m_stagedAccepts.emplace(msg.pduSessionId, nas::utils::DeepCopyMsg(msg));
+        return;
+    }
+    finishEstablishment(msg);
+}
+
+void NasSm::finishEstablishment(const nas::PduSessionEstablishmentAccept &msg)
+{
+    freeProcedureTransactionId(msg.pti);
+    auto &pduSession = m_pduSessions[msg.pduSessionId];
 
     if (msg.smCause.has_value())
     {

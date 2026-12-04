@@ -14,6 +14,7 @@ GNB = ("127.0.0.2", 4997)
 RELAY = ("127.0.0.4", 4997)
 RLS_BODY = 26
 RLC_BODY = 40
+RRC_CONFIG_FAULTS = ("drb-invalid-lcid", "drb-unsupported-pdcp", "drb-unsupported-rlc")
 
 
 def srb_frame(packet):
@@ -26,9 +27,13 @@ def srb_frame(packet):
 
 
 class Relay:
-    def __init__(self, output, scenario):
+    def __init__(self, output, scenario, full=False, reference=None, fixture=None):
         self.scenario = scenario
         self.output = output
+        self.reference = reference
+        self.held_config = []
+        self.fixture = fixture
+        self.changed_config = None
         self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.socket.bind(RELAY)
         self.socket.settimeout(0.05)
@@ -47,6 +52,10 @@ class Relay:
         self.neighbor_heartbeat = None
         self.next_heartbeat = 0
         self.terminal_downlink = None
+        self.data = None
+        if full:
+            from nr_fixture_drb import DataOracle
+            self.data = DataOracle(self.record, scenario)
 
     def __enter__(self):
         self.thread.start()
@@ -98,6 +107,11 @@ class Relay:
             channel = int.from_bytes(packet[18:22], "big")
             if channel not in (0, 1, 4):
                 raise RuntimeError(f"unexpected raw dedicated RRC transport channel {channel}")
+
+        if self.data:
+            frames = self.data.inspect(packet)
+            if frames is not None:
+                return frames
 
         frame = srb_frame(packet)
         if frame is None:
@@ -193,9 +207,75 @@ class Relay:
             changed[RLC_BODY + 4] ^= 1
             self.record("tamper-active-pdcp", direction, sn)
             return (bytes(changed),)
+        if self.scenario in RRC_CONFIG_FAULTS and direction == 1 and sn == 4:
+            start = RLC_BODY + (4 if si in (2, 3) else 2)
+            if self.changed_config:
+                return (packet[:start] + self.changed_config[so:so + len(data)],)
+            self.held_config.append((packet[:start], so, len(data)))
+            if len(self.held_config) > 16:
+                raise RuntimeError("captured RRC configuration exceeded the fixture bound")
+            sealed = self.sealed.get((direction, sn))
+            if sealed is None:
+                return ()
+            self.changed_config = self.reprotect_srb(direction, sn, sealed, self.change_rrc_configuration)
+            self.record(self.scenario, direction, sn)
+            return tuple(head + self.changed_config[offset:offset + size]
+                         for head, offset, size in self.held_config)
+
+        if self.scenario == "drb-release-config" and direction == 1:
+            if sn == 4 and "config-forwarded" not in self.changed:
+                if len(self.held_config) >= 16:
+                    raise RuntimeError("pending DRB configuration exceeded bounded relay buffer")
+                self.held_config.append(packet)
+                if "drb-release-config" not in self.changed:
+                    self.changed.add("drb-release-config")
+                    (self.reference.parent / "rrc-config-pending").touch(exist_ok=False)
+                    self.record("drb-release-config", direction, sn)
+                return ()
+            if sn == 5 and self.held_config:
+                self.changed.add("config-forwarded")
+                held, self.held_config = self.held_config, []
+                return (*held, packet)
+        if self.scenario in ("drb-transaction", "drb-timeout") and direction == 0 and sn == 7:
+            self.record(self.scenario, direction, sn)
+            if self.scenario == "drb-timeout":
+                return ()
+            if si != 0:
+                raise RuntimeError("DRB configuration completion exceeded the fixture SRB grant")
+            changed = self.reprotect_srb(direction, sn, data, self.change_rrc_transaction)
+            return (packet[:-len(data)] + changed,)
         if self.scenario == "release-pending" and direction == 1 and sn >= 8:
             self.terminal_downlink = sn
         return (packet,)
+
+    def change_rrc_configuration(self, clear):
+        hex_bytes = subprocess.run((self.fixture, "--change-rrc-configuration", self.scenario),
+                                   input=clear.hex().encode(), capture_output=True, check=True, timeout=5).stdout
+        return bytes.fromhex(hex_bytes.decode())
+
+    @staticmethod
+    def change_rrc_transaction(clear):
+        if len(clear) != 2 or (clear[0] & 0xf8) != 0x08:
+            raise RuntimeError("unexpected RRCReconfigurationComplete UPER shape")
+        return bytes((clear[0] ^ 0x04,)) + clear[1:]
+
+    def reprotect_srb(self, direction, sn, data, change):
+        header, cipher = data[:2], data[2:]
+        if int.from_bytes(header, "big") != sn:
+            raise RuntimeError("unexpected SRB COUNT on captured DRB procedure")
+        root = self.reference.read_bytes()
+        prefix = sn.to_bytes(4, "big") + bytes((direction << 2, 0, 0, 0))
+        ctr = ("enc", "-aes-128-ctr", "-K", algorithm_key(root, 3).hex(), "-iv", (prefix + bytes(8)).hex())
+        cmac = ("mac", "-cipher", "AES-128-CBC", "-macopt", "hexkey:" + algorithm_key(root, 4).hex(), "CMAC")
+        clear = openssl(ctr, cipher)
+        expected = bytes.fromhex(openssl(cmac, prefix + header + clear[:-4]).decode())[:4]
+        if not hmac.compare_digest(expected, clear[-4:]):
+            raise RuntimeError("captured SRB integrity differs from the independent fixture")
+        message = change(clear[:-4])
+        if len(message) != len(clear) - 4 or message == clear[:-4]:
+            raise RuntimeError("fixture must change the message and preserve the protected extent")
+        mac = bytes.fromhex(openssl(cmac, prefix + header + message).decode())[:4]
+        return header + openssl(ctr, message + mac)
 
     def store(self, direction, sn, si, so, data):
         key = direction, sn

@@ -25,6 +25,7 @@ namespace utils
 std::vector<uint8_t> HexStringToVector(const std::string &hex);
 std::string VectorToHexString(const std::vector<uint8_t> &hex);
 int GetIpVersion(const std::string &address);
+bool IsCompleteIpv4(const OctetString &packet);
 OctetString IpToOctetString(const std::string &address);
 std::string OctetStringToIp(const OctetString &address);
 

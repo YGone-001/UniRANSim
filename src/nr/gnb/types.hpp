@@ -12,6 +12,7 @@
 
 #include <lib/app/monitor.hpp>
 #include <lib/asn/utils.hpp>
+#include <nr/common/bearer/drb.hpp>
 #include <utils/common_types.hpp>
 #include <utils/logger.hpp>
 #include <utils/network.hpp>
@@ -263,6 +264,7 @@ struct PduSessionResource
     PduSessionType sessionType = PduSessionType::UNSTRUCTURED;
     GtpTunnel upTunnel{};
     GtpTunnel downTunnel{};
+    bearer::Binding radioBinding{};
     asn::Unique<ASN_NGAP_QosFlowSetupRequestList> qosFlows{};
 
     PduSessionResource(const int ueId, const int psi) : ueId(ueId), psi(psi)
@@ -323,6 +325,7 @@ inline bool IsNtn(ECellAccessType type)
 struct GnbConfig
 {
     bool rlsBearerAware{};
+    bool rlsFullBearer{};
     /* Read from config file */
     int64_t nci{};     // 36-bit
     int gnbIdLength{}; // 22..32 bit

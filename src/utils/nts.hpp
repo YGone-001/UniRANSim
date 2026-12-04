@@ -44,6 +44,7 @@ enum class NtsMessageType
     GNB_NGAP_TO_RRC,
     GNB_RRC_TO_NGAP,
     GNB_NGAP_TO_GTP,
+    GNB_GTP_TO_NGAP,
     GNB_SCTP,
 
     UE_APP_TO_TUN,

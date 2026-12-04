@@ -9,12 +9,15 @@
 #include "encode.hpp"
 #include "task.hpp"
 #include "utils.hpp"
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <set>
 #include <stdexcept>
 #include <vector>
 #include <nr/gnb/gtp/task.hpp>
+#include <nr/gnb/rrc/task.hpp>
+#include <asn/ngap/ASN_NGAP_SecurityResult.h>
 #include <asn/ngap/ASN_NGAP_AssociatedQosFlowItem.h>
 #include <asn/ngap/ASN_NGAP_AssociatedQosFlowList.h>
 #include <asn/ngap/ASN_NGAP_Dynamic5QIDescriptor.h>
@@ -78,28 +81,32 @@ static bool IsGbrQosFlow(const ASN_NGAP_QosFlowLevelQosParameters &qosParameters
     return false;
 }
 
+static ASN_NGAP_PDUSessionResourceFailedToSetupItemSURes *MakeFailedSession(int psi, NgapCause cause)
+{
+    ASN_NGAP_PDUSessionResourceSetupUnsuccessfulTransfer transfer{};
+    ngap_utils::ToCauseAsn_Ref(cause, transfer.cause);
+    auto encoded = ngap_encode::EncodeS(asn_DEF_ASN_NGAP_PDUSessionResourceSetupUnsuccessfulTransfer, &transfer);
+    if (!encoded.length())
+        throw std::runtime_error("PDU session failure encoding failed");
+    auto *response = asn::New<ASN_NGAP_PDUSessionResourceFailedToSetupItemSURes>();
+    response->pDUSessionID = psi;
+    asn::SetOctetString(response->pDUSessionResourceSetupUnsuccessfulTransfer, encoded);
+    return response;
+}
+
 void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSessionResourceSetupRequest *msg)
 {
     std::vector<ASN_NGAP_PDUSessionResourceSetupItemSURes *> successList;
     std::vector<ASN_NGAP_PDUSessionResourceFailedToSetupItemSURes *> failedList;
 
+    const bool full = m_base->config->rlsFullBearer;
+    PendingData pending{};
+    std::vector<OctetString> dedicatedNas;
     auto addFailedItem = [&](int psi, NgapCause cause) {
-        auto *tr = asn::New<ASN_NGAP_PDUSessionResourceSetupUnsuccessfulTransfer>();
-
-        ngap_utils::ToCauseAsn_Ref(cause, tr->cause);
-
-        OctetString encodedTr = ngap_encode::EncodeS(asn_DEF_ASN_NGAP_PDUSessionResourceSetupUnsuccessfulTransfer, tr);
-
-        if (encodedTr.length() == 0)
-            throw std::runtime_error("PDUSessionResourceSetupUnsuccessfulTransfer encoding failed");
-
-        asn::Free(asn_DEF_ASN_NGAP_PDUSessionResourceSetupUnsuccessfulTransfer, tr);
-
-        auto *res = asn::New<ASN_NGAP_PDUSessionResourceFailedToSetupItemSURes>();
-        res->pDUSessionID = psi;
-        asn::SetOctetString(res->pDUSessionResourceSetupUnsuccessfulTransfer, encodedTr);
-
-        failedList.push_back(res);
+        if (full)
+            pending.failures.emplace_back(psi, cause);
+        else
+            failedList.push_back(MakeFailedSession(psi, cause));
     };
 
     auto *ue = findUeByNgapIdPair(amfId, ngap_utils::FindNgapIdPair(msg));
@@ -144,6 +151,12 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
                 continue;
             }
 
+            if (full && (!ue->asSecured || m_pendingData.count(ue->ctxId) ||
+                         psi < 1 || psi > 15 || !item->pDUSessionNAS_PDU))
+            {
+                addFailedItem(psi, NgapCause::Protocol_message_not_compatible_with_receiver_state);
+                continue;
+            }
             if (ue->pduSessions.count(psi) != 0)
             {
                 m_logger->err("PDU session resource setup failed: PDU Session ID[%d] is already active", psi);
@@ -157,10 +170,12 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
             {
                 m_logger->err(
                     "Unable to decode a PDU session resource setup request transfer. Ignoring the relevant item");
-                asn::Free(asn_DEF_ASN_NGAP_PDUSessionResourceSetupRequestTransfer, transfer);
+                if (full)
+                    addFailedItem(psi, NgapCause::Protocol_transfer_syntax_error);
                 continue;
             }
 
+            auto freeTransfer = asn::WrapUnique(transfer, asn_DEF_ASN_NGAP_PDUSessionResourceSetupRequestTransfer);
             auto resource = std::make_unique<PduSessionResource>(ue->ctxId, psi);
 
             auto *ie = asn::ngap::GetProtocolIe(transfer, ASN_NGAP_ProtocolIE_ID_id_PDUSessionAggregateMaximumBitRate);
@@ -184,7 +199,8 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
                 resource->sessionType = ngap_utils::PduSessionTypeFromAsn(ie->PDUSessionType);
 
             ie = asn::ngap::GetProtocolIe(transfer, ASN_NGAP_ProtocolIE_ID_id_UL_NGU_UP_TNLInformation);
-            if (ie)
+            if (ie && ie->UPTransportLayerInformation.present == ASN_NGAP_UPTransportLayerInformation_PR_gTPTunnel &&
+                ie->UPTransportLayerInformation.choice.gTPTunnel)
             {
                 resource->upTunnel.teid =
                     (uint32_t)asn::GetOctet4(ie->UPTransportLayerInformation.choice.gTPTunnel->gTP_TEID);
@@ -193,6 +209,19 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
                     asn::GetOctetString(ie->UPTransportLayerInformation.choice.gTPTunnel->transportLayerAddress);
             }
 
+            if (full)
+            {
+                const auto *security = asn::ngap::GetProtocolIe(transfer, ASN_NGAP_ProtocolIE_ID_id_SecurityIndication);
+                const auto maxRate = security ? security->SecurityIndication.maximumIntegrityProtectedDataRate_UL : nullptr;
+                if (!security || security->SecurityIndication.iE_Extensions ||
+                    security->SecurityIndication.integrityProtectionIndication != ASN_NGAP_IntegrityProtectionIndication_required ||
+                    security->SecurityIndication.confidentialityProtectionIndication != ASN_NGAP_ConfidentialityProtectionIndication_required ||
+                    (maxRate && *maxRate != ASN_NGAP_MaximumIntegrityProtectedDataRate_maximum_UE_rate))
+                {
+                    addFailedItem(psi, NgapCause::RadioNetwork_encryption_and_or_integrity_protection_algorithms_not_supported);
+                    continue;
+                }
+            }
             std::vector<int> failedQosFlows{};
             bool nonGbrQosFlowPresent = false;
 
@@ -200,6 +229,13 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
             if (ie)
             {
                 auto &requestedFlows = ie->QosFlowSetupRequestList.list;
+                if (full && (requestedFlows.count != 1 || !requestedFlows.array[0] ||
+                             !sdap::ValidQfi(requestedFlows.array[0]->qosFlowIdentifier) ||
+                             IsGbrQosFlow(requestedFlows.array[0]->qosFlowLevelQosParameters)))
+                {
+                    addFailedItem(psi, NgapCause::Protocol_semantic_error);
+                    continue;
+                }
                 auto *ptr = asn::New<ASN_NGAP_QosFlowSetupRequestList>();
 
                 for (int iQos = 0; iQos < requestedFlows.count; iQos++)
@@ -222,6 +258,8 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
 
                     if (!isGbrQosFlow)
                         nonGbrQosFlowPresent = true;
+                    if (full)
+                        resource->radioBinding.map.flow = static_cast<uint8_t>(qfi);
 
                     auto *qosFlowCopy = asn::New<ASN_NGAP_QosFlowSetupRequestItem>();
                     asn::DeepCopy(asn_DEF_ASN_NGAP_QosFlowSetupRequestItem, *qosFlow, qosFlowCopy);
@@ -237,7 +275,6 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
                               "having Non-GBR QoS flow(s)",
                               psi);
                 addFailedItem(psi, NgapCause::Protocol_semantic_error);
-                asn::Free(asn_DEF_ASN_NGAP_PDUSessionResourceSetupRequestTransfer, transfer);
                 continue;
             }
 
@@ -273,6 +310,12 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
                     }
                 }
 
+                if (full)
+                {
+                    tr->securityResult = asn::New<ASN_NGAP_SecurityResult>();
+                    tr->securityResult->integrityProtectionResult = ASN_NGAP_IntegrityProtectionResult_performed;
+                    tr->securityResult->confidentialityProtectionResult = ASN_NGAP_ConfidentialityProtectionResult_performed;
+                }
                 auto &upInfo = tr->dLQosFlowPerTNLInformation.uPTransportLayerInformation;
                 upInfo.present = ASN_NGAP_UPTransportLayerInformation_PR_gTPTunnel;
                 upInfo.choice.gTPTunnel = asn::New<ASN_NGAP_GTPTunnel>();
@@ -288,6 +331,12 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
 
                 asn::Free(asn_DEF_ASN_NGAP_PDUSessionResourceSetupResponseTransfer, tr);
 
+                if (full)
+                {
+                    dedicatedNas.push_back(asn::GetOctetString(*item->pDUSessionNAS_PDU));
+                    pending.additions.push_back({resource->psi, std::move(resource), std::move(encodedTr)});
+                    continue;
+                }
                 auto *res = asn::New<ASN_NGAP_PDUSessionResourceSetupItemSURes>();
                 res->pDUSessionID = resourcePtr->psi;
                 asn::SetOctetString(res->pDUSessionResourceSetupResponseTransfer, encodedTr);
@@ -299,7 +348,6 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
                     deliverDownlinkNas(ue->ctxId, asn::GetOctetString(*item->pDUSessionNAS_PDU));
             }
 
-            asn::Free(asn_DEF_ASN_NGAP_PDUSessionResourceSetupRequestTransfer, transfer);
         }
     }
 
@@ -307,6 +355,32 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
     if (ieNasPdu)
         deliverDownlinkNas(ue->ctxId, asn::GetOctetString(ieNasPdu->NAS_PDU));
 
+    if (full)
+    {
+        if (pending.additions.empty())
+        {
+            sendDataSetup(ue, pending, false);
+            return;
+        }
+        pending.token = ++m_nextDataToken;
+        pending.epoch = ue->radioEpoch;
+        auto configure = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::CONFIGURE_DRBS);
+        configure->ueId = ue->ctxId;
+        configure->radioEpoch = pending.epoch;
+        configure->transaction = pending.token;
+        configure->dedicatedNas = std::move(dedicatedNas);
+        for (const auto &session : pending.additions)
+            configure->dataAdds.emplace_back(session.resource->psi, session.resource->radioBinding.map.flow);
+        m_pendingData.emplace(ue->ctxId, std::move(pending));
+        m_base->rrcTask->push(std::move(configure));
+        return;
+    }
+    sendSessionSetupResponse(ue->ctxId, successList, failedList);
+}
+
+void NgapTask::sendSessionSetupResponse(int ueId, const std::vector<ASN_NGAP_PDUSessionResourceSetupItemSURes *> &successList,
+                                       const std::vector<ASN_NGAP_PDUSessionResourceFailedToSetupItemSURes *> &failedList)
+{
     std::vector<ASN_NGAP_PDUSessionResourceSetupResponseIEs *> responseIes;
 
     if (!successList.empty())
@@ -337,21 +411,115 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
     }
 
     auto *respPdu = asn::ngap::NewMessagePdu<ASN_NGAP_PDUSessionResourceSetupResponse>(responseIes);
-    sendNgapUeAssociated(ue->ctxId, respPdu);
+    sendNgapUeAssociated(ueId, respPdu);
 
     if (failedList.empty())
-        m_logger->info("PDU session resource(s) setup for UE[%d] count[%d]", ue->ctxId,
+        m_logger->info("PDU session resource(s) setup for UE[%d] count[%d]", ueId,
                        static_cast<int>(successList.size()));
     else if (successList.empty())
-        m_logger->err("PDU session resource(s) setup was failed for UE[%d] count[%d]", ue->ctxId,
+        m_logger->err("PDU session resource(s) setup was failed for UE[%d] count[%d]", ueId,
                       static_cast<int>(failedList.size()));
     else
         m_logger->err("PDU session establishment is partially successful for UE[%d], success[%d], failed[%d]",
                       static_cast<int>(successList.size()), static_cast<int>(failedList.size()));
 }
 
+void NgapTask::sendDataSetup(NgapUeContext *ue, PendingData &pending, bool accepted)
+{
+    std::vector<ASN_NGAP_PDUSessionResourceSetupItemSURes *> success;
+    std::vector<ASN_NGAP_PDUSessionResourceFailedToSetupItemSURes *> failed;
+    for (auto &session : pending.additions)
+    {
+        if (!accepted)
+        {
+            failed.push_back(MakeFailedSession(session.psi, NgapCause::RadioNetwork_failure_in_radio_interface_procedure));
+            continue;
+        }
+        auto *item = asn::New<ASN_NGAP_PDUSessionResourceSetupItemSURes>();
+        item->pDUSessionID = session.psi;
+        asn::SetOctetString(item->pDUSessionResourceSetupResponseTransfer, session.responseTransfer);
+        success.push_back(item);
+        ue->pduSessions.insert(session.psi);
+    }
+    for (auto [psi, cause] : pending.failures)
+        failed.push_back(MakeFailedSession(psi, cause));
+    sendSessionSetupResponse(ue->ctxId, success, failed);
+}
+
+void NgapTask::completeData(const NmGnbRrcToNgap &result)
+{
+    auto *ue = findUeContext(result.ueId);
+    const auto it = m_pendingData.find(result.ueId);
+    if (!ue || it == m_pendingData.end() || it->second.token != result.transaction ||
+        it->second.epoch != result.radioEpoch || ue->radioEpoch != result.radioEpoch)
+        return;
+    auto &pending = it->second;
+    if (pending.awaitingGtp)
+        return;
+    bool accepted = result.securityAccepted && pending.additions.size() == result.dataBindings.size();
+    if (accepted)
+    {
+        for (auto &session : pending.additions)
+        {
+            const auto binding = std::find_if(result.dataBindings.begin(), result.dataBindings.end(),
+                [&](const auto &candidate) {
+                    return candidate.map.session == session.psi &&
+                           candidate.map.flow == session.resource->radioBinding.map.flow &&
+                           candidate.map.valid() && candidate.epoch == result.radioEpoch && candidate.generation != 0;
+                });
+            if (binding == result.dataBindings.end())
+            {
+                accepted = false;
+                break;
+            }
+            session.resource->radioBinding = *binding;
+        }
+    }
+    if (!accepted)
+    {
+        if (pending.releases.empty())
+            sendDataSetup(ue, pending, false);
+        else
+            sendContextRelease(ue->ctxId, NgapCause::RadioNetwork_failure_in_radio_interface_procedure);
+        m_pendingData.erase(it);
+        return;
+    }
+
+    auto transport = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::DATA_TRANSACTION);
+    transport->ueId = result.ueId;
+    transport->epoch = result.radioEpoch;
+    transport->transaction = result.transaction;
+    for (auto &session : pending.additions)
+        transport->additions.push_back(std::move(session.resource));
+    transport->releases = pending.releases;
+    pending.awaitingGtp = true;
+    m_base->gtpTask->push(std::move(transport));
+}
+
+void NgapTask::completeDataTransport(const NmGnbGtpToNgap &result)
+{
+    auto *ue = findUeContext(result.ueId);
+    const auto it = m_pendingData.find(result.ueId);
+    if (!ue || it == m_pendingData.end() || !it->second.awaitingGtp || it->second.token != result.transaction ||
+        it->second.epoch != result.epoch || ue->radioEpoch != result.epoch)
+        return;
+    auto pending = std::move(it->second);
+    m_pendingData.erase(it);
+    if (pending.releases.empty())
+        sendDataSetup(ue, pending, result.accepted);
+    else if (result.accepted)
+        releaseSessions(ue, pending.releases, true);
+    if (!result.accepted)
+        sendContextRelease(ue->ctxId, NgapCause::RadioNetwork_failure_in_radio_interface_procedure);
+}
+
 std::optional<NgapCause> NgapTask::preparePduSessionResource(NgapUeContext *ue, PduSessionResource *resource)
 {
+    if (m_base->config->rlsFullBearer && (!sdap::ValidQfi(resource->radioBinding.map.flow) ||
+        resource->upTunnel.address.length() != 4 || !resource->upTunnel.teid ||
+        m_downlinkTeidCounter == UINT32_MAX))
+        return NgapCause::Protocol_semantic_error;
+
     if (ue->pduSessions.count(resource->psi) != 0)
     {
         m_logger->err("PDU session resource could not setup: PDU Session ID[%d] is already active", resource->psi);
@@ -414,9 +582,51 @@ void NgapTask::receiveSessionResourceReleaseCommand(int amfId, ASN_NGAP_PDUSessi
     }
 
     ieReq = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_NAS_PDU);
+    if (m_base->config->rlsFullBearer)
+    {
+        if (auto prior = m_pendingData.find(ue->ctxId); prior != m_pendingData.end())
+        {
+            auto pending = std::move(prior->second);
+            m_pendingData.erase(prior);
+            if (pending.releases.empty())
+                sendDataSetup(ue, pending, false);
+            auto release = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::AN_RELEASE);
+            release->ueId = ue->ctxId;
+            release->radioEpoch = ue->radioEpoch;
+            m_base->rrcTask->push(std::move(release));
+            auto transport = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::UE_CONTEXT_RELEASE);
+            transport->ueId = ue->ctxId;
+            m_base->gtpTask->push(std::move(transport));
+            sendContextRelease(ue->ctxId, NgapCause::RadioNetwork_interaction_with_other_procedure);
+            return;
+        }
+        if (psIds.empty() || !std::includes(ue->pduSessions.begin(), ue->pduSessions.end(), psIds.begin(), psIds.end()))
+        {
+            sendErrorIndication(amfId, NgapCause::Protocol_semantic_error, ue->ctxId);
+            return;
+        }
+        PendingData pending{};
+        pending.token = ++m_nextDataToken;
+        pending.epoch = ue->radioEpoch;
+        pending.releases = psIds;
+        auto configure = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::CONFIGURE_DRBS);
+        configure->ueId = ue->ctxId;
+        configure->radioEpoch = pending.epoch;
+        configure->transaction = pending.token;
+        configure->dataReleases.assign(psIds.begin(), psIds.end());
+        if (ieReq)
+            configure->dedicatedNas.push_back(asn::GetOctetString(ieReq->NAS_PDU));
+        m_pendingData.emplace(ue->ctxId, std::move(pending));
+        m_base->rrcTask->push(std::move(configure));
+        return;
+    }
     if (ieReq)
         deliverDownlinkNas(ue->ctxId, asn::GetOctetString(ieReq->NAS_PDU));
+    releaseSessions(ue, psIds);
+}
 
+void NgapTask::releaseSessions(NgapUeContext *ue, const std::set<int> &psIds, bool transportReleased)
+{
     auto *ieResp = asn::New<ASN_NGAP_PDUSessionResourceReleaseResponseIEs>();
     ieResp->id = ASN_NGAP_ProtocolIE_ID_id_PDUSessionResourceReleasedListRelRes;
     ieResp->criticality = ASN_NGAP_Criticality_ignore;
@@ -426,11 +636,13 @@ void NgapTask::receiveSessionResourceReleaseCommand(int amfId, ASN_NGAP_PDUSessi
     // Perform release
     for (auto &psi : psIds)
     {
-        auto w = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::SESSION_RELEASE);
-        w->ueId = ue->ctxId;
-        w->psi = psi;
-        m_base->gtpTask->push(std::move(w));
-
+        if (!transportReleased)
+        {
+            auto w = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::SESSION_RELEASE);
+            w->ueId = ue->ctxId;
+            w->psi = psi;
+            m_base->gtpTask->push(std::move(w));
+        }
         ue->pduSessions.erase(psi);
     }
 

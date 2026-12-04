@@ -14,7 +14,7 @@ import sys
 import tempfile
 import time
 
-from nr_fixture_bearer import Relay, verify_barred
+from nr_fixture_bearer import RRC_CONFIG_FAULTS, Relay, verify_barred
 
 GNB = """mcc: '999'
 mnc: '70'
@@ -58,6 +58,8 @@ ciphering: {EA1: false, EA2: true, EA3: false}
 integrityMaxRate: {uplink: 'full', downlink: 'full'}
 """
 
+DATA_CONTROL_FAULTS = ("drb-timeout", "drb-transaction", "drb-release-config", "drb-nas-qfi") + RRC_CONFIG_FAULTS
+DATA_FAULTS = ("drb-loss", "drb-tamper", "drb-profile-mismatch") + DATA_CONTROL_FAULTS
 BINARIES = ("nr-gnb", "nr-ue", "nr-integration-peer")
 
 
@@ -89,7 +91,7 @@ def stop(child):
         raise RuntimeError(f"{Path(child.args[0]).name} exited {child.returncode}")
 
 
-def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenario):
+def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenario, full):
     if os.geteuid() or parent_namespace == os.readlink("/proc/self/ns/net"):
         raise RuntimeError("requires root in a new network namespace")
     if socket.if_nameindex() != [(1, "lo")]:
@@ -105,16 +107,23 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         if bearer_aware and kind == "ue":
             config = config.replace("gnbSearchList: [127.0.0.2]", "gnbSearchList: [127.0.0.4]")
         enabled = bearer_aware and not (kind == "ue" and scenario == "mismatch")
-        path.write_text(config + ("rlsBearerAware: true\n" if enabled else ""))
+        profile = "rlsFullBearer" if full else "rlsBearerAware"
+        if kind == "ue" and scenario == "drb-profile-mismatch":
+            profile = "rlsBearerAware"
+        path.write_text(config + (f"{profile}: true\n" if enabled else ""))
         path.chmod(0o600)
     children = []
 
     def start(binary, log, *args, input_pipe=False):
         environment = os.environ.copy()
         environment.pop("UNIRANSIM_NR_FIXTURE_PROFILE", None)
+        environment.pop("UNIRANSIM_NR_FIXTURE_DATA_SCENARIO", None)
         if binary == "nr-integration-peer" and bearer_aware:
             environment["UNIRANSIM_NR_FIXTURE_PROFILE"] = "success" if scenario in (
                 "success", "loss", "release-pending", "mismatch") else scenario
+            if full:
+                environment["UNIRANSIM_NR_FIXTURE_PROFILE"] = "full"
+                environment["UNIRANSIM_NR_FIXTURE_DATA_SCENARIO"] = scenario
         with (output / log).open("xb") as stream:
             child = subprocess.Popen(
                 [build / binary, *args], cwd=runtime, stdout=stream,
@@ -126,7 +135,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
 
     with contextlib.ExitStack() as cleanup:
         cleanup.callback(cleanup_children, children)
-        relay = cleanup.enter_context(Relay(output, scenario)) if bearer_aware else None
+        relay = cleanup.enter_context(Relay(output, scenario, full, runtime / "as-reference.key", build / "nr-integration-peer")) if bearer_aware else None
         peer_log = output / "peer.log"
         peer = start("nr-integration-peer", peer_log.name, input_pipe=True)
         wait_for(peer, peer_log, "NR-CORE-PEER-READY", 4)
@@ -146,7 +155,36 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         wait_for(peer, peer_log, "NG-SETUP", 8)
         ue_log = output / "ue.log"
         ue = start("nr-ue", ue_log.name, "-l", "-r", "-c", "ue.yaml")
-        if bearer_aware and scenario not in ("success", "loss", "release-pending"):
+        if scenario in DATA_CONTROL_FAULTS:
+            wait_for(peer, peer_log, "NR-DRB-FAILED-SETUP-CLEANED", 15)
+            if scenario == "drb-release-config":
+                wait_for(gnb, gnb_log, "UE Context Release Command received", 5)
+            else:
+                wait_for(gnb, gnb_log, "NR DRB RRCReconfiguration timed out", 5)
+            wait_for(gnb, gnb_log, "NR signalling bearer resources cleared", 5)
+            if scenario == "drb-transaction":
+                wait_for(gnb, gnb_log, "NR DRB RRCReconfigurationComplete transaction mismatch", 5)
+            if scenario in RRC_CONFIG_FAULTS:
+                wait_for(ue, ue_log, "NR UE refused unsupported DRB configuration", 5)
+            if scenario == "drb-nas-qfi":
+                wait_for(ue, ue_log, "NR NAS rejected PDU session/DRB QFI mismatch", 5)
+            if ("NR-PDU-SESSION psi=" in read_log(peer_log) or
+                    any(event[0] == "drb-amd" for event in relay.events) or
+                    (scenario != "drb-nas-qfi" and not any(event[0] == scenario for event in relay.events)) or
+                    socket.if_nameindex() != [(1, "lo")]):
+                raise RuntimeError("failed DRB negotiation committed forwarding or leaked a TUN")
+            stop(ue)
+            stop(gnb)
+            peer.stdin.write(b"q")
+            peer.stdin.close()
+            if peer.wait(timeout=5):
+                raise RuntimeError("DRB control-fault peer cleanup failed")
+            print(f"UNIRANSIM-NR-DRB-NEGATIVE-COMPLETE {scenario}", flush=True)
+            return
+        if scenario == "drb-profile-mismatch":
+            verify_negative("mismatch", relay, peer, peer_log, ue, ue_log, gnb, gnb_log)
+            return
+        if bearer_aware and not full and scenario not in ("success", "loss", "release-pending"):
             verify_negative(scenario, relay, peer, peer_log, ue, ue_log, gnb, gnb_log)
             return
         wait_for(peer, peer_log, "NR-UE-CONTEXT-RELEASE", 35)
@@ -197,6 +235,13 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                     if marker not in read_log(log):
                         raise RuntimeError(f"missing bearer-aware evidence in {log.name}: {marker}")
             print("UNIRANSIM-NR-BEARER-SECURITY-COMPLETE", flush=True)
+        if full:
+            relay.data.verify(runtime / "as-reference.key", evidence)
+            for marker in ("NR full bearer profile refused raw user DATA", "NR full profile refused inconsistent N3 QFI",
+                           "NR gNB refused unbound DRB frame"):
+                if marker not in read_log(gnb_log):
+                    raise RuntimeError(f"missing DRB production refusal: {marker}")
+            print("UNIRANSIM-NR-PROTECTED-USER-PLANE-COMPLETE", flush=True)
         if socket.if_nameindex() != [(1, "lo")]:
             raise RuntimeError("a virtual interface was left behind")
     print("UNIRANSIM-NR-INTEGRATION-COMPLETE: both sessions, UE context, processes and TUNs cleaned", flush=True)
@@ -263,20 +308,27 @@ def main():
     parser.add_argument("build", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--repeat", type=int, choices=(1, 3), default=3)
-    parser.add_argument("--bearer-aware", action="store_true")
+    profiles = parser.add_mutually_exclusive_group()
+    profiles.add_argument("--bearer-aware", action="store_true")
+    profiles.add_argument("--full-bearer", action="store_true")
     parser.add_argument("--scenario", default="success", choices=("success", "loss", "mismatch",
                         "command-mac", "unsupported-command", "transaction", "timeout", "wrong-key",
-                        "missing-key", "capability", "release-pending", "protected-mac", "barred"))
+                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS)
     parser.add_argument("--isolated-from", help=argparse.SUPPRESS)
     parser.add_argument("--runtime-dir", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.scenario != "success" and not args.bearer_aware:
+    if args.full_bearer and args.scenario not in ("success", *DATA_FAULTS):
+        parser.error("this scenario belongs to the SRB-aware profile")
+    if not args.full_bearer and args.scenario in DATA_FAULTS:
+        parser.error("DRB faults require the full bearer profile")
+    if args.scenario != "success" and not (args.bearer_aware or args.full_bearer):
         parser.error("fault scenarios require bearer-aware profile")
     build, output = args.build.resolve(), args.output.resolve()
     if args.isolated_from:
         if args.runtime_dir is None:
             parser.error("isolated run requires its parent-owned runtime directory")
-        run_isolated(build, output, args.isolated_from, args.runtime_dir, args.bearer_aware, args.scenario)
+        run_isolated(build, output, args.isolated_from, args.runtime_dir,
+                     args.bearer_aware or args.full_bearer, args.scenario, args.full_bearer)
         return
 
     for name in BINARIES:
@@ -296,7 +348,9 @@ def main():
             command = ["unshare", "--net", "--pid", "--fork", "--kill-child", "--mount-proc", "--",
                        sys.executable, Path(__file__).resolve(), build, run, "--runtime-dir", runtime,
                        "--isolated-from", os.readlink("/proc/self/ns/net")]
-            if args.bearer_aware:
+            if args.full_bearer:
+                command += ["--full-bearer", "--scenario", args.scenario]
+            elif args.bearer_aware:
                 command += ["--bearer-aware", "--scenario", args.scenario]
             subprocess.run(command, check=True, timeout=75)
 

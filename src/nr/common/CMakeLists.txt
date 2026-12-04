@@ -6,6 +6,11 @@ add_library(nr-pdcp STATIC pdcp/codec.cpp pdcp/tx.cpp pdcp/rx.cpp)
 target_link_libraries(nr-pdcp PUBLIC nr-security)
 target_compile_options(nr-pdcp PRIVATE -Wall -Wextra -pedantic)
 
-add_library(nr-bearer STATIC bearer/srb.cpp bearer/rrc_config.cpp bearer/rrc_security.cpp)
+add_library(nr-bearer STATIC bearer/srb.cpp bearer/drb.cpp bearer/drb_config.cpp bearer/rrc_config.cpp bearer/rrc_security.cpp)
 target_link_libraries(nr-bearer PUBLIC nr-pdcp nr-rlc nr-rls nr-rrc PRIVATE common-crypto)
 target_compile_options(nr-bearer PRIVATE -Wall -Wextra -pedantic)
+
+add_library(nr-sdap STATIC sdap/entity.cpp)
+target_link_libraries(nr-sdap PUBLIC utils)
+target_compile_options(nr-sdap PRIVATE -Wall -Wextra -pedantic)
+target_link_libraries(nr-bearer PUBLIC nr-sdap)

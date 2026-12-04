@@ -41,7 +41,7 @@ bool SameMac(const uint8_t *received, const security::Mac &expected)
 Rx::Rx(RxConfig config, security::Context &&security, Upper upper)
     : m_config(config), m_security(std::move(security)), m_upper(std::move(upper))
 {
-    if (!detail::ValidBinding(config.profile, m_security) || !m_upper ||
+    if (!detail::ValidBinding(config.profile, m_security, config.sdap) || !m_upper ||
         !config.bufferBytes || config.bufferBytes > MaxRxBufferBytes)
         throw std::invalid_argument("invalid NR PDCP receive binding");
 }
@@ -85,8 +85,12 @@ RxResult Rx::receiveUsing(const uint8_t *pdu, size_t size, Tick now, security::C
 
     if (candidate && *count != m_state.deliver)
         return RxResult::Stale;
+    const auto sdap = ClearSdapBytes(m_config.sdap);
+    if (layout.payloadSize <= sdap)
+        return RxResult::Invalid;
+    const auto offset = layout.headerSize + sdap;
     Bytes clear(pdu, pdu + size);
-    if (!security.cipher(*count, clear.data() + layout.headerSize, size - layout.headerSize))
+    if (!security.cipher(*count, clear.data() + offset, size - offset))
         return RxResult::Invalid;
     if (integrity)
     {

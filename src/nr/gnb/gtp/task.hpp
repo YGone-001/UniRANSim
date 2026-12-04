@@ -50,9 +50,10 @@ class GtpTask : public NtsTask
     void handleUdpReceive(const udp::NwUdpServerReceive &msg);
     void handleUeContextUpdate(const GtpUeContextUpdate &msg);
     void handleSessionCreate(std::unique_ptr<PduSessionResource> session);
+    void handleDataTransaction(NmGnbNgapToGtp &message);
     void handleSessionRelease(int ueId, int psi);
     void handleUeContextDelete(int ueId);
-    void handleUplinkData(int ueId, int psi, OctetString &&data);
+    void handleUplinkData(int ueId, int psi, OctetString &&data, const bearer::Binding &binding = {});
 
     void updateAmbrForUe(int ueId);
     void updateAmbrForSession(uint64_t pduSession);

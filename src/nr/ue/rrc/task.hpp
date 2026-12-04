@@ -37,6 +37,7 @@ extern "C"
     struct ASN_RRC_RRCSetup;
     struct ASN_RRC_RRCReject;
     struct ASN_RRC_RRCRelease;
+    struct ASN_RRC_RRCReconfiguration;
     struct ASN_RRC_Paging;
     struct ASN_RRC_MIB;
     struct ASN_RRC_SIB1;
@@ -79,6 +80,20 @@ class UeRrcTask : public NtsTask
     bool m_radioFailed{};
     bool m_asActive{};
     bool m_asRejected{};
+
+    struct DataTransaction
+    {
+        int tid;
+        uint64_t token;
+        pdcp::Tick deadline;
+        std::map<int, std::unique_ptr<bearer::Drb>> additions;
+        std::vector<bearer::Binding> releases;
+    };
+    uint64_t m_dataToken{};
+    bearer::UpKeys m_upKeys;
+    std::set<int> m_spentDrb;
+    std::map<int, std::unique_ptr<bearer::Drb>> m_drb;
+    std::optional<DataTransaction> m_dataTransaction;
 
     friend class UeCmdHandler;
 
@@ -145,6 +160,12 @@ class UeRrcTask : public NtsTask
     void receiveRrcRelease(const ASN_RRC_RRCRelease &msg);
 
     void receiveBearer(int cellId, const OctetString &wire);
+    void receiveDataConfig(const ASN_RRC_RRCReconfiguration &message);
+    void dataConfigResult(const NmUeNasToRrc &message);
+    void submitData(const NmUeNasToRrc &message);
+    void receiveData(rls::BearerFrame &&frame, pdcp::Tick now);
+    void drainData(bearer::Drb &drb);
+
     void receiveSrb1(const OctetString &sealed, pdcp::Tick now);
     void driveBearers();
     void resetBearers();

@@ -40,6 +40,7 @@ struct NmGnbRlsToRrc : NtsMessage
         SIGNAL_DETECTED,
         SIGNAL_LOST,
         UPLINK_RRC,
+        DOWNLINK_DRB,
     } present;
 
     // SIGNAL_DETECTED
@@ -49,6 +50,7 @@ struct NmGnbRlsToRrc : NtsMessage
 
     // UPLINK_RRC
     OctetString data;
+    bearer::Binding drb{};
     rrc::RrcChannel rrcChannel{};
 
     explicit NmGnbRlsToRrc(PR present) : NtsMessage(NtsMessageType::GNB_RLS_TO_RRC), present(present)
@@ -66,6 +68,7 @@ struct NmGnbRlsToGtp : NtsMessage
     // DATA_PDU_DELIVERY
     int ueId{};
     int psi{};
+    bearer::Binding drb{};
     OctetString pdu;
 
     explicit NmGnbRlsToGtp(PR present) : NtsMessage(NtsMessageType::GNB_RLS_TO_GTP), present(present)
@@ -83,6 +86,7 @@ struct NmGnbGtpToRls : NtsMessage
     // DATA_PDU_DELIVERY
     int ueId{};
     int psi{};
+    bearer::Binding drb{};
     OctetString pdu{};
 
     explicit NmGnbGtpToRls(PR present) : NtsMessage(NtsMessageType::GNB_GTP_TO_RLS), present(present)
@@ -170,6 +174,7 @@ struct NmGnbNgapToRrc : NtsMessage
         AN_RELEASE,
         PAGING,
         ACTIVATE_SECURITY,
+        CONFIGURE_DRBS,
     } present;
 
     // NAS_DELIVERY
@@ -178,6 +183,9 @@ struct NmGnbNgapToRrc : NtsMessage
     uint64_t radioEpoch{};
     uint64_t transaction{};
     bearer::AsKey initialAsKey;
+    std::vector<std::pair<int, int>> dataAdds;
+    std::vector<int> dataReleases;
+    std::vector<OctetString> dedicatedNas;
 
     // NAS_DELIVERY
     OctetString pdu{};
@@ -198,7 +206,8 @@ struct NmGnbRrcToNgap : NtsMessage
         INITIAL_NAS_DELIVERY,
         UPLINK_NAS_DELIVERY,
         RADIO_LINK_FAILURE,
-        SECURITY_RESULT
+        SECURITY_RESULT,
+        DRB_RESULT
     } present;
 
     // INITIAL_NAS_DELIVERY
@@ -208,6 +217,7 @@ struct NmGnbRrcToNgap : NtsMessage
     uint64_t radioEpoch{};
     uint64_t transaction{};
     bool securityAccepted{};
+    std::vector<bearer::Binding> dataBindings;
 
     // INITIAL_NAS_DELIVERY
     // UPLINK_NAS_DELIVERY
@@ -230,6 +240,7 @@ struct NmGnbNgapToGtp : NtsMessage
         UE_CONTEXT_RELEASE,
         SESSION_CREATE,
         SESSION_RELEASE,
+        DATA_TRANSACTION,
     } present;
 
     // UE_CONTEXT_UPDATE
@@ -245,9 +256,24 @@ struct NmGnbNgapToGtp : NtsMessage
     // SESSION_RELEASE
     int psi{};
 
+    uint64_t epoch{};
+    uint64_t transaction{};
+    std::vector<std::unique_ptr<PduSessionResource>> additions;
+    std::set<int> releases;
+
     explicit NmGnbNgapToGtp(PR present) : NtsMessage(NtsMessageType::GNB_NGAP_TO_GTP), present(present)
     {
     }
+};
+
+struct NmGnbGtpToNgap : NtsMessage
+{
+    int ueId{};
+    uint64_t epoch{};
+    uint64_t transaction{};
+    bool accepted{};
+
+    NmGnbGtpToNgap() : NtsMessage(NtsMessageType::GNB_GTP_TO_NGAP) {}
 };
 
 struct NmGnbSctp : NtsMessage

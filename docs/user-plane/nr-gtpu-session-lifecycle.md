@@ -33,3 +33,14 @@ The verified data path is IPv4 over simulated RLS, with nr-rlc source only and
 NR PDCP absent. QFI selection uses the first configured flow. Multi-QFI packet
 classification, real 5GC interoperation and full 5GS QoS enforcement are outside
 the verified profile.
+
+## Full bearer-aware session transaction
+
+Profile 2 stages the NGAP response and TEID until protected RRC confirms
+the radio configuration. The GTP task validates the complete set before
+installing its indexes and sends the correlated result back to NGAP.
+The full profile validates N3 peers and requires one downlink PDU Session
+Container with the authorized QFI. The uplink container takes QFI from the
+bound default flow. Session release removes both indexes and rate buckets
+prior to the NGAP release response. See the
+[protected NR user plane](nr-protected-user-plane.md).

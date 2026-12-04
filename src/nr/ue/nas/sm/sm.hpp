@@ -10,6 +10,7 @@
 
 #include <array>
 #include <bitset>
+#include <set>
 #include <lib/nas/nas.hpp>
 #include <nr/ue/nts.hpp>
 #include <nr/ue/types.hpp>
@@ -30,6 +31,13 @@ class NasSm
 
     std::array<PduSession *, 16> m_pduSessions{};
     std::array<ProcedureTransaction, 255> m_procedureTransactions{};
+    std::map<int, bearer::Binding> m_drbBindings;
+    std::map<int, bearer::Binding> m_drbProposals;
+    std::map<int, std::unique_ptr<nas::NasMessage>> m_stagedAccepts;
+    std::set<int> m_drbReleases;
+    std::map<int, std::unique_ptr<nas::NasMessage>> m_stagedReleases;
+
+    void finishEstablishment(const nas::PduSessionEstablishmentAccept &msg);
 
     friend class UeCmdHandler;
     friend class NasMm;

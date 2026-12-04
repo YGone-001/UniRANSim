@@ -64,6 +64,9 @@ void NgapTask::onLoop()
                 handleUplinkNasTransport(w.ueId, w.pdu);
             break;
         }
+        case NmGnbRrcToNgap::DRB_RESULT:
+            completeData(w);
+            break;
         case NmGnbRrcToNgap::SECURITY_RESULT:
             securityResult(w);
             break;
@@ -76,6 +79,9 @@ void NgapTask::onLoop()
         }
         break;
     }
+    case NtsMessageType::GNB_GTP_TO_NGAP:
+        completeDataTransport(static_cast<const NmGnbGtpToNgap &>(*msg));
+        break;
     case NtsMessageType::GNB_SCTP: {
         auto &w = dynamic_cast<NmGnbSctp &>(*msg);
         switch (w.present)

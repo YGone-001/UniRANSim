@@ -35,6 +35,7 @@ void NasSm::localReleaseSession(int psi)
 
     bool isEstablished = IsEstablished(m_pduSessions[psi]->psState);
 
+    m_drbBindings.erase(psi);
     freePduSessionId(psi);
 
     if (isEstablished)

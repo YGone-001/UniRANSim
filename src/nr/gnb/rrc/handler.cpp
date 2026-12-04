@@ -98,6 +98,11 @@ void GnbRrcTask::releaseConnection(int ueId)
             closeBearer(ueId);
             return;
         }
+        if (it->second.dataTransaction)
+        {
+            finishData(ueId, it->second.lastEpoch, it->second.dataTransaction->token, false);
+            it->second.dataTransaction.reset();
+        }
         it->second.releasing = true;
         it->second.deadline = bearer::Now() + 1500;
     }

@@ -72,3 +72,13 @@ The profile bounds cover one lower entity per direction and ordered Uu
 delivery. PDCP status reporting, discard timers, data recovery, suspend/resume,
 state continuation, out-of-order delivery, SDAP, compression, duplication,
 split bearers, MBS, sidelink, DAPS and advanced reestablishment are unimplemented.
+
+## Configured SDAP header
+
+Profile 2 supplies `SdapHeader::Present` to the DRB12 TX and RX. The PDCP
+header and the first SDAP octet stay clear. The integrity input includes
+both headers; ciphering covers the IP packet and MAC-I. TX and RX require
+room for the configured SDAP byte and a nonempty body. The setting is
+immutable for a bearer and applies only to DRBs. The independent wire
+oracle covers actual production data in both directions.
+See [protected NR user plane](../user-plane/nr-protected-user-plane.md).

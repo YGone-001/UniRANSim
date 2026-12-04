@@ -47,7 +47,7 @@ EPC or 5GC.
 ## Opt-in production signaling profile
 
 The same peer and binaries exercise protected signaling with the legacy
-IPv4 user plane. Both peers use `rlsBearerAware: true`. Run either profile
+IPv4 user plane. Both peers use `rlsBearerAware: true`. Run these profiles
 in an unused output directory.
 
 ```bash
@@ -82,3 +82,22 @@ security failure, then checks cleanup, stale-epoch rejection and setup on a newe
 core fixture run in fresh private namespaces. The ordinary executables
 contain no fault switch. Logs identify the checked transitions and
 `bearer-wire.json` holds bounded synthetic wire evidence without key material.
+
+## Protected user-plane acceptance
+
+Use the same build's production nodes and peer in three fresh namespaces.
+
+```bash
+sudo python3 tools/nr-deterministic-integration.py <build-dir> <new-output-dir> --full-bearer --repeat 3
+```
+
+Append `--scenario <name> --repeat 1` to select `drb-loss`, `drb-tamper`,
+`drb-timeout`, `drb-transaction`, `drb-profile-mismatch`,
+`drb-release-config`, `drb-nas-qfi`,
+`drb-invalid-lcid`, `drb-unsupported-pdcp`, or `drb-unsupported-rlc`. The positive run requires
+`UNIRANSIM-NR-PROTECTED-USER-PLANE-COMPLETE` and the namespace cleanup
+sentinel. Peer evidence records both directional N3 datagrams and checked
+TUN-bound application delivery. The relay independently reassembles AM12,
+verifies PDCP12 protection using OpenSSL and matches each exact IP packet
+to the N3 record. Records use synthetic data and stay bounded. The synthetic
+oracle key stays in the parent-owned temporary runtime directory.

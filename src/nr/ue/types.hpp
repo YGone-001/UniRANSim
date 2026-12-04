@@ -92,6 +92,7 @@ struct IntegrityMaxDataRateConfig
 struct UeConfig
 {
     bool rlsBearerAware{};
+    bool rlsFullBearer{};
     /* Read from config file */
     std::optional<Supi> supi{};
     int protectionScheme;

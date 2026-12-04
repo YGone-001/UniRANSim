@@ -1,4 +1,5 @@
 #include "nr-fixture-user-plane.hpp"
+#include "nr-fixture-rrc.hpp"
 
 #include <asn/ngap/ASN_NGAP_AllowedNSSAI-Item.h>
 #include <asn/ngap/ASN_NGAP_AssociatedQosFlowItem.h>
@@ -13,14 +14,17 @@
 #include <asn/ngap/ASN_NGAP_PDUSessionResourceToReleaseItemRelCmd.h>
 #include <asn/ngap/ASN_NGAP_PLMNSupportItem.h>
 #include <asn/ngap/ASN_NGAP_ServedGUAMIItem.h>
+#include <asn/ngap/ASN_NGAP_SecurityResult.h>
 #include <asn/ngap/ASN_NGAP_SliceSupportItem.h>
 #include <asn/ngap/ASN_NGAP_UE-NGAP-ID-pair.h>
+#include <asn/ngap/ASN_NGAP_UEContextReleaseRequest.h>
 
 #include <lib/crypt/crypt.hpp>
 #include <lib/crypt/milenage.hpp>
 #include <asn/ngap/ASN_NGAP_UnsuccessfulOutcome.h>
 #include <asn/ngap/ASN_NGAP_InitialContextSetupFailure.h>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <nr/ue/nas/enc.hpp>
 #include <nr/ue/nas/keys.hpp>
@@ -28,7 +32,7 @@
 namespace nr_fixture
 {
 constexpr uint32_t ulTeid(int psi) { return 0x12340000u + psi; }
-constexpr int qfi = 9;
+constexpr int sessionQfi(int psi, bool full) { return full && psi == 2 ? 17 : 9; }
 
 void N2::initialContext(const OctetString &securityKey, const OctetString &nas, const std::string &scenario) const
 {
@@ -65,7 +69,7 @@ void N2::initialContext(const OctetString &securityKey, const OctetString &nas, 
     if (nas.length())
         addNas(*pdu, nas);
     send(pdu, ueStream);
-    if (scenario.empty() || scenario == "success" || scenario == "protected-mac")
+    if (scenario.empty() || (scenario == "success" || scenario == "full") || scenario == "protected-mac")
     {
         auto response = outcome(14);
         checkIds(response->choice.successfulOutcome->value.choice.InitialContextSetupResponse);
@@ -81,7 +85,7 @@ void N2::initialContext(const OctetString &securityKey, const OctetString &nas, 
     std::cout << "NR-INITIAL-CONTEXT-SECURITY-FAILURE scenario=" << scenario << std::endl;
 }
 
-static OctetString setupTransfer(int psi)
+static OctetString setupTransfer(int psi, bool full, bool requireProtection)
 {
     ASN_NGAP_PDUSessionResourceSetupRequestTransfer_t transfer{};
     auto *ambr = asn::New<ASN_NGAP_PDUSessionResourceSetupRequestTransferIEs>();
@@ -112,12 +116,25 @@ static OctetString setupTransfer(int psi)
     type->value.choice.PDUSessionType = ASN_NGAP_PDUSessionType_ipv4;
     asn::ngap::AddProtocolIe(transfer, type);
 
+    if (full)
+    {
+        auto *security = asn::New<ASN_NGAP_PDUSessionResourceSetupRequestTransferIEs>();
+        security->id = ASN_NGAP_ProtocolIE_ID_id_SecurityIndication;
+        security->criticality = ASN_NGAP_Criticality_reject;
+        security->value.present = ASN_NGAP_PDUSessionResourceSetupRequestTransferIEs__value_PR_SecurityIndication;
+        auto &policy = security->value.choice.SecurityIndication;
+        policy.integrityProtectionIndication = requireProtection ? ASN_NGAP_IntegrityProtectionIndication_required
+                                                               : ASN_NGAP_IntegrityProtectionIndication_not_needed;
+        policy.confidentialityProtectionIndication = ASN_NGAP_ConfidentialityProtectionIndication_required;
+        asn::ngap::AddProtocolIe(transfer, security);
+    }
+
     auto *flows = asn::New<ASN_NGAP_PDUSessionResourceSetupRequestTransferIEs>();
     flows->id = ASN_NGAP_ProtocolIE_ID_id_QosFlowSetupRequestList;
     flows->criticality = ASN_NGAP_Criticality_reject;
     flows->value.present = ASN_NGAP_PDUSessionResourceSetupRequestTransferIEs__value_PR_QosFlowSetupRequestList;
     auto *flow = asn::New<ASN_NGAP_QosFlowSetupRequestItem>();
-    flow->qosFlowIdentifier = qfi;
+    flow->qosFlowIdentifier = sessionQfi(psi, full);
     auto &params = flow->qosFlowLevelQosParameters;
     params.qosCharacteristics.present = ASN_NGAP_QosCharacteristics_PR_nonDynamic5QI;
     params.qosCharacteristics.choice.nonDynamic5QI = asn::New<ASN_NGAP_NonDynamic5QIDescriptor>();
@@ -132,7 +149,8 @@ static OctetString setupTransfer(int psi)
     return result;
 }
 
-uint32_t N2::sessionSetup(int psi, const OctetString &nas, bool duplicate) const
+uint32_t N2::sessionSetup(int psi, const OctetString &nas, bool reject, bool full, bool requireProtection,
+                          bool releaseWhilePending) const
 {
     auto pdu = makePdu<ASN_NGAP_PDUSessionResourceSetupRequest>();
     addIds(*pdu);
@@ -146,19 +164,29 @@ uint32_t N2::sessionSetup(int psi, const OctetString &nas, bool duplicate) const
                 item->pDUSessionNAS_PDU = asn::New<ASN_NGAP_NAS_PDU_t>();
                 asn::SetOctetString(*item->pDUSessionNAS_PDU, nas);
             }
-            asn::SetOctetString(item->pDUSessionResourceSetupRequestTransfer, setupTransfer(psi));
+            asn::SetOctetString(item->pDUSessionResourceSetupRequestTransfer, setupTransfer(psi, full, requireProtection));
             asn::SequenceAdd(list, item);
         });
     send(pdu, ueStream);
+    if (releaseWhilePending)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + 2s;
+        while (!std::filesystem::exists("rrc-config-pending"))
+        {
+            require(std::chrono::steady_clock::now() < deadline, "relay did not observe pending DRB configuration");
+            std::this_thread::sleep_for(5ms);
+        }
+        sendSessionRelease(psi);
+    }
     auto response = outcome(29);
     auto &msg = response->choice.successfulOutcome->value.choice.PDUSessionResourceSetupResponse;
     checkIds(msg);
     auto *success = asn::ngap::GetProtocolIe(&msg, ASN_NGAP_ProtocolIE_ID_id_PDUSessionResourceSetupListSURes);
     auto *failure = asn::ngap::GetProtocolIe(&msg, ASN_NGAP_ProtocolIE_ID_id_PDUSessionResourceFailedToSetupListSURes);
-    if (duplicate)
+    if (reject)
     {
         require(!success && failure && failure->PDUSessionResourceFailedToSetupListSURes.list.count == 1,
-                "duplicate NGAP PSI was not refused");
+                "invalid NGAP setup was not refused");
         return 0;
     }
     require(!failure && success && success->PDUSessionResourceSetupListSURes.list.count == 1,
@@ -174,17 +202,24 @@ uint32_t N2::sessionSetup(int psi, const OctetString &nas, bool duplicate) const
     require(tunnel.present == ASN_NGAP_UPTransportLayerInformation_PR_gTPTunnel &&
                 asn::GetOctetString(tunnel.choice.gTPTunnel->transportLayerAddress) == OctetString::FromHex("7f000002") &&
                 info.associatedQosFlowList.list.count == 1 &&
-                info.associatedQosFlowList.list.array[0]->qosFlowIdentifier == qfi,
+                info.associatedQosFlowList.list.array[0]->qosFlowIdentifier == sessionQfi(psi, full),
             "NGAP setup response DL address or QFI mismatch");
+    if (full)
+        require(transfer->securityResult &&
+                    transfer->securityResult->integrityProtectionResult == ASN_NGAP_IntegrityProtectionResult_performed &&
+                    transfer->securityResult->confidentialityProtectionResult == ASN_NGAP_ConfidentialityProtectionResult_performed,
+                "protected setup did not report both security results");
     auto teid = static_cast<uint32_t>(asn::GetOctet4(tunnel.choice.gTPTunnel->gTP_TEID));
     require(teid != 0, "NGAP returned zero DL TEID");
     return teid;
 }
 
-void N2::sendSessionRelease(int psi) const
+void N2::sendSessionRelease(int psi, const OctetString &nas) const
 {
     auto pdu = makePdu<ASN_NGAP_PDUSessionResourceReleaseCommand>();
     addIds(*pdu);
+    if (nas.length())
+        addNas(*pdu, nas);
     addIe<ASN_NGAP_PDUSessionResourceToReleaseListRelCmd_t>(*pdu, asn_DEF_ASN_NGAP_PDUSessionResourceToReleaseListRelCmd,
         ASN_NGAP_ProtocolIE_ID_id_PDUSessionResourceToReleaseListRelCmd, ASN_NGAP_Criticality_reject, [&](auto &list) {
             auto *item = asn::New<ASN_NGAP_PDUSessionResourceToReleaseItemRelCmd>();
@@ -230,6 +265,17 @@ void N2::paging() const
             asn::SequenceAdd(list, item);
         });
     send(pdu, 0);
+}
+
+void N2::waitForContextReleaseRequest() const
+{
+    uint16_t stream{};
+    auto pdu = receive(0x00, 42, stream);
+    auto &request = pdu->choice.initiatingMessage->value.choice.UEContextReleaseRequest;
+    checkIds(request);
+    const auto *cause = asn::ngap::GetProtocolIe(&request, ASN_NGAP_ProtocolIE_ID_id_Cause);
+    require(stream == ueStream && cause && cause->Cause.present == ASN_NGAP_Cause_PR_radioNetwork,
+            "expected UE context release request after failed DRB configuration");
 }
 
 void N2::releaseContext() const
@@ -383,7 +429,7 @@ class NasPeer
         auto gnbKey = crypto::HmacSha256(securityContext.keys.kAmf, s);
         if (scenario == "wrong-key")
             gnbKey.data()[0] ^= 0x01;
-        if (scenario == "success")
+        if ((scenario == "success" || scenario == "full"))
         {
             // The fixture subprocess runs in the harness's private directory with synthetic keys only.
             std::ofstream reference("as-reference.key", std::ios::binary);
@@ -406,7 +452,7 @@ class NasPeer
             n2.releaseContext();
             return false;
         }
-        if (!scenario.empty() && scenario != "success")
+        if (!scenario.empty() && scenario != "success" && scenario != "full")
             return false;
         std::cout << "NR-INITIAL-CONTEXT-CONFIRMED UL-NAS-SMC-COUNT=" << static_cast<int>(smcCount) << std::endl;
         if (scenario.empty())
@@ -429,7 +475,7 @@ class NasPeer
         return request->pti;
     }
 
-    uint32_t establish(int psi, int pti, const char *dnn, const OctetString &address)
+    uint32_t establish(int psi, int pti, const char *dnn, const OctetString &address, bool full, const std::string &scenario = {})
     {
         nas::PduSessionEstablishmentAccept accept;
         accept.pduSessionId = psi;
@@ -437,41 +483,63 @@ class NasPeer
         accept.selectedPduSessionType.pduSessionType = nas::EPduSessionType::IPV4;
         accept.selectedSscMode.sscMode = nas::ESscMode::SSC_MODE_1;
         accept.pduAddress = nas::IEPduAddress{nas::EPduSessionType::IPV4, address.copy()};
-        accept.authorizedQoSRules = nas::IEQoSRules{OctetString::FromHex("010003302009")};
+        auto rules = OctetString::FromHex(full ? "0100063130010120" : "0100033020");
+        const int qfi = sessionQfi(psi, full);
+        rules.appendOctet(scenario == "drb-nas-qfi" ? qfi + 1 : qfi);
+        accept.authorizedQoSRules = nas::IEQoSRules{std::move(rules)};
         accept.sessionAmbr = nas::IESessionAmbr{nas::EUnitForSessionAmbr::MULT_4Kbps, octet2{1},
                                                 nas::EUnitForSessionAmbr::MULT_1Kbps, octet2{1}};
         accept.sNssai.emplace(1, std::nullopt, std::nullopt, std::nullopt);
         accept.dnn.emplace(std::string(dnn));
-        auto teid = n2.sessionSetup(psi, wrapSm(accept));
+        auto teid = n2.sessionSetup(psi, wrapSm(accept), !scenario.empty(), full, true,
+                                    scenario == "drb-release-config");
+        if (!scenario.empty())
+            return 0;
         std::cout << "NR-PDU-SESSION psi=" << psi << " dnn=" << dnn << " sst=1 ul-teid=" << ulTeid(psi)
                   << " dl-teid=" << teid << " qfi=" << qfi << " ue-ambr-bps-ul-dl=4096/960"
                   << " session-ambr-bps-ul-dl=1024/4096" << std::endl;
         return teid;
     }
 
-    void release(int psi)
+    void release(int psi, bool full)
     {
-        n2.sendSessionRelease(psi);
-        n2.receiveSessionRelease(psi);
         nas::PduSessionReleaseCommand command;
         command.pduSessionId = psi;
         command.pti = 0;
         command.smCause.value = nas::ESmCause::REGULAR_DEACTIVATION;
-        n2.downlink(wrapSm(command));
+        auto protectedCommand = wrapSm(command);
+        if (full)
+            n2.sendSessionRelease(psi, protectedCommand);
+        else
+        {
+            n2.sendSessionRelease(psi);
+            n2.receiveSessionRelease(psi);
+            n2.downlink(protectedCommand);
+        }
         auto transport = protectedUplink<nas::UlNasTransport>();
         auto response = expectNas<nas::PduSessionReleaseComplete>(transport->payloadContainer.data);
         require(transport->payloadContainerType.payloadContainerType == nas::EPayloadContainerType::N1_SM_INFORMATION &&
                     response->pduSessionId == psi, "NAS release response PSI mismatch");
+        if (full)
+            n2.receiveSessionRelease(psi);
         std::cout << "NR-SESSION-RELEASE psi=" << psi << std::endl;
     }
 };
 } // namespace nr_fixture
 
-int main()
+int main(int argc, char **argv)
 {
     using namespace nr_fixture;
     try
     {
+        if (argc == 3 && std::strcmp(argv[1], "--change-rrc-configuration") == 0)
+        {
+            std::string hex;
+            require(static_cast<bool>(std::cin >> hex) && hex.size() <= 4096, "missing RRC fixture");
+            std::cout << changeDataConfig(OctetString::FromHex(hex), argv[2]).toHexString() << std::endl;
+            return 0;
+        }
+        require(argc == 1, "unknown fixture arguments");
         Socket listener{socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, IPPROTO_SCTP)};
         sctp_event_subscribe events{};
         events.sctp_data_io_event = 1;
@@ -513,17 +581,50 @@ int main()
             return 0;
         }
 
+        const bool full = profile && std::strcmp(profile, "full") == 0;
+        const char *dataScenario = std::getenv("UNIRANSIM_NR_FIXTURE_DATA_SCENARIO");
+        const bool tamper = dataScenario && std::strcmp(dataScenario, "drb-tamper") == 0;
+        const bool loss = dataScenario && std::strcmp(dataScenario, "drb-loss") == 0;
+        const std::string scenario = dataScenario ? dataScenario : "";
+        const bool controlFault = scenario == "drb-timeout" || scenario == "drb-transaction" ||
+                                  scenario == "drb-release-config" || scenario == "drb-nas-qfi" ||
+                                  scenario == "drb-invalid-lcid" || scenario == "drb-unsupported-pdcp" ||
+                                  scenario == "drb-unsupported-rlc";
         int aPti = nas.receiveEstablishment(1, "alpha");
         int bPti = nas.receiveEstablishment(2, "beta");
-        auto aTeid = nas.establish(1, aPti, "alpha", OctetString::FromHex("0a460102"));
-        auto bTeid = nas.establish(2, bPti, "beta", OctetString::FromHex("0a460202"));
+        if (full)
+        {
+            n2.sessionSetup(1, OctetString::FromHex("7e02"), true, true, false);
+            require(tunFor(endpoint("10.70.1.2", 0)).empty(), "unsupported security created a TUN");
+            std::cout << "NR-DRB-SECURITY-POLICY-REFUSED" << std::endl;
+        }
+        auto aTeid = nas.establish(1, aPti, "alpha", OctetString::FromHex("0a460102"), full, controlFault ? scenario : "");
+        if (controlFault)
+        {
+            n2.waitForContextReleaseRequest();
+            n2.releaseContext();
+            waitForTun(endpoint("10.70.1.2", 0), false);
+            require(tunFor(endpoint("10.70.2.2", 0)).empty(), "unconfigured sibling received a TUN");
+            std::cout << "NR-DRB-FAILED-SETUP-CLEANED" << std::endl;
+            require(std::cin.get() == 'q', "control-fault cleanup acknowledgement missing");
+            return 0;
+        }
+        auto bTeid = nas.establish(2, bPti, "beta", OctetString::FromHex("0a460202"), full);
         require(aTeid != bTeid, "two live sessions received the same DL TEID");
-        n2.sessionSetup(1, OctetString::Empty(), true);
-        Traffic a(upf, aTeid, ulTeid(1), 1, "10.70.1.2", "10.70.1.9");
-        Traffic b(upf, bTeid, ulTeid(2), 2, "10.70.2.2", "10.70.2.9");
+        n2.sessionSetup(1, OctetString::Empty(), true, full);
+        Traffic a(upf, aTeid, ulTeid(1), 1, "10.70.1.2", "10.70.1.9", sessionQfi(1, full));
+        Traffic b(upf, bTeid, ulTeid(2), 2, "10.70.2.2", "10.70.2.9", sessionQfi(2, full));
         a.uplink("alpha-from-ue");
         a.downlink("alpha-from-upf");
+        if (tamper)
+        {
+            a.uplink("alpha-tamper-payload", false);
+            a.uplink("alpha-tamper-mac", false);
+            std::cout << "NR-DRB-TAMPER-NO-N3-DELIVERY" << std::endl;
+        }
         b.expectQuiet();
+        if (full)
+            a.downlink("wrong-alpha-qfi", false, 0, sessionQfi(2, full));
         b.uplink("beta-from-ue");
         b.downlink("beta-from-upf");
         a.expectQuiet();
@@ -534,7 +635,9 @@ int main()
         a.uplink(std::string(132, 'u'), false);
         a.downlink(std::string(124, 'd'), false);
 
-        nas.release(1);
+        if (loss)
+            a.downlink("alpha-pending-am-release");
+        nas.release(1, full);
         a.released();
         b.downlink("retired-alpha-teid", false, aTeid);
         b.downlink(std::string(124, 'd'), false);
@@ -545,12 +648,29 @@ int main()
         // A released configured session is requested again by the UE. Keep
         // these verified, protected requests pending to observe cleanup with
         // no new NGAP resource or TUN allocated.
-        nas.receiveEstablishment(1, "alpha");
-        nas.release(2);
+        const int retryPti = nas.receiveEstablishment(1, "alpha");
+        std::unique_ptr<Traffic> recreated;
+        if (full)
+        {
+            const auto recreatedTeid = nas.establish(1, retryPti, "alpha", OctetString::FromHex("0a460102"), full);
+            require(recreatedTeid != aTeid && recreatedTeid != bTeid, "recreated session reused a downlink TEID");
+            recreated = std::make_unique<Traffic>(upf, recreatedTeid, ulTeid(1), 1, "10.70.1.2", "10.70.1.9",
+                                                  sessionQfi(1, full));
+            recreated->uplink("alpha-recreated");
+            recreated->downlink("alpha-recreated");
+            // Leave Alpha active to exercise whole-context cleanup of an established DRB.
+            std::cout << "NR-DRB-SESSION-RECREATED" << std::endl;
+        }
+        nas.release(2, full);
         b.released();
         b.downlink("retired-beta-teid", false);
         nas.receiveEstablishment(2, "beta");
         n2.releaseContext();
+        if (recreated)
+        {
+            recreated->released();
+            recreated->downlink("retired-context-teid", false);
+        }
         std::cout << "NR-UE-CONTEXT-RELEASE" << std::endl;
         // The runner stops the production gNB/UE before closing N2.
         require(readable(STDIN_FILENO, 20000) && std::cin.get() == 'q', "runner cleanup acknowledgement missing");

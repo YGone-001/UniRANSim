@@ -23,7 +23,7 @@ namespace nr::ue
 {
 
 RlsControlTask::RlsControlTask(TaskBase *base, RlsSharedContext *shCtx)
-    : m_bearerAware(base->config->rlsBearerAware), m_shCtx{shCtx}, m_servingCell{}, m_mainTask{}, m_udpTask{}, m_pduMap{}, m_pendingAck{}
+    : m_bearerAware(base->config->rlsBearerAware), m_fullBearer(base->config->rlsFullBearer), m_shCtx{shCtx}, m_servingCell{}, m_mainTask{}, m_udpTask{}, m_pduMap{}, m_pendingAck{}
 {
     m_logger = base->logBase->makeUniqueLogger(base->config->getLoggerPrefix() + "rls-ctl");
 }
@@ -113,6 +113,11 @@ void RlsControlTask::handleRlsMessage(int cellId, rls::RlsMessage &msg)
 
         if (m.pduType == rls::EPduType::DATA)
         {
+            if (m_fullBearer)
+            {
+                m_logger->warn("NR full bearer profile refused raw user DATA");
+                return;
+            }
             if (cellId != m_servingCell)
             {
                 // NOTE: Data packet may be received from a cell other than serving cell
@@ -220,6 +225,8 @@ void RlsControlTask::handleUplinkRrcDelivery(int cellId, uint32_t pduId, rrc::Rr
 
 void RlsControlTask::handleUplinkDataDelivery(int psi, OctetString &&data)
 {
+    if (m_fullBearer)
+        return;
     rls::RlsPduTransmission msg{m_shCtx->sti};
     msg.pduType = rls::EPduType::DATA;
     msg.pdu = std::move(data);

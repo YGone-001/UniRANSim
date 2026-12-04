@@ -96,7 +96,8 @@ lives in `lte/common/radio-link/` and keeps the same target and behaviour.
 | `nr-rlc` | `src/lib/rlc` | `utils` |
 | `nr-security` | `src/nr/common/security` | `common-crypto` |
 | `nr-pdcp` | `src/nr/common/pdcp` | `nr-security` |
-| `nr-bearer` | `src/nr/common/bearer` | `nr-pdcp`, `nr-rlc`, `nr-rls`, `nr-rrc` |
+| `nr-sdap` | `src/nr/common/sdap` | `utils` |
+| `nr-bearer` | `src/nr/common/bearer` | `nr-pdcp`, `nr-rlc`, `nr-rls`, `nr-rrc`, `nr-sdap` |
 | `lte-identity` | `src/lte/common/identity` | none |
 | `lte-rrc` | `src/lte/common/rrc` | `asn-lte-rrc`, `asn-asn1c` |
 | `lte-security` | `src/lte/common/security` | `common-crypto`, `utils`, `asn-lte-rrc` |
@@ -123,7 +124,7 @@ Executables are `nr-gnb`, `nr-ue`, `nr-cli`, `lte-enb`, `lte-ue` and
 Monolithic `common-lib` has been split into RAT-neutral infrastructure
 libraries (`common-crypto`, `common-udp`, `common-sctp`, `common-asn-utils`,
 `common-app`) and NR-exclusive libraries (`nr-app`, `nr-ngap`, `nr-rrc`,
-`nr-nas`, `nr-rls`, `nr-rlc`, `nr-pdcp`, `nr-security`, `nr-bearer`). See
+`nr-nas`, `nr-rls`, `nr-rlc`, `nr-pdcp`, `nr-security`, `nr-sdap`, `nr-bearer`). See
 `docs/architecture/library-dependency-boundaries.md` for the complete target
 graph and standalone `UNIRANSIM_BUILD_LTE` / `UNIRANSIM_BUILD_NR` modes:
 
