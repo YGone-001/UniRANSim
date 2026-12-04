@@ -99,14 +99,18 @@ void UeNasHarness::selectCell(ECellCategory category, int tac)
     deliver(std::move(msg));
 }
 
-void UeNasHarness::connectionSetup()
+void UeNasHarness::connectionSetup(uint64_t radioEpoch)
 {
-    deliver(std::make_unique<NmUeRrcToNas>(NmUeRrcToNas::RRC_CONNECTION_SETUP));
+    m_radioEpoch = radioEpoch;
+    auto message = std::make_unique<NmUeRrcToNas>(NmUeRrcToNas::RRC_CONNECTION_SETUP);
+    message->radioEpoch = radioEpoch;
+    deliver(std::move(message));
 }
 
 void UeNasHarness::connectionRelease()
 {
     deliver(std::make_unique<NmUeRrcToNas>(NmUeRrcToNas::RRC_CONNECTION_RELEASE));
+    m_radioEpoch = 0;
 }
 
 void UeNasHarness::receive(const nas::NasMessage &msg)
@@ -120,7 +124,24 @@ void UeNasHarness::receive(const OctetString &nasPdu)
 {
     auto msg = std::make_unique<NmUeRrcToNas>(NmUeRrcToNas::NAS_DELIVERY);
     msg->nasPdu = nasPdu.copy();
+    msg->radioEpoch = m_radioEpoch;
     deliver(std::move(msg));
+}
+
+void UeNasHarness::installNasSecurity(NasSecurityContext context)
+{
+    m_nasTask->usim->m_currentNsCtx = std::make_unique<NasSecurityContext>(std::move(context));
+}
+
+void UeNasHarness::configureDrbs(NmUeRrcToNas message)
+{
+    deliver(std::make_unique<NmUeRrcToNas>(std::move(message)));
+}
+
+void UeNasHarness::requestSessionRelease(int psi)
+{
+    m_nasTask->sm->sendReleaseRequest(psi);
+    runNas();
 }
 
 void UeNasHarness::advance(int64_t ms)

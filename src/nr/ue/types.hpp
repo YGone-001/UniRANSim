@@ -338,6 +338,7 @@ enum class EPtState
 {
     INACTIVE,
     PENDING,
+    RELEASE_PTI_HELD,
 };
 
 struct PduSession

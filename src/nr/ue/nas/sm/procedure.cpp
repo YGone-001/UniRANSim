@@ -24,6 +24,12 @@ bool NasSm::checkPtiAndPsi(const nas::SmMessage &msg)
         return false;
     }
 
+    if (m_procedureTransactions[msg.pti].state != EPtState::PENDING)
+    {
+        sendSmCause(nas::ESmCause::PTI_MISMATCH, msg.pti, msg.pduSessionId);
+        return false;
+    }
+
     if (m_procedureTransactions[msg.pti].psi != msg.pduSessionId)
     {
         m_logger->err("Received PSI value [%d] is invalid, expected was [%d]", msg.pduSessionId,
@@ -76,7 +82,6 @@ void NasSm::abortProcedureByPti(int pti)
     }
     else if (msgType == nas::EMessageType::PDU_SESSION_RELEASE_REQUEST)
     {
-        freeProcedureTransactionId(pti);
         localReleaseSession(psi);
     }
 

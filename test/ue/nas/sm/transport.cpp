@@ -12,6 +12,7 @@
 #include <ext/doctest/doctest.h>
 #include <lib/nas/encode.hpp>
 #include <lib/nas/msg.hpp>
+#include <nr/ue/nas/enc.hpp>
 #include <test/support/ue_nas_harness.hpp>
 #include <utils/octet_string.hpp>
 #include <utils/octet_view.hpp>
@@ -168,4 +169,284 @@ TEST_CASE("ue/nas/sm/transport: a PDU SESSION RELEASE COMMAND without a mandator
     CHECK_EQ(complete->pti, 7);
     REQUIRE(complete->smCause.has_value());
     CHECK_EQ(complete->smCause->value, nas::ESmCause::INVALID_MANDATORY_INFORMATION);
+}
+
+namespace
+{
+
+using namespace nr::ue;
+
+// The RRC side of the fixture supplies the bindings that it has accepted.
+// The production NAS task must authenticate each message and commit the batch.
+class FullBearerReleasePeer
+{
+    static constexpr auto Integrity = nas::ETypeOfIntegrityProtectionAlgorithm::IA2_128;
+    const OctetString m_key = OctetString::FromHex("00112233445566778899aabbccddeeff");
+    uint8_t m_dlSequence{};
+    UeNasHarness m_ue{configuration()};
+
+    static UeConfig configuration()
+    {
+        auto config = UeNasHarness::DefaultConfig();
+        config.rlsFullBearer = true;
+        for (const char *dnn : {"alpha", "beta"})
+        {
+            SessionConfig session{};
+            session.type = nas::EPduSessionType::IPV4;
+            session.apn = dnn;
+            config.defaultSessions.push_back(session);
+        }
+        return config;
+    }
+
+    OctetString protect(const nas::SmMessage &message)
+    {
+        nas::DlNasTransport transport;
+        transport.payloadContainerType.payloadContainerType = nas::EPayloadContainerType::N1_SM_INFORMATION;
+        transport.pduSessionId = nas::IEPduSessionIdentity2{static_cast<uint8_t>(message.pduSessionId)};
+        nas::EncodeNasMessage(message, transport.payloadContainer.data);
+
+        NasCount count{};
+        count.sqn = m_dlSequence++;
+        nas::SecuredMmMessage envelope{};
+        envelope.epd = nas::EExtendedProtocolDiscriminator::MOBILITY_MANAGEMENT_MESSAGES;
+        envelope.sht = nas::ESecurityHeaderType::INTEGRITY_PROTECTED;
+        envelope.sequenceNumber = count.sqn;
+        nas::EncodeNasMessage(transport, envelope.plainNasMessage);
+        envelope.messageAuthenticationCode =
+            octet4{nas_enc::ComputeMac(Integrity, count, true, false, m_key, envelope.plainNasMessage)};
+        OctetString pdu;
+        nas::EncodeNasMessage(envelope, pdu);
+        return pdu;
+    }
+
+    std::unique_ptr<nas::NasMessage> decodeUplink(const NmUeNasToRrc &message)
+    {
+        auto decoded = nas::DecodeNasMessage(OctetView{message.nasPdu});
+        auto *envelope = dynamic_cast<nas::SecuredMmMessage *>(decoded.get());
+        REQUIRE(envelope != nullptr);
+        NasCount count{};
+        count.sqn = envelope->sequenceNumber;
+        CHECK_EQ(static_cast<uint32_t>(envelope->messageAuthenticationCode),
+                 nas_enc::ComputeMac(Integrity, count, true, true, m_key, envelope->plainNasMessage));
+        auto clear = nas::DecodeNasMessage(OctetView{envelope->plainNasMessage});
+        auto *transport = dynamic_cast<nas::UlNasTransport *>(clear.get());
+        REQUIRE(transport != nullptr);
+        return nas::DecodeNasMessage(OctetView{transport->payloadContainer.data});
+    }
+
+
+    OctetString establishmentAccept(const nr::bearer::Binding &binding, const nas::PduSessionEstablishmentRequest &request)
+    {
+        nas::PduSessionEstablishmentAccept accept;
+        accept.pduSessionId = request.pduSessionId;
+        accept.pti = request.pti;
+        accept.selectedPduSessionType.pduSessionType = nas::EPduSessionType::IPV4;
+        accept.selectedSscMode.sscMode = nas::ESscMode::SSC_MODE_1;
+        accept.pduAddress = nas::IEPduAddress{nas::EPduSessionType::IPV4, OctetString::FromHex("0a460102")};
+        accept.pduAddress->pduAddressInformation.data()[2] = binding.map.session;
+        auto rules = OctetString::FromHex("0100063130010120");
+        rules.appendOctet(binding.map.flow);
+        accept.authorizedQoSRules = nas::IEQoSRules{std::move(rules)};
+        accept.sessionAmbr = nas::IESessionAmbr{nas::EUnitForSessionAmbr::MULT_4Kbps, octet2{1},
+                                                nas::EUnitForSessionAmbr::MULT_1Kbps, octet2{1}};
+        return protect(accept);
+    }
+
+  public:
+    static constexpr nr::bearer::Binding A{{1, 9, 1, 32}, 21, 1};
+    static constexpr nr::bearer::Binding B{{2, 17, 2, 31}, 21, 2};
+
+    FullBearerReleasePeer()
+    {
+        m_ue.selectCell();
+        m_ue.connectionSetup(A.epoch);
+        m_ue.takeUplinkNas();
+        m_ue.receive(OctetString::FromHex("7e00420101"));
+
+        const auto uplink = m_ue.takeUplinkNas();
+        NasSecurityContext context{};
+        context.integrity = Integrity;
+        context.keys.kNasInt = m_key.copy();
+        m_ue.installNasSecurity(std::move(context));
+
+        NmUeRrcToNas setup{NmUeRrcToNas::DRB_CONFIGURATION};
+        setup.radioEpoch = A.epoch;
+        for (auto binding : {A, B})
+        {
+            const nas::PduSessionEstablishmentRequest *request = nullptr;
+            std::unique_ptr<nas::NasMessage> decoded;
+            for (const auto &outer : uplink)
+            {
+                const auto *transport = dynamic_cast<const nas::UlNasTransport *>(outer.get());
+                if (!transport || !transport->pduSessionId || transport->pduSessionId->value != binding.map.session)
+                    continue;
+                decoded = nas::DecodeNasMessage(OctetView{transport->payloadContainer.data});
+                request = dynamic_cast<const nas::PduSessionEstablishmentRequest *>(decoded.get());
+                break;
+            }
+            REQUIRE(request != nullptr);
+
+            setup.drbAdd.push_back(binding);
+            setup.dedicatedNas.push_back(establishmentAccept(binding, *request));
+        }
+        m_ue.configureDrbs(std::move(setup));
+        const auto response = m_ue.takeToRrc();
+        REQUIRE_EQ(response.size(), 1U);
+        REQUIRE_EQ(response[0]->present, NmUeNasToRrc::DRB_RESULT);
+        REQUIRE(response[0]->dataAccepted);
+    }
+
+    int request(int psi)
+    {
+        m_ue.requestSessionRelease(psi);
+        const auto response = m_ue.takeToRrc();
+        REQUIRE_EQ(response.size(), 1U);
+        REQUIRE_EQ(response[0]->present, NmUeNasToRrc::UPLINK_NAS_DELIVERY);
+        auto decoded = decodeUplink(*response[0]);
+        const auto *request = dynamic_cast<const nas::PduSessionReleaseRequest *>(decoded.get());
+        REQUIRE(request != nullptr);
+        REQUIRE_EQ(request->pduSessionId, psi);
+        REQUIRE_GT(request->pti, 0);
+        return request->pti;
+    }
+
+    OctetString releaseCommand(int psi, int pti, nas::ESmCause cause = nas::ESmCause::REGULAR_DEACTIVATION)
+    {
+        nas::PduSessionReleaseCommand release;
+        release.pduSessionId = psi;
+        release.pti = pti;
+        release.smCause.value = cause;
+        return protect(release);
+    }
+
+    void deliver(nr::bearer::Binding binding, OctetString pdu, bool accepted, int pti = 0)
+    {
+        deliverRelease(binding, std::move(pdu), accepted, pti, nullptr);
+    }
+
+    void recreate(nr::bearer::Binding old, nr::bearer::Binding next, int pti)
+    {
+        std::unique_ptr<nas::NasMessage> reactivation;
+        deliverRelease(old, releaseCommand(old.map.session, pti, nas::ESmCause::REACTIVATION_REQUESTED), true, pti,
+                       &reactivation);
+        const auto *request = dynamic_cast<const nas::PduSessionEstablishmentRequest *>(reactivation.get());
+        REQUIRE(request != nullptr);
+        REQUIRE_EQ(request->pduSessionId, next.map.session);
+        CHECK_NE(request->pti, pti);
+
+        NmUeRrcToNas setup{NmUeRrcToNas::DRB_CONFIGURATION};
+        setup.radioEpoch = next.epoch;
+        setup.drbAdd.push_back(next);
+        setup.dedicatedNas.push_back(establishmentAccept(next, *request));
+        m_ue.configureDrbs(std::move(setup));
+        const auto response = m_ue.takeToRrc();
+        REQUIRE_EQ(response.size(), 1U);
+        REQUIRE_EQ(response[0]->present, NmUeNasToRrc::DRB_RESULT);
+        REQUIRE(response[0]->dataAccepted);
+    }
+
+    void retryRequest(int psi)
+    {
+        m_ue.requestSessionRelease(psi);
+        CHECK(m_ue.takeUplinkNas().empty());
+    }
+
+    void elapseReleaseInterval()
+    {
+        m_ue.advance(16100);
+        for (const auto &message : m_ue.takeToRrc())
+        {
+            if (message->present == NmUeNasToRrc::UPLINK_NAS_DELIVERY)
+            {
+                const auto decoded = decodeUplink(*message);
+                CHECK(dynamic_cast<const nas::PduSessionReleaseRequest *>(decoded.get()) == nullptr);
+            }
+        }
+    }
+
+  private:
+    void deliverRelease(nr::bearer::Binding binding, OctetString pdu, bool accepted, int pti,
+                        std::unique_ptr<nas::NasMessage> *reactivation)
+    {
+        NmUeRrcToNas release{NmUeRrcToNas::DRB_CONFIGURATION};
+        release.radioEpoch = binding.epoch;
+        release.drbRelease.push_back(binding);
+        release.dedicatedNas.push_back(std::move(pdu));
+        m_ue.configureDrbs(std::move(release));
+        const auto response = m_ue.takeToRrc();
+        REQUIRE_EQ(response.size(), reactivation ? 4U : (accepted ? 2U : 1U));
+        const auto &result = *response.back();
+        REQUIRE_EQ(result.present, NmUeNasToRrc::DRB_RESULT);
+        CHECK_EQ(result.dataAccepted, accepted);
+        if (accepted)
+        {
+            REQUIRE_EQ(response[0]->present, NmUeNasToRrc::UPLINK_NAS_DELIVERY);
+            auto decoded = decodeUplink(*response[0]);
+            const auto *complete = dynamic_cast<const nas::PduSessionReleaseComplete *>(decoded.get());
+            REQUIRE(complete != nullptr);
+            CHECK_EQ(complete->pduSessionId, binding.map.session);
+            CHECK_EQ(complete->pti, pti);
+            if (reactivation)
+            {
+                REQUIRE_EQ(response[1]->present, NmUeNasToRrc::PERFORM_UAC);
+                REQUIRE_EQ(response[2]->present, NmUeNasToRrc::UPLINK_NAS_DELIVERY);
+                *reactivation = decodeUplink(*response[2]);
+            }
+        }
+    }
+};
+
+} // namespace
+
+TEST_CASE("nr/nas/full-release: accepts a matching nonzero PTI and rejects duplicates without releasing the sibling")
+{
+    FullBearerReleasePeer peer;
+    const int pti = peer.request(1);
+    auto command = peer.releaseCommand(1, pti);
+    peer.deliver(peer.A, command.copy(), true, pti);
+    peer.deliver(peer.A, std::move(command), false);
+    peer.deliver(peer.B, peer.releaseCommand(2, pti), false);
+    peer.deliver(peer.B, peer.releaseCommand(2, 0), true);
+}
+
+TEST_CASE("nr/nas/full-release: rejects wrong PTI, wrong PSI and a stale DRB generation")
+{
+    FullBearerReleasePeer peer;
+    const int pti = peer.request(1);
+    peer.deliver(peer.A, peer.releaseCommand(1, pti + 1), false);
+    peer.deliver(peer.B, peer.releaseCommand(2, pti), false);
+    peer.deliver(peer.A, peer.releaseCommand(2, pti), false);
+    auto stale = peer.A;
+    ++stale.generation;
+    peer.deliver(stale, peer.releaseCommand(1, pti), false);
+    peer.deliver(peer.A, peer.releaseCommand(1, pti), true, pti);
+    peer.deliver(peer.B, peer.releaseCommand(2, 0), true);
+}
+
+TEST_CASE("nr/nas/full-release: admits a network-initiated release independently of the sibling request")
+{
+    FullBearerReleasePeer peer;
+    const int pti = peer.request(1);
+    peer.deliver(peer.B, peer.releaseCommand(2, 0), true);
+    peer.deliver(peer.A, peer.releaseCommand(1, pti), true, pti);
+}
+
+TEST_CASE("nr/nas/full-release: a retained PTI cannot release a recreated PSI")
+{
+    FullBearerReleasePeer peer;
+    const int first = peer.request(1);
+    peer.retryRequest(1);
+    constexpr nr::bearer::Binding next{{1, 9, 3, 30}, peer.A.epoch, 3};
+    peer.recreate(peer.A, next, first);
+    const int current = peer.request(1);
+    CHECK_NE(current, first);
+    // Fresh NAS envelopes prove this is a PSI/PTI and generation check, not a NAS replay drop.
+    peer.deliver(peer.A, peer.releaseCommand(1, current), false);
+    peer.deliver(next, peer.releaseCommand(1, first), false);
+    peer.deliver(next, peer.releaseCommand(1, current), true, current);
+    peer.elapseReleaseInterval();
+    CHECK_EQ(peer.request(2), first);
+    peer.deliver(peer.B, peer.releaseCommand(2, 0), true);
+    peer.elapseReleaseInterval();
 }

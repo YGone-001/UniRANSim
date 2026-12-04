@@ -48,11 +48,15 @@ class UeNasHarness : private app::INodeListener
 
     // A cell of the home PLMN became the UE's serving cell.
     void selectCell(ECellCategory category = ECellCategory::SUITABLE_CELL, int tac = 1);
-    void connectionSetup();
+    void connectionSetup(uint64_t radioEpoch = 0);
     void connectionRelease();
     // A downlink NAS message arrived.
     void receive(const nas::NasMessage &msg);
     void receive(const OctetString &nasPdu);
+
+    void installNasSecurity(nr::ue::NasSecurityContext context);
+    void configureDrbs(nr::ue::NmUeRrcToNas message);
+    void requestSessionRelease(int psi);
 
     // Moves time on by ms, and lets NAS handle what falls due on the way.
     void advance(int64_t ms);
@@ -91,6 +95,7 @@ class UeNasHarness : private app::INodeListener
                   const std::string &toState) override;
 
   private:
+    uint64_t m_radioEpoch{};
     FakeClock m_clock;
     LogBase m_logBase;
     nr::ue::UeConfig m_config;

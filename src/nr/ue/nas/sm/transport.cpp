@@ -101,8 +101,8 @@ void NasSm::receiveSmMessage(const nas::SmMessage &msg)
     if (!m_drbReleases.empty())
     {
         const auto psi = msg.pduSessionId;
-        if (msg.messageType == nas::EMessageType::PDU_SESSION_RELEASE_COMMAND && !msg.pti &&
-            m_drbReleases.count(psi) && m_pduSessions[psi]->psState == EPsState::ACTIVE)
+        if (msg.messageType == nas::EMessageType::PDU_SESSION_RELEASE_COMMAND && m_drbReleases.count(psi) &&
+            m_pduSessions[psi]->psState == EPsState::ACTIVE && (!msg.pti || pendingReleasePti(psi) == msg.pti))
             m_stagedReleases.emplace(psi, nas::utils::DeepCopyMsg(msg));
         return;
     }
@@ -136,6 +136,9 @@ void NasSm::receiveSmMessage(const nas::SmMessage &msg)
 // one that §7.5.3 has the UE answer otherwise.
 void NasSm::receiveUndecodableMessage(const nas::NasDecodeError &error)
 {
+    if (!m_drbReleases.empty())
+        return;
+
     int psi = error.pduSessionId;
 
     // §7.2.1, and §7.3.2 for a PDU session identity that is unassigned or reserved.
@@ -163,7 +166,8 @@ void NasSm::receiveUndecodableMessage(const nas::NasDecodeError &error)
         // §7.5.3 c): the network takes the PDU session as released either way. Released here too, as for a command that
         // decodes, unless it is not established yet or no more.
         auto state = m_pduSessions[psi]->psState;
-        if (state != EPsState::INACTIVE && state != EPsState::ACTIVE_PENDING)
+        if (state != EPsState::INACTIVE && state != EPsState::ACTIVE_PENDING &&
+            (!error.pti || pendingReleasePti(psi) == error.pti))
             localReleaseSession(psi);
 
         nas::PduSessionReleaseComplete resp;
@@ -216,6 +220,9 @@ void NasSm::sendSmCause(const nas::ESmCause &cause, int pti, int psi)
 void NasSm::receiveForwardingFailure(const nas::SmMessage &msg, nas::EMmCause cause,
                                      const std::optional<nas::IEGprsTimer3> &backoffTimer)
 {
+    if (!m_drbReleases.empty())
+        return;
+
     // TODO: other actions such as congestion control etc
 
     m_logger->err("SM forwarding failure for message type[%d] with cause[%s]", static_cast<int>(msg.messageType),

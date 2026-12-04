@@ -98,13 +98,14 @@ encodes the setup transfer. For downlink G-PDUs `lib/pfcp/handler.c`
 uses DL PDU Session Information and the QER provides QFI. Verify the
 real QFI and tunnel tuples from wire evidence.
 
-The UE-initiated release path needs particular attention. Open5GS
-`src/smf/gsm-build.c` copies the session PTI into the NAS Release Command.
-UniRANSim's combined RRC/NAS release gate currently accepts a zero-PTI
-Release Command for an active session. An active-radio release with a
-nonzero PTI needs a captured trace and a bounded transaction fix if
-confirmed. Multi-flow QoS, mobility and reestablishment are outside
-the candidate profile.
+Open5GS `src/smf/gsm-build.c` copies the session PTI into the NAS Release
+Command. The combined RRC/NAS release gate accepts PTI 0 for network
+initiation and requires a matching pending Release Request for an assigned
+PTI. Protected NAS regression covers both cases, mismatches, duplicates
+and session recreation. Live PTI correlation still requires a trace
+of Release Request, Command and Complete for the protected session.
+Multi-flow QoS, mobility and reestablishment are outside the candidate
+profile.
 
 The procedure anchors are [TS 23.502 V18.11.0](https://www.etsi.org/deliver/etsi_ts/123500_123599/123502/18.11.00_60/ts_123502v181100p.pdf)
 §§4.2.2.2.2, 4.3.2.2.1 and 4.3.4.2, and [TS 29.244 V18.9.0](https://www.etsi.org/deliver/etsi_ts/129200_129299/129244/18.09.00_60/ts_129244v180900p.pdf)

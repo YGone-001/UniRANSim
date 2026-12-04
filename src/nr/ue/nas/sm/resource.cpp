@@ -35,6 +35,9 @@ void NasSm::localReleaseSession(int psi)
 
     bool isEstablished = IsEstablished(m_pduSessions[psi]->psState);
 
+    // Stop T3582 and fence a late response before this PSI can be reused.
+    if (const int pti = pendingReleasePti(psi))
+        holdReleasePti(pti, 0);
     m_drbBindings.erase(psi);
     freePduSessionId(psi);
 

@@ -26,12 +26,17 @@ void NasSm::sendReleaseRequest(int psi, nas::ESmCause cause)
     }
 
     /* Control the PDU session state */
+    if (psi < PduSession::MIN_ID || psi > PduSession::MAX_ID)
+        return;
     auto &ps = m_pduSessions[psi];
     if (ps->psState != EPsState::ACTIVE)
     {
         m_logger->warn("PDU session release procedure could not start: PS[%d] is not active already", psi);
         return;
     }
+
+    if (pendingReleasePti(psi))
+        return;
 
     m_logger->debug("Sending PDU Session Release Request for PSI[%d]", psi);
 
@@ -65,6 +70,38 @@ void NasSm::sendReleaseRequestForAll()
             sendReleaseRequest(ps->psi);
 }
 
+int NasSm::pendingReleasePti(int psi) const
+{
+    for (int pti = ProcedureTransaction::MIN_ID; pti <= ProcedureTransaction::MAX_ID; ++pti)
+    {
+        const auto &pt = m_procedureTransactions[pti];
+        if (pt.state == EPtState::PENDING && pt.psi == psi && pt.message &&
+            pt.message->messageType == nas::EMessageType::PDU_SESSION_RELEASE_REQUEST)
+            return pti;
+    }
+    return 0;
+}
+
+void NasSm::holdReleasePti(int pti, int completedPsi)
+{
+    // TS 24.501 §6.3.3.3 recommends withholding the PTI for at least the default T3592 interval.
+    constexpr int ReleasePtiHoldSeconds = 16;
+    auto &pt = m_procedureTransactions[pti];
+    pt = {};
+    pt.state = EPtState::RELEASE_PTI_HELD;
+    pt.psi = completedPsi;
+    pt.timer = std::make_unique<UeTimer>(3592, false, ReleasePtiHoldSeconds);
+    pt.timer->start();
+}
+
+void NasSm::sendReleaseComplete(int psi, int pti)
+{
+    nas::PduSessionReleaseComplete response;
+    response.pduSessionId = psi;
+    response.pti = pti;
+    sendSmMessage(psi, response);
+}
+
 void NasSm::receiveReleaseReject(const nas::PduSessionReleaseReject &msg)
 {
     auto cause = msg.smCause.value;
@@ -73,6 +110,11 @@ void NasSm::receiveReleaseReject(const nas::PduSessionReleaseReject &msg)
 
     if (!checkPtiAndPsi(msg))
         return;
+    if (pendingReleasePti(msg.pduSessionId) != msg.pti)
+    {
+        sendSmCause(nas::ESmCause::PTI_MISMATCH, msg.pti, msg.pduSessionId);
+        return;
+    }
 
     freeProcedureTransactionId(msg.pti);
 
@@ -80,7 +122,7 @@ void NasSm::receiveReleaseReject(const nas::PduSessionReleaseReject &msg)
     {
         auto &pduSession = m_pduSessions[msg.pduSessionId];
 
-        if (pduSession->psState != EPsState::INACTIVE_PENDING)
+        if (pduSession->psState != EPsState::ACTIVE && pduSession->psState != EPsState::INACTIVE_PENDING)
         {
             m_logger->err("PS release reject received without being requested");
             sendSmCause(nas::ESmCause::MESSAGE_TYPE_NOT_COMPATIBLE_WITH_THE_PROTOCOL_STATE, msg.pti, msg.pduSessionId);
@@ -101,6 +143,26 @@ void NasSm::receiveReleaseCommand(const nas::PduSessionReleaseCommand &msg)
 
     int psi = msg.pduSessionId;
     int pti = msg.pti;
+
+    if (pti != 0)
+    {
+        if (pti < ProcedureTransaction::MIN_ID || pti > ProcedureTransaction::MAX_ID)
+            return;
+
+        const auto &pt = m_procedureTransactions[pti];
+        if (pt.state == EPtState::RELEASE_PTI_HELD && pt.psi == psi)
+        {
+            sendReleaseComplete(psi, pti);
+            return;
+        }
+
+        // TS 24.501 §6.3.3: a nonzero PTI must answer this session's pending Release Request.
+        if (pendingReleasePti(psi) != pti)
+        {
+            sendSmCause(nas::ESmCause::PTI_MISMATCH, pti, psi);
+            return;
+        }
+    }
 
     /* Abnormal case handling 6.3.3.6/a */
     if (m_pduSessions[msg.pduSessionId]->psState == EPsState::INACTIVE)
@@ -128,34 +190,10 @@ void NasSm::receiveReleaseCommand(const nas::PduSessionReleaseCommand &msg)
         reactivation->sNssai = m_pduSessions[psi]->sNssai;
     }
 
-    /* Release PS and handle PT */
-    localReleaseSession(psi);
     if (pti != 0)
-    {
-        auto &pt = m_procedureTransactions[pti];
-
-        if (pt.message == nullptr || pt.message->messageType != nas::EMessageType::PDU_SESSION_RELEASE_REQUEST)
-        {
-            m_logger->err("PTI mismatch occurred, received PTI[%d] has no PDU session release request", pti);
-            sendSmCause(nas::ESmCause::PTI_MISMATCH, msg.pti, msg.pduSessionId);
-            return;
-        }
-
-        // Warning: PS has been released, and the spec says that (6.3.3.3) this PTI should not be released immediately
-        // Therefore the PT does not hold a valid PSI after this point
-        pt.psi = 0;
-
-        // TODO: Let's immediately release the PT for now. See 6.3.3.3
-        freeProcedureTransactionId(pti);
-    }
-
-    /* Construct Release Complete message */
-    nas::PduSessionReleaseComplete resp;
-    resp.pduSessionId = psi;
-    resp.pti = pti;
-
-    /* Send SM message */
-    sendSmMessage(psi, resp);
+        holdReleasePti(pti, psi);
+    localReleaseSession(psi);
+    sendReleaseComplete(psi, pti);
 
     /* Handle reactivation */
     if (reactivation.has_value())

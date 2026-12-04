@@ -16,6 +16,8 @@
 #include <nr/ue/types.hpp>
 #include <utils/nts.hpp>
 
+class UeNasHarness;
+
 namespace nr::ue
 {
 
@@ -40,6 +42,7 @@ class NasSm
     void finishEstablishment(const nas::PduSessionEstablishmentAccept &msg);
 
     friend class UeCmdHandler;
+    friend class ::UeNasHarness;
     friend class NasMm;
     friend class NasTask;
 
@@ -87,6 +90,9 @@ class NasSm
     void sendReleaseRequest(int psi, nas::ESmCause cause = nas::ESmCause::REGULAR_DEACTIVATION);
     void sendReleaseRequestForAll();
     void receiveReleaseReject(const nas::PduSessionReleaseReject &msg);
+    int pendingReleasePti(int psi) const;
+    void holdReleasePti(int pti, int completedPsi);
+    void sendReleaseComplete(int psi, int pti);
     void receiveReleaseCommand(const nas::PduSessionReleaseCommand &msg);
 
   private: /* Timer */

@@ -65,7 +65,8 @@ void NasMm::configureDrbs(const NmUeRrcToNas &msg)
         for (auto binding : msg.drbRelease)
         {
             const auto it = m_sm->m_drbBindings.find(binding.map.session);
-            if (it == m_sm->m_drbBindings.end() || it->second.generation != binding.generation)
+            if (it == m_sm->m_drbBindings.end() || binding.epoch != msg.radioEpoch ||
+                it->second.epoch != binding.epoch || it->second.generation != binding.generation)
                 result->dataAccepted = false;
         }
         if (result->dataAccepted)

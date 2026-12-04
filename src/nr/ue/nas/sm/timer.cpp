@@ -50,6 +50,12 @@ void NasSm::onTransactionTimerExpire(int pti)
     if (pt.state == EPtState::INACTIVE)
         return;
 
+    if (pt.state == EPtState::RELEASE_PTI_HELD)
+    {
+        freeProcedureTransactionId(pti);
+        return;
+    }
+
     switch (pt.timer->getCode())
     {
     case 3580: {
