@@ -59,7 +59,7 @@ integrityMaxRate: {uplink: 'full', downlink: 'full'}
 """
 
 DATA_CONTROL_FAULTS = ("drb-timeout", "drb-transaction", "drb-release-config", "drb-nas-qfi") + RRC_CONFIG_FAULTS
-DATA_FAULTS = ("drb-loss", "drb-tamper", "drb-profile-mismatch") + DATA_CONTROL_FAULTS
+DATA_FAULTS = ("drb-loss", "drb-tamper", "drb-pressure", "drb-profile-mismatch") + DATA_CONTROL_FAULTS
 BINARIES = ("nr-gnb", "nr-ue", "nr-integration-peer")
 
 
@@ -237,6 +237,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             print("UNIRANSIM-NR-BEARER-SECURITY-COMPLETE", flush=True)
         if full:
             relay.data.verify(runtime / "as-reference.key", evidence)
+            if scenario == "drb-pressure" and ("NR UE DRB admission refused PSI=1" not in read_log(ue_log) or
+                                               "NR-DRB-ADMISSION-RECOVERED" not in evidence):
+                raise RuntimeError("production DRB admission refusal and recovery were not both observed")
             for marker in ("NR full bearer profile refused raw user DATA", "NR full profile refused inconsistent N3 QFI",
                            "NR gNB refused unbound DRB frame"):
                 if marker not in read_log(gnb_log):

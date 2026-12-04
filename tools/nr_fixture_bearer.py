@@ -55,7 +55,7 @@ class Relay:
         self.data = None
         if full:
             from nr_fixture_drb import DataOracle
-            self.data = DataOracle(self.record, scenario)
+            self.data = DataOracle(self.record, scenario, reference.parent)
 
     def __enter__(self):
         self.thread.start()

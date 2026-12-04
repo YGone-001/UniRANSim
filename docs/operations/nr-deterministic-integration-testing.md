@@ -92,6 +92,7 @@ sudo python3 tools/nr-deterministic-integration.py <build-dir> <new-output-dir> 
 ```
 
 Append `--scenario <name> --repeat 1` to select `drb-loss`, `drb-tamper`,
+`drb-pressure`,
 `drb-timeout`, `drb-transaction`, `drb-profile-mismatch`,
 `drb-release-config`, `drb-nas-qfi`,
 `drb-invalid-lcid`, `drb-unsupported-pdcp`, or `drb-unsupported-rlc`. The positive run requires
@@ -101,3 +102,11 @@ TUN-bound application delivery. The relay independently reassembles AM12,
 verifies PDCP12 protection using OpenSSL and matches each exact IP packet
 to the N3 record. Records use synthetic data and stay bounded. The synthetic
 oracle key stays in the parent-owned temporary runtime directory.
+
+The admission fault sends a fixed burst of 32 IPv4 datagrams over Alpha's
+TUN while the relay delays Alpha STATUS. Beta traffic continues while
+Alpha is backpressured. The oracle requires Alpha refusal at the RRC
+admission point, recovery after a real STATUS, a contiguous PDCP COUNT
+sequence and exact post-recovery TUN/N3 delivery. The oversized probes fail
+the fixture session's AMBR and do not reach N3. The controlled burst is
+an admission case with no performance measurement.

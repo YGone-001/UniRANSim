@@ -93,7 +93,7 @@ jobs:
           sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage nr-integration-coverage --repeat 3
           sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage nr-srb-coverage --bearer-aware --repeat 3
           sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage nr-drb-coverage --full-bearer --repeat 3
-          for scenario in drb-loss drb-tamper drb-timeout drb-transaction drb-profile-mismatch drb-release-config drb-nas-qfi drb-invalid-lcid drb-unsupported-pdcp drb-unsupported-rlc; do
+          for scenario in drb-loss drb-tamper drb-pressure drb-timeout drb-transaction drb-profile-mismatch drb-release-config drb-nas-qfi drb-invalid-lcid drb-unsupported-pdcp drb-unsupported-rlc; do
             sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-drb-faults/$scenario" \
               --full-bearer --scenario "$scenario" --repeat 1
           done

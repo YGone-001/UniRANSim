@@ -585,6 +585,7 @@ int main(int argc, char **argv)
         const char *dataScenario = std::getenv("UNIRANSIM_NR_FIXTURE_DATA_SCENARIO");
         const bool tamper = dataScenario && std::strcmp(dataScenario, "drb-tamper") == 0;
         const bool loss = dataScenario && std::strcmp(dataScenario, "drb-loss") == 0;
+        const bool pressure = dataScenario && std::strcmp(dataScenario, "drb-pressure") == 0;
         const std::string scenario = dataScenario ? dataScenario : "";
         const bool controlFault = scenario == "drb-timeout" || scenario == "drb-transaction" ||
                                   scenario == "drb-release-config" || scenario == "drb-nas-qfi" ||
@@ -625,8 +626,21 @@ int main(int argc, char **argv)
         b.expectQuiet();
         if (full)
             a.downlink("wrong-alpha-qfi", false, 0, sessionQfi(2, full));
+        if (pressure)
+            a.admissionBurst();
         b.uplink("beta-from-ue");
         b.downlink("beta-from-upf");
+        if (pressure)
+        {
+            const auto deadline = std::chrono::steady_clock::now() + 3s;
+            while (!std::filesystem::exists("drb-admission-drained"))
+            {
+                require(std::chrono::steady_clock::now() < deadline, "production AM admission did not drain");
+                std::this_thread::sleep_for(5ms);
+            }
+            a.uplink("alpha-after-pressure");
+            std::cout << "NR-DRB-ADMISSION-RECOVERED" << std::endl;
+        }
         a.expectQuiet();
         n2.paging();
 

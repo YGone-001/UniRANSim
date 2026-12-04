@@ -2,6 +2,7 @@
 
 import collections
 import hmac
+import time
 
 from nr_fixture_bearer import RLS_BODY, algorithm_key, openssl
 
@@ -9,10 +10,16 @@ DATA_BODY = RLS_BODY + 18
 
 
 class DataOracle:
-    def __init__(self, record, scenario):
+    def __init__(self, record, scenario, runtime):
         self.record = record
         self.loss = scenario == "drb-loss"
         self.tamper = scenario == "drb-tamper"
+        self.pressure = scenario == "drb-pressure"
+        self.runtime = runtime
+        self.pressure_deadline = None
+        self.pressure_acked = False
+        self.pressure_status_dropped = False
+        self.pressure_sibling = False
         self.drop_release_status = False
         self.release_status_dropped = False
         self.parts = collections.defaultdict(dict)
@@ -45,6 +52,16 @@ class DataOracle:
                 # AM12 ACK_SN=1, NACK_SN=0, SOstart=0, SOend=29 (32-byte first grant).
                 if rlc == bytes.fromhex("00018000040000001d"):
                     self.saw_nack = True
+            if self.pressure_deadline is not None and direction == 1 and drb == 1:
+                if not self.pressure_status_dropped or time.monotonic() < self.pressure_deadline:
+                    self.pressure_status_dropped = True
+                    self.record("drb-pressure-status-dropped", direction, drb, rlc.hex())
+                    return ()
+                ack = ((rlc[0] & 0x0f) << 8) | rlc[1]
+                if len(rlc) == 3 and ack >= 19 and not self.pressure_acked:
+                    self.pressure_acked = True
+                    (self.runtime / "drb-admission-drained").touch(exist_ok=False)
+                    self.record("drb-pressure-status-released", direction, drb, rlc.hex())
             if self.drop_release_status and direction == 0 and drb == 1:
                 self.release_status_dropped = True
                 self.record("drb-release-status-dropped", direction, drb, rlc.hex())
@@ -56,6 +73,10 @@ class DataOracle:
         offset = int.from_bytes(rlc[2:4], "big") if si in (2, 3) else 0
         segment = rlc[4 if si in (2, 3) else 2:]
         self.record("drb-amd", direction, drb, lcid, epoch, generation, sn, si, offset, segment.hex())
+        if self.pressure and (direction, drb, sn) == (0, 1, 1) and self.pressure_deadline is None:
+            self.pressure_deadline = time.monotonic() + 0.12
+        if self.pressure_deadline is not None and not self.pressure_acked and (direction, drb, sn) == (0, 2, 0):
+            self.pressure_sibling = True
         key = direction, drb, sn
         if key not in self.sealed:
             self.store(key, si, offset, segment)
@@ -122,7 +143,9 @@ class DataOracle:
 
     def verify(self, reference, peer_log):
         if (not self.probes_sent or not self.replayed or
-                (self.loss and (not self.retransmitted or not self.release_status_dropped))):
+                (self.loss and (not self.retransmitted or not self.release_status_dropped)) or
+                (self.pressure and
+                 (not self.pressure_status_dropped or not self.pressure_acked or not self.pressure_sibling))):
             raise RuntimeError("mandatory DRB relay probe or loss/retransmission was not exercised")
         root = reference.read_bytes()
         cipher = algorithm_key(root, 5)
@@ -165,15 +188,19 @@ class DataOracle:
             if wire[:16] != header:
                 raise RuntimeError("independent N3 direction, TEID or QFI mismatch")
             expected[direction, qfi, wire[16:]] = values["payload"]
-        if len(expected) != (9 if self.loss else 8) or len(sessions) != 2:
+        if len(expected) != (9 if self.loss or self.pressure else 8) or len(sessions) != 2:
             raise RuntimeError("incomplete application delivery evidence")
         used = collections.defaultdict(set)
         rejected = set()
+        pressured = []
         for (direction, drb, sn), (qfi, ip) in packets.items():
             payload = expected.pop((direction, qfi, ip), None)
             if payload is None:
                 # The UE uplink includes the deliberately over-limit UDP probe.
                 if direction == 0 and len(ip) == 160 and ip[28:] == b"u" * 132:
+                    continue
+                if self.pressure and direction == 0 and drb == 1 and ip[28:] == b"p" * 1372:
+                    pressured.append(sn)
                     continue
                 if self.tamper and direction == 0 and drb == 1 and ip[28:] in (
                         b"alpha-tamper-payload", b"alpha-tamper-mac"):
@@ -185,5 +212,6 @@ class DataOracle:
         if (expected or len(used) != 2 or sorted(map(len, used.values())) != [1, 2] or
                 len(set().union(*used.values())) != 3 or len({v[2] for v in self.bindings.values()}) != 3 or
                 any((direction, drb, 0) not in packets for direction in (0, 1) for drb in self.bindings) or
-                (self.tamper and len(rejected) != 2)):
+                (self.tamper and len(rejected) != 2) or
+                (self.pressure and (not 18 <= len(pressured) < 32 or pressured != list(range(1, len(pressured) + 1))))):
             raise RuntimeError("the two independent DRB/LCID paths did not deliver the exact expected packets")

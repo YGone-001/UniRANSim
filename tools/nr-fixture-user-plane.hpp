@@ -165,6 +165,15 @@ class Traffic
                   << OctetString::FromArray(wire.data(), wire.size()).toHexString() << std::endl;
     }
 
+    void admissionBurst() const
+    {
+        // This burst is bounded above the 24 KiB AM admission budget.
+        // Each IP packet exceeds the fixture session's 128-byte UL AMBR bucket.
+        const std::string payload(1372, 'p');
+        for (int packet = 0; packet < 32; ++packet)
+            sendDatagram(app, remote, payload.data(), payload.size());
+    }
+
     void expectQuiet() const
     {
         require(!readable(app, 60), "unexpected traffic on the other session TUN");
