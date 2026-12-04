@@ -146,3 +146,53 @@ TEST_CASE("nr/pdcp/drb-sdap: independent AES vectors keep exactly one authentica
         CHECK(OctetString::FromArray(delivered.data(), delivered.size()).toHexString() == sdu.toHexString());
     }
 }
+
+TEST_CASE("nr/bearer/drb: identity exhaustion refuses a whole batch and preserves active COUNT")
+{
+    bearer::DrbIdentitySpace ids;
+    CHECK_FALSE(ids.reserve(30));
+    CHECK_FALSE(ids.reserve(0));
+    const auto active = ids.reserve(1);
+    REQUIRE(active == 1);
+
+    bearer::UpKeys keys;
+    REQUIRE(keys.establish(security::RootKey{0x01, 0x42, 0x19}, 7));
+    {
+        const bearer::Binding binding{{7, 17, *active, 32}, 7, *active};
+        bearer::Drb tx(binding, rls::BearerDirection::Uplink, keys);
+        bearer::Drb rx(binding, rls::BearerDirection::Downlink, keys);
+        const auto ip = OctetString::FromHex("4500001c000000004011642d0a4601020a460109a029a41100080000");
+        auto transfer = [&](pdcp::Tick tick, uint8_t count) {
+            REQUIRE(tx.submit(7, 17, *active, ip));
+            bool firstSeen = false;
+            tx.drive(tick, [&](auto &&frame) {
+                CHECK(frame.drb == *active);
+                CHECK(frame.generation == *active);
+                REQUIRE(frame.pdu.length() >= 4);
+                // AM12 first segment has a two-byte header; the next two bytes are the PDCP12 data header.
+                if ((frame.pdu.data()[0] & 0x30) == 0x10)
+                {
+                    firstSeen = true;
+                    CHECK(frame.pdu.data()[2] == 0x80);
+                    CHECK(frame.pdu.data()[3] == count);
+                }
+                CHECK(rx.receive(std::move(frame), tick) == pdcp::RxResult::Accepted);
+            });
+            CHECK(firstSeen);
+            const auto delivered = rx.takeIp();
+            REQUIRE(delivered);
+            CHECK(delivered->toHexString() == ip.toHexString());
+        };
+        transfer(1, 0);
+
+        CHECK(ids.reserve(27) == 2);
+        CHECK_FALSE(ids.reserve(2));
+        CHECK(ids.reserve(1) == 29);
+        CHECK_FALSE(ids.reserve(1));
+        CHECK_FALSE(ids.reserve(2));
+        transfer(2, 1);
+    }
+    keys.clear();
+    CHECK_FALSE(keys.context(*active, security::Direction::Uplink, 7));
+    CHECK_FALSE(keys.context(29, security::Direction::Uplink, 7));
+}

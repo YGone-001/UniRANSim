@@ -1,6 +1,7 @@
 #pragma once
 
 #include "srb.hpp"
+#include <cstddef>
 #include <nr/common/sdap/entity.hpp>
 
 namespace nr::bearer
@@ -22,6 +23,25 @@ class UpKeys
   private:
     std::optional<security::AlgorithmKey> m_enc, m_int;
     uint64_t m_epoch{};
+};
+
+// One space per initial AS context. A successful reservation spends all IDs in
+// the batch, even if later radio configuration fails.
+class DrbIdentitySpace
+{
+  public:
+    std::optional<uint8_t> reserve(std::size_t count)
+    {
+        if (!count || count > Limit - m_spent)
+            return std::nullopt;
+        const auto first = static_cast<uint8_t>(m_spent + 1);
+        m_spent = static_cast<uint8_t>(m_spent + count);
+        return first;
+    }
+
+  private:
+    static constexpr std::size_t Limit = 29;
+    uint8_t m_spent{};
 };
 
 struct Binding

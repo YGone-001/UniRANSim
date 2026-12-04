@@ -72,7 +72,7 @@ class GnbRrcTask : public NtsTask
         bool secured{};
         bool releasing{};
         bearer::UpKeys upKeys;
-        uint8_t lastDrb{};
+        bearer::DrbIdentitySpace drbIdentities;
         std::map<int, std::unique_ptr<bearer::Drb>> data;
         std::optional<DataTransaction> dataTransaction;
     };

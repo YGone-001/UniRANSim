@@ -1,6 +1,7 @@
 #include "task.hpp"
 
 #include <asn/rrc/ASN_RRC_RRCReconfigurationComplete.h>
+#include <set>
 #include <nr/common/bearer/drb_config.hpp>
 #include <nr/gnb/gtp/task.hpp>
 #include <nr/gnb/ngap/task.hpp>
@@ -32,11 +33,27 @@ void GnbRrcTask::configureData(NmGnbNgapToRrc &request)
         return;
     }
     auto &radio = it->second;
-    if (request.dataAdds.size() > size_t{29} - radio.lastDrb)
+    uint8_t nextDrb{};
+    if (!request.dataAdds.empty())
     {
-        m_logger->warn("NR DRB identities exhausted in AS context UE[%d]", request.ueId);
-        reject();
-        return;
+        std::set<int> sessions;
+        for (const auto &[psi, qfi] : request.dataAdds)
+        {
+            if (psi < 1 || psi > 15 || !sdap::ValidQfi(qfi) || radio.data.count(psi) ||
+                !sessions.insert(psi).second)
+            {
+                reject();
+                return;
+            }
+        }
+        const auto first = radio.drbIdentities.reserve(request.dataAdds.size());
+        if (!first)
+        {
+            m_logger->warn("NR DRB identities exhausted in AS context UE[%d]", request.ueId);
+            reject();
+            return;
+        }
+        nextDrb = *first;
     }
 
     const int tid = getNextTid();
@@ -44,12 +61,7 @@ void GnbRrcTask::configureData(NmGnbNgapToRrc &request)
     DataTransaction pending{request.transaction, tid, bearer::Now() + 1500, {}, {}};
     for (const auto &[psi, qfi] : request.dataAdds)
     {
-        if (psi < 1 || psi > 15 || !sdap::ValidQfi(qfi) || radio.data.count(psi) || pending.additions.count(psi))
-        {
-            reject();
-            return;
-        }
-        const uint8_t id = ++radio.lastDrb;
+        const uint8_t id = nextDrb++;
         const sdap::Mapping map{static_cast<uint8_t>(psi), static_cast<uint8_t>(qfi), id, static_cast<uint8_t>(33 - id)};
         const bearer::Binding binding{map, radio.lastEpoch, id};
         config.add.push_back(map);
