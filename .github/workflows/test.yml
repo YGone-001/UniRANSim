@@ -54,7 +54,7 @@ jobs:
       - name: Configure
         run: cmake -S . -B cmake-build-asan -DCMAKE_BUILD_TYPE=Debug -DUNIRANSIM_SANITIZE=address,undefined
       - name: Build
-        run: cmake --build cmake-build-asan --target nr-tests nr-gnb nr-ue nr-integration-peer --parallel "$(nproc)"
+        run: cmake --build cmake-build-asan --target nr-tests nr-gnb nr-ue nr-cli nr-integration-peer --parallel "$(nproc)"
       - name: Test
         run: ctest --test-dir cmake-build-asan --output-on-failure --no-tests=error
       - name: Run isolated NR production registration and TUN acceptance
@@ -83,7 +83,7 @@ jobs:
       - name: Configure
         run: cmake -S . -B cmake-build-coverage -DCMAKE_BUILD_TYPE=Debug -DUNIRANSIM_COVERAGE=ON
       - name: Build
-        run: cmake --build cmake-build-coverage --target nr-tests nr-gnb nr-ue nr-integration-peer --parallel "$(nproc)"
+        run: cmake --build cmake-build-coverage --target nr-tests nr-gnb nr-ue nr-cli nr-integration-peer --parallel "$(nproc)"
       - name: Test
         run: ctest --test-dir cmake-build-coverage --output-on-failure --no-tests=error
       - name: Run isolated NR production registration and TUN acceptance

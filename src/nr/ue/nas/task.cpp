@@ -93,6 +93,9 @@ void NasTask::onLoop()
             sm->handleUplinkDataRequest(w.psi, std::move(w.data));
             break;
         }
+        case NmUeAppToNas::ESTABLISH_SESSION:
+            sm->sendEstablishmentRequest(w.sessionConfig);
+            break;
         default:
             break;
         }

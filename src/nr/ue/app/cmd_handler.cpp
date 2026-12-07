@@ -71,6 +71,13 @@ bool UeCmdHandler::isAllPaused()
 
 void UeCmdHandler::handleCmd(NmUeCliCommand &msg)
 {
+    // Establishment is queued to NAS and needs RRC to answer the access check.
+    if (msg.cmd->present == app::UeCliCommand::PS_ESTABLISH)
+    {
+        handleCmdImpl(msg);
+        return;
+    }
+
     pauseTasks();
 
     uint64_t currentTime = utils::CurrentTimeMillis();
@@ -185,12 +192,12 @@ void UeCmdHandler::handleCmdImpl(NmUeCliCommand &msg)
         break;
     }
     case app::UeCliCommand::PS_ESTABLISH: {
-        SessionConfig config;
-        config.type = nas::EPduSessionType::IPV4;
-        config.isEmergency = msg.cmd->isEmergency;
-        config.apn = msg.cmd->apn;
-        config.sNssai = msg.cmd->sNssai;
-        m_base->nasTask->sm->sendEstablishmentRequest(config);
+        auto request = std::make_unique<NmUeAppToNas>(NmUeAppToNas::ESTABLISH_SESSION);
+        request->sessionConfig.type = nas::EPduSessionType::IPV4;
+        request->sessionConfig.isEmergency = msg.cmd->isEmergency;
+        request->sessionConfig.apn = msg.cmd->apn;
+        request->sessionConfig.sNssai = msg.cmd->sNssai;
+        m_base->nasTask->push(std::move(request));
         sendResult(msg.address, "PDU session establishment procedure triggered");
         break;
     }

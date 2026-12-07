@@ -102,7 +102,19 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         pass
     subprocess.run(["ip", "link", "set", "lo", "up"], check=True, timeout=5)
     print(f"UNIRANSIM-NR-INTEGRATION-EXECUTED {os.readlink('/proc/self/ns/net')}", flush=True)
+    establish_via_cli = full and scenario == "success"
+    if establish_via_cli:
+        # nr-cli prunes entries unknown to its PID namespace. Give it a private table.
+        table = Path("/tmp/UERANSIM.proc-table")
+        table.mkdir(exist_ok=True)
+        if table.is_symlink():
+            raise RuntimeError("CLI process table must be a directory")
+        private_table = runtime / "proc-table"
+        private_table.mkdir(mode=0o700)
+        subprocess.run(["mount", "--bind", private_table, table], check=True, timeout=5)
     for kind, config in (("gnb", GNB), ("ue", UE)):
+        if establish_via_cli and kind == "ue":
+            config = config.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "")
         path = runtime / f"{kind}.yaml"
         if bearer_aware and kind == "ue":
             config = config.replace("gnbSearchList: [127.0.0.2]", "gnbSearchList: [127.0.0.4]")
@@ -154,7 +166,19 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
             return
         wait_for(peer, peer_log, "NG-SETUP", 8)
         ue_log = output / "ue.log"
-        ue = start("nr-ue", ue_log.name, "-l", "-r", "-c", "ue.yaml")
+        ue_args = ("-r", "-c", "ue.yaml")
+        ue = start("nr-ue", ue_log.name, *(ue_args if establish_via_cli else ("-l", *ue_args)))
+
+        def establish_beta_from_cli():
+            subprocess.run(
+                [build / "nr-cli", "imsi-999700000070001", "-e", "ps-establish IPv4 --dnn beta --sst 1"],
+                cwd=runtime, check=True, timeout=6,
+            )
+
+        if establish_via_cli:
+            wait_for(peer, peer_log, "NR-PRODUCTION-REGISTRATION", 12)
+            establish_beta_from_cli()
+            wait_for(peer, peer_log, "NR-PDU-SESSION psi=2 dnn=beta", 8)
         if scenario in DATA_CONTROL_FAULTS:
             wait_for(peer, peer_log, "NR-DRB-FAILED-SETUP-CLEANED", 15)
             if scenario == "drb-release-config":
@@ -194,6 +218,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         if bearer_aware and not full and scenario not in ("success", "loss", "release-pending"):
             verify_negative(scenario, relay, peer, peer_log, ue, ue_log, gnb, gnb_log)
             return
+        if establish_via_cli:
+            wait_for(peer, peer_log, "NR-TUN-REMOVED psi=2", 30)
+            establish_beta_from_cli()
         wait_for(peer, peer_log, "NR-UE-CONTEXT-RELEASE", 35)
         if gnb.poll() is not None or ue.poll() is not None:
             raise RuntimeError("a production process exited before shutdown")
@@ -341,13 +368,14 @@ def main():
                      args.bearer_aware or args.full_bearer, args.scenario, args.full_bearer)
         return
 
-    for name in BINARIES:
+    binaries = (*BINARIES, "nr-cli") if args.full_bearer and args.scenario == "success" else BINARIES
+    for name in binaries:
         binary = build / name
         if not binary.is_file() or not os.access(binary, os.X_OK):
             parser.error(f"required production or fixture binary unavailable: {binary}")
     output.mkdir(parents=True, exist_ok=False)
     with (output / "binaries.sha256").open("w") as evidence:
-        for name in BINARIES:
+        for name in binaries:
             evidence.write(f"{hashlib.sha256((build / name).read_bytes()).hexdigest()}  {name}\n")
 
     for i in range(1, args.repeat + 1):

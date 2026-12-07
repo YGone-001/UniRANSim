@@ -233,11 +233,15 @@ struct NmUeAppToNas : NtsMessage
     enum PR
     {
         UPLINK_DATA_DELIVERY,
+        ESTABLISH_SESSION,
     } present;
 
     // UPLINK_DATA_DELIVERY
     int psi{};
     OctetString data;
+
+    // ESTABLISH_SESSION
+    SessionConfig sessionConfig;
 
     explicit NmUeAppToNas(PR present) : NtsMessage(NtsMessageType::UE_APP_TO_NAS), present(present)
     {
