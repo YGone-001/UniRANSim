@@ -76,8 +76,6 @@ jobs:
             nr-integration-asan/
             nr-srb-asan/
             nr-drb-asan/
-            nr-ipv6-asan/
-            nr-ipv4v6-asan/
 
   coverage:
     name: Coverage
@@ -120,8 +118,6 @@ jobs:
             nr-srb-coverage/
             nr-srb-faults/
             nr-drb-coverage/
-            nr-ipv6-coverage/
-            nr-ipv4v6-coverage/
             nr-drb-faults/
       - name: Report
         run: |
@@ -382,8 +378,6 @@ jobs:
             d7-user-plane.log
             lte-ipv6.log
             lte-ipv4v6.log
-            lte-ipv6-evidence/
-            lte-ipv4v6-evidence/
             reports/evidence/phase-18-f-b6-d7/
 
   privileged-tun:
