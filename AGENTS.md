@@ -209,7 +209,20 @@ code.
 - Validate the complete setup batch before spending DRB IDs 1–29.
   Refused batches spend none. Once issued, an ID stays spent for its AS
   context even if radio configuration subsequently fails.
-- Require actual N2, N3, N4 and N6 evidence for each real-core status.
+- Shared SMF policy activation requires approval for the active configuration,
+  the original process manager, service interruption and SMF-only rollback.
+  Validate a restorable backup, current process identity, NRF/SBI readiness
+  and both PFCP peers before starting one designated test UE.
+- Require actual N2, N3, N4 and N6 evidence for each real-core status. The
+  setup transfer must show both `required` values and the successful response
+  both `performed` values. Correlate TUN addresses, QFI, DRB, TEIDs, probe
+  hashes and release PTI. Independent crypto, stale-traffic and AMBR tests
+  use the synthetic fixture. Keep live capture metadata scoped and private.
+- `ps-establish` submits its configuration to the NAS task and leaves RRC
+  available for UAC. A same-context recreation check uses an empty default
+  session list so the test can observe release before explicitly establishing
+  the next session. A same-DNN dual run requires independent PSIs, DRBs,
+  TUNs and tunnels, plus sibling PDCP continuity over both operations.
   See `docs/operations/nr-open5gs-interoperability.md`.
 
 ## GTP-U receive path

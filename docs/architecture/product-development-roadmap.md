@@ -19,7 +19,7 @@ identifiers:
 | **P1** | IPv6 / IPv4v6 user-plane unimplemented across LTE and NR (YAML fields dormant) | Missing product functionality | UniRANSim LTE + NR |
 | **P1** | LTE `ModifyEpsBearerContextRequest` not wired into `src/lte/ue/app.cpp`; live S1 HO & live AS SMC incomplete | Incomplete procedure / runtime gap | UniRANSim LTE / Missing auth |
 | **P1** | NR NGAP missing PDU Session Modify / N2 HO / Path Switch; NR RRC lacks mobility and advanced DRB reconfiguration | Incomplete protocol procedure | UniRANSim NR |
-| **P1** | Legacy and SRB-aware real 5GC paths are verified. Full bearer-aware setup needs a core that emits the required UP protection policy. | Core-network interoperability gap | UniRANSim NR / External core |
+| **P1** | Real full bearer-aware single-session and same-DNN dual-session IPv4 are verified with required UP policy. Broader core policy and distinct-DNN coverage remain open. | Bounded interoperability | UniRANSim NR / External core |
 | **P2** | QoS rate enforcement (LTE GBR/MBR/UE-AMBR, NR multi-QFI QoS rules) absent | Standards compliance limitation | UniRANSim LTE + NR |
 | **P2** | LTE runtime CLI parity with `nr-cli` absent | Operational usability issue | UniRANSim LTE |
 | **P2** | NR multi-UE scale (`nr-ue -n`) & failure isolation unverified; post-refactor LTE 512-UE revalidation | Missing regression evidence | UniRANSim NR / Missing auth |
@@ -37,7 +37,7 @@ and runs the NR production profile in coverage and sanitizer configurations.
 
 The [integration record](../operations/nr-deterministic-integration-testing.md)
 describes the deterministic profile. The [real-core record](../operations/nr-open5gs-interoperability.md)
-covers legacy and SRB-aware. Paging-triggered service restoration remains open.
+covers legacy, SRB-aware and full bearer-aware profiles. Paging-triggered service restoration remains open.
 
 ### NR RLC engine foundation
 
@@ -66,7 +66,8 @@ profile. The full bearer-aware profile adds [protected IPv4 and a
   through PDCP12 and RLC AM12.
 - **Deferred protocol work** includes status reporting, PDCP discard and
   data recovery, split/duplicated bearers, ROHC, DAPS, mobility and NR MAC.
-  Real full-profile data requires affirmative UP Security Indication and data-plane evidence.
+  Real full-profile data has affirmative UP Security Indication and data-plane
+  evidence for the qualified IPv4 topology.
 
 ### Package 4 (P1/P2): Dual-Stack IPv6 / IPv4v6 User Plane (LTE & NR)
 

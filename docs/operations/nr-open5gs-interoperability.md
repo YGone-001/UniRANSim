@@ -9,7 +9,7 @@ metadata for version inspection.
 ## Real-core result
 
 Production UniRANSim at `337246f1515ea7c13110033267b30c45b357039f`
-was exercised against an already-running, owner-authorized xcloud
+was first exercised against an already-running, owner-authorized xcloud
 deployment from the Open5GS 2.8.0 family. The running AMF, SMF and UPF
 images were hashed in the local acceptance record; the stock upstream
 build is separate from those images. The live run used a single
@@ -21,25 +21,36 @@ binaries and configuration were used as provisioned.
 |---|---|
 | Legacy | NG Setup, native 5G-AKA and NAS Security Mode, standalone IPv4 session, exact UDP through TUN/N3/N6, PFCP creation/update/deletion and deregistration. |
 | SRB-aware | The same registration and bidirectional UDP path, with authenticated RRC Security Mode, protected SRB1 and session/context release. |
-| Full bearer-aware | Registration and authenticated RRC Security Mode completed. The actual NGAP Session Resource Setup Request carried no Security Indication. The gNB failed setup and the UE created no data TUN. |
-| Protected real UP and dual-session lifecycle | Full bearer-aware admission is blocked by the deployed SMF security policy. |
+| Full bearer-aware with the original policy | Registration and authenticated RRC Security Mode completed. The NGAP setup transfer omitted Security Indication, so the gNB refused setup before data TUN creation. |
+| Full bearer-aware with required UP security | Three fresh single-UE IPv4 executions at `f29ff202d201176ffccb849708a755d9403cb306`. Actual N2 setup carried required integrity and confidentiality, and the response reported both as performed. Each run verified protected TUN/N3/N6 delivery, nonzero PTI release and deregistration. One run recreated the session on a fresh DRB in the same AS context. |
+| Two concurrent sessions on one authorized DNN | A separate execution at the same revision verified two independent IPv4 PSIs and DRBs on `cmnet`, separate TUNs and tunnel ownership, and sibling forwarding and PDCP sequence continuity through release and recreation. |
 
-The observed NAS algorithms were NIA2 and NEA0. The RRC AS protection in
-the bearer-aware profiles used the separately verified NEA2/NIA2 context.
-Observed N3 QFI was 1 for the tested session. The PFCP and N3 trace was
-correlated by the negotiated F-TEID and UE IPv4 address. The full profile
-continues to require explicit UP confidentiality and integrity. To repeat
-negative qualification, use the authorized deployed policy. For positive
-full-profile qualification, use a core with both requirements encoded in
-NGAP; deployment policy changes require separate authorization.
+The observed NAS algorithms were NIA2 and NEA0. RRC AS protection used
+NEA2/NIA2. The negotiated default QFI was 1 in each tested session. The
+NAS and NGAP flow, RRC binding, clear SDAP octet and N3 container agreed.
+Correlated PFCP and N3 fields verified tunnel ownership and accepted
+session creation, modification and deletion. Exact UDP hashes matched at
+TUN, N3 and N6. Profile 2 metadata recorded DRB AM segmentation and
+progressing PDCP12 sequence numbers. The synthetic peer provides the
+independent cryptographic oracle and deliberate stale-packet and AMBR
+checks. Live tests used bounded application probes and retained no keys.
+
+The shared SMF activation used its existing process manager and a
+validated, restorable configuration backup. Readiness was verified
+through SBI, NRF registration and both PFCP peers before UE traffic.
+Use the same authorization boundary for future changes. The tested
+single-DNN topology supports two independent PDU sessions. A second
+DNN needs its own verified SMF/UPF pool and N6 return path.
 
 For an owner-authorized existing lab, use the verified `nr-gnb` and
 `nr-ue` with private configuration, a test UE TUN namespace and a
 source address that can reach the AMF over SCTP. Use the current
-supported `nr-cli` to request session release and then
-`deregister disable-5g` for the designated test UE. This suppresses
-automatic registration after the de-registration accept. Confirm
-NGAP Complete, no owned TUN or simulator process remains and the
+supported `nr-cli` to establish a session with `ps-establish`, request
+release with `ps-release`, and then issue `deregister disable-5g` for the
+designated test UE. The de-registration option suppresses automatic
+registration after the accept. For controlled recreation, use an empty
+UE `sessions` list to observe cleanup before explicitly requesting the
+next session. Confirm NGAP Complete, no owned TUN or simulator process remains and the
 core-side session has been released. Capture scoped metadata rather
 than raw key-bearing N2 packets on a shared service.
 
@@ -79,11 +90,13 @@ at most two local build workers.
    Correlate exact payloads, IPv4, N3 TEIDs, QFI, DRB, PDCP COUNT and
    RLC delivery in both directions. Keep raw captures restricted and
    record their scope, packet counts, drops and hashes.
-5. Release one session, verify its PFCP deletion and TUN teardown,
-   and require the sibling to continue forwarding. Recreate the
-   released session with a fresh DRB. Require three fresh full-profile
-   runs with context and resource cleanup. Terminate only owned
-   processes whose PID, start time and namespace match the manifest.
+5. Release the session, verify its PFCP deletion and TUN teardown, and
+   recreate it on a fresh DRB in at least one of three fresh single-session
+   full-profile runs. In a separate dual-session run, require the sibling
+   to continue forwarding with its original security state through release
+   and recreation of the other session. Require context and resource
+   cleanup. Terminate only owned processes whose PID, start time and
+   namespace match the manifest.
 
 ## Source compatibility findings
 
@@ -102,8 +115,10 @@ Open5GS `src/smf/gsm-build.c` copies the session PTI into the NAS Release
 Command. The combined RRC/NAS release gate accepts PTI 0 for network
 initiation and requires a matching pending Release Request for an assigned
 PTI. Protected NAS regression covers both cases, mismatches, duplicates
-and session recreation. Live PTI correlation still requires a trace
-of Release Request, Command and Complete for the protected session.
+and session recreation. The live protected N2 transcript records one
+matching nonzero PTI and PSI across Release Request, Command and Complete.
+The CLI queues establishment to the NAS owner so RRC can answer the
+unmodified UAC check.
 Multi-flow QoS, mobility and reestablishment are outside the candidate
 profile.
 

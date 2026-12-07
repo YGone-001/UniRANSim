@@ -91,6 +91,10 @@ Use the same build's production nodes and peer in three fresh namespaces.
 sudo python3 tools/nr-deterministic-integration.py <build-dir> <new-output-dir> --full-bearer --repeat 3
 ```
 
+The positive full-profile run requires `nr-cli` alongside the gNB, UE and
+peer. It uses a private CLI process table and checks the protected NAS
+request from `ps-establish` during initial sibling setup and after release.
+
 Append `--scenario <name> --repeat 1` to select `drb-loss`, `drb-tamper`,
 `drb-pressure`,
 `drb-timeout`, `drb-transaction`, `drb-profile-mismatch`,

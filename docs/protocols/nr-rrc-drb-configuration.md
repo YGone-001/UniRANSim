@@ -44,5 +44,9 @@ A batch exceeding the available identities spends none. An issued
 identity stays spent within the AS context, including after configuration
 failure. The deterministic exhaustion case verifies protected sibling
 delivery and COUNT continuity across a refused batch.
-See the [real-core compatibility audit](../operations/nr-open5gs-interoperability.md)
-for the setup and release boundaries of the Open5GS candidate.
+The [real-core qualification](../operations/nr-open5gs-interoperability.md)
+observed both required indications and both performed results, protected
+setup completion, matching nonzero PTI release and DRB replacement within
+the same AS context. `nr-cli ps-establish` submits a configuration snapshot
+to the NAS task. The owning task performs establishment while RRC remains
+available for access control.
