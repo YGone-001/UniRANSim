@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <bitset>
+#include <map>
 #include <set>
 
 #include <lib/app/monitor.hpp>
@@ -125,6 +127,20 @@ struct AggregateMaximumBitRate
     uint64_t ulAmbr{};
 };
 
+struct QosFlowAttributes
+{
+    uint8_t fiveQi{}, priority{};
+    bool preemptionCapability{}, preemptionVulnerability{};
+};
+
+struct QosSession
+{
+    bearer::Binding binding;
+    std::optional<QosFlowAttributes> additionalAttributes;
+    std::bitset<64> retiredQfis;
+    bool uncertain{};
+};
+
 struct NgapUeContext
 {
     const int ctxId{};
@@ -139,6 +155,7 @@ struct NgapUeContext
     int downlinkStream{};
     AggregateMaximumBitRate ueAmbr{};
     std::set<int> pduSessions{};
+    std::map<int, QosSession> qosSessions;
 
     explicit NgapUeContext(int ctxId) : ctxId(ctxId)
     {

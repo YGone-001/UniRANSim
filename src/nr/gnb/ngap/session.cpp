@@ -440,6 +440,7 @@ void NgapTask::sendDataSetup(NgapUeContext *ue, PendingData &pending, bool accep
         asn::SetOctetString(item->pDUSessionResourceSetupResponseTransfer, session.responseTransfer);
         success.push_back(item);
         ue->pduSessions.insert(session.psi);
+        ue->qosSessions.emplace(session.psi, QosSession{session.binding, {}, {}, false});
     }
     for (auto [psi, cause] : pending.failures)
         failed.push_back(MakeFailedSession(psi, cause));
@@ -456,6 +457,24 @@ void NgapTask::completeData(const NmGnbRrcToNgap &result)
     auto &pending = it->second;
     if (pending.awaitingGtp)
         return;
+    if (pending.modification)
+    {
+        const auto &target = pending.modification->candidate;
+        if (!result.securityAccepted || result.dataBindings.size() != 1 ||
+            !target.sameBearer(result.dataBindings.front()) ||
+            target.map.additionalFlow != result.dataBindings.front().map.additionalFlow)
+        {
+            auto session = ue->qosSessions.find(target.map.session);
+            if (session != ue->qosSessions.end())
+                session->second.uncertain = true;
+            sendSessionModifyResponse(ue->ctxId, target.map.session, 0,
+                                      NgapCause::RadioNetwork_failure_in_radio_interface_procedure);
+            m_pendingData.erase(it);
+            return;
+        }
+        applyFlowModification(*ue, pending);
+        return;
+    }
     bool accepted = result.securityAccepted && pending.additions.size() == result.dataBindings.size();
     if (accepted)
     {
@@ -473,6 +492,7 @@ void NgapTask::completeData(const NmGnbRrcToNgap &result)
                 break;
             }
             session.resource->radioBinding = *binding;
+            session.binding = *binding;
         }
     }
     if (!accepted)
@@ -505,6 +525,29 @@ void NgapTask::completeDataTransport(const NmGnbGtpToNgap &result)
         return;
     auto pending = std::move(it->second);
     m_pendingData.erase(it);
+    if (pending.modification)
+    {
+        const auto &change = *pending.modification;
+        const auto psi = change.candidate.map.session;
+        const auto session = ue->qosSessions.find(psi);
+        if (session == ue->qosSessions.end())
+            return;
+        auto &active = session->second;
+        if (result.accepted)
+        {
+            if (change.previous.map.additionalFlow && !change.candidate.map.additionalFlow)
+                active.retiredQfis.set(change.previous.map.additionalFlow);
+            active.binding = change.candidate;
+            active.additionalAttributes = change.attributes;
+            sendSessionModifyResponse(ue->ctxId, psi, change.confirmedQfi, {});
+        }
+        else
+        {
+            active.uncertain = true;
+            sendSessionModifyResponse(ue->ctxId, psi, 0, NgapCause::RadioNetwork_failure_in_radio_interface_procedure);
+        }
+        return;
+    }
     if (pending.releases.empty())
         sendDataSetup(ue, pending, result.accepted);
     else if (result.accepted)
@@ -586,6 +629,17 @@ void NgapTask::receiveSessionResourceReleaseCommand(int amfId, ASN_NGAP_PDUSessi
     ieReq = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_NAS_PDU);
     if (m_base->config->rlsFullBearer)
     {
+        if (auto prior = m_pendingData.find(ue->ctxId); prior != m_pendingData.end() && prior->second.modification)
+        {
+            const auto psi = prior->second.modification->candidate.map.session;
+            if (!psIds.count(psi))
+            {
+                sendErrorIndication(amfId, NgapCause::RadioNetwork_interaction_with_other_procedure, ue->ctxId);
+                return;
+            }
+            sendSessionModifyResponse(ue->ctxId, psi, 0, NgapCause::RadioNetwork_interaction_with_other_procedure);
+            m_pendingData.erase(prior);
+        }
         if (auto prior = m_pendingData.find(ue->ctxId); prior != m_pendingData.end())
         {
             auto pending = std::move(prior->second);
@@ -646,6 +700,7 @@ void NgapTask::releaseSessions(NgapUeContext *ue, const std::set<int> &psIds, bo
             m_base->gtpTask->push(std::move(w));
         }
         ue->pduSessions.erase(psi);
+        ue->qosSessions.erase(psi);
     }
 
     for (auto &psi : psIds)

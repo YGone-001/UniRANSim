@@ -62,6 +62,7 @@ integrityMaxRate: {uplink: 'full', downlink: 'full'}
 DATA_CONTROL_FAULTS = ("drb-timeout", "drb-transaction", "drb-release-config", "drb-nas-qfi") + RRC_CONFIG_FAULTS
 DATA_FAULTS = ("drb-loss", "drb-tamper", "drb-pressure", "drb-profile-mismatch") + DATA_CONTROL_FAULTS
 IP_SCENARIOS = ("ipv6", "ipv4v6")
+QOS_SCENARIOS = ("qos-ipv4", "qos-ipv4v6", "qos-wrong-transaction", "qos-release-pending")
 BINARIES = ("nr-gnb", "nr-ue", "nr-integration-peer")
 
 
@@ -104,7 +105,7 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         pass
     subprocess.run(["ip", "link", "set", "lo", "up"], check=True, timeout=5)
     print(f"UNIRANSIM-NR-INTEGRATION-EXECUTED {os.readlink('/proc/self/ns/net')}", flush=True)
-    ipv6_case = scenario in IP_SCENARIOS
+    ipv6_case = scenario in (*IP_SCENARIOS, *QOS_SCENARIOS)
     establish_via_cli = full and (scenario == "success" or ipv6_case)
     if establish_via_cli:
         # nr-cli prunes entries unknown to its PID namespace. Give it a private table.
@@ -184,6 +185,9 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                 cwd=runtime, check=True, timeout=6,
             )
 
+        if scenario in QOS_SCENARIOS:
+            verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, relay, ip_socket)
+            return
         if ipv6_case:
             verify_ipv6_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, relay, ip_socket)
             return
@@ -297,35 +301,37 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
     print("UNIRANSIM-NR-INTEGRATION-COMPLETE: both sessions, UE context, processes and TUNs cleaned", flush=True)
 
 
+def establish_session(build, runtime, dnn, packet_type):
+    subprocess.run(
+        [build / "nr-cli", "imsi-999700000070001", "-e",
+         f"ps-establish {packet_type} --dnn {dnn} --sst 1"],
+        cwd=runtime, check=True, timeout=6,
+    )
+
+
+def mapped_tunnel(sock, peer, peer_log, psi, count=1):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and peer.poll() is None:
+        prefix = f"NR-PDU-SESSION psi={psi} "
+        lines = [line[len(prefix):] for line in read_log(peer_log).splitlines() if line.startswith(prefix)]
+        if len(lines) >= count:
+            fields = dict(field.split("=", 1) for field in lines[count - 1].split())
+            return Tunnel(sock, ("127.0.0.2", 2152), int(fields["ul-teid"]), int(fields["dl-teid"]),
+                          int(fields["qfi"]))
+        time.sleep(.02)
+    raise RuntimeError(f"NGAP tunnel map {psi}/{count} was not committed")
+
+
 def verify_ipv6_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, relay, sock):
-    def establish(dnn, packet_type):
-        subprocess.run(
-            [build / "nr-cli", "imsi-999700000070001", "-e",
-             f"ps-establish {packet_type} --dnn {dnn} --sst 1"],
-            cwd=runtime, check=True, timeout=6,
-        )
-
-    def map_for(psi, count):
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline and peer.poll() is None:
-            prefix = f"NR-PDU-SESSION psi={psi} "
-            lines = [line[len(prefix):] for line in read_log(peer_log).splitlines() if line.startswith(prefix)]
-            if len(lines) >= count:
-                fields = dict(field.split("=", 1) for field in lines[count - 1].split())
-                return Tunnel(sock, ("127.0.0.2", 2152), int(fields["ul-teid"]), int(fields["dl-teid"]),
-                              int(fields["qfi"]))
-            time.sleep(.02)
-        raise RuntimeError(f"NGAP tunnel map {psi}/{count} was not committed")
-
     def release():
         peer.stdin.write(b"r")
         peer.stdin.flush()
 
     wait_for(peer, peer_log, "NR-PRODUCTION-REGISTRATION", 12)
-    establish("alpha", scenario)
-    first = map_for(1, 1)
-    establish("beta", "IPv4")
-    sibling = map_for(2, 1)
+    establish_session(build, runtime, "alpha", scenario)
+    first = mapped_tunnel(sock, peer, peer_log, 1, 1)
+    establish_session(build, runtime, "beta", "IPv4")
+    sibling = mapped_tunnel(sock, peer, peer_log, 2, 1)
     local, assigned, remote = "fe80::1234", "2001:db8:400:1::1234", "2001:db8:400:1::9"
     network = "2001:db8:400:1::/64"
     first_tun = first.discover(local, assigned, network, output / "initial-ipv6-tun.json", negative=True)
@@ -351,8 +357,8 @@ def verify_ipv6_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, r
     tun_for(assigned, present=False)
     tun_for(local, present=False)
     sibling.probe(sibling_name, "10.70.2.2", "10.70.2.9", "sibling-after-release")
-    establish("alpha", scenario)
-    second = map_for(1, 2)
+    establish_session(build, runtime, "alpha", scenario)
+    second = mapped_tunnel(sock, peer, peer_log, 1, 2)
     second_tun = second.discover(local, assigned, network, output / "recreated-ipv6-tun.json")
     second.probe(second_tun, assigned, remote, "recreated-ipv6", old_teid=first.dl)
     if scenario == "ipv4v6":
@@ -361,8 +367,8 @@ def verify_ipv6_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, r
     release()
     wait_for(peer, peer_log, "NR-IP-ALPHA-RECREATED-RELEASED", 8)
     tun_for(local, present=False)
-    establish("alpha", scenario)
-    pending = map_for(1, 3)
+    establish_session(build, runtime, "alpha", scenario)
+    pending = mapped_tunnel(sock, peer, peer_log, 1, 3)
     require(len({first.dl, second.dl, pending.dl}) == 3, "an IPv6 release reused a downlink TEID")
     tun_for(local)
     rs = pending.receive(lambda ip: len(ip) >= 48 and ip[6:8] == bytes((58, 255))
@@ -394,6 +400,131 @@ def verify_ipv6_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, r
     peer.stdin.close()
     require(peer.wait(timeout=6) == 0, "IP fixture peer failed")
     print(f"UNIRANSIM-NR-DUAL-STACK-COMPLETE {scenario}", flush=True)
+
+
+def verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, relay, sock):
+    def operation(op, accepted=True):
+        peer.stdin.write(op.encode())
+        peer.stdin.flush()
+        expected = "NR-QOS-MODIFIED" if accepted else "NR-QOS-REJECTED"
+        wait_for(peer, peer_log, f"{expected} {op}", 8)
+
+    dual = scenario == "qos-ipv4v6"
+    local_v6, ue_v6, peer_v6 = "fe80::1234", "2001:db8:400:1::1234", "2001:db8:400:1::"
+    wait_for(peer, peer_log, "NR-PRODUCTION-REGISTRATION", 12)
+    establish_session(build, runtime, "alpha", "IPv4v6" if dual else "IPv4")
+    default = mapped_tunnel(sock, peer, peer_log, 1)
+    establish_session(build, runtime, "beta", "IPv4")
+    sibling = mapped_tunnel(sock, peer, peer_log, 2)
+    additional = Tunnel(sock, default.peer, default.ul, default.dl, sibling.qfi)
+    rejected = Tunnel(sock, default.peer, default.ul, default.dl, 18)
+    replacement = None
+
+    t1 = tun_for("10.70.1.2")
+    t2 = tun_for("10.70.2.2")
+    if dual:
+        require(t1 == default.discover(local_v6, ue_v6, "2001:db8:400:1::/64", output / "qos-ipv6-tun.json"),
+                "IPv4v6 addresses do not share the modified session TUN")
+    original = socket.if_nametoindex(t1)
+
+    def probe(tunnel, host, tag, wrong=None):
+        flows = [("10.70.1.2", f"10.70.1.{host}", tag + "-v4")]
+        if dual:
+            flows.append((ue_v6, peer_v6 + f"{host:x}", tag + "-v6"))
+        tunnel.probe_flows(t1, flows, wrong_tunnel=wrong)
+        require(socket.if_nametoindex(t1) == original, "QoS-only procedure recreated the TUN")
+
+    probe(default, 9, "default-before", wrong=additional)
+    sibling.probe(t2, "10.70.2.2", "10.70.2.9", "sibling-before")
+    for op in "xugp":
+        operation(op, accepted=False)
+    operation("a")
+    probe(additional, 9, "added")
+    probe(default, 10, "fallback")
+    operation("m")
+    probe(default, 9, "old-filter")
+    probe(additional, 10, "new-filter")
+    sibling.probe(t2, "10.70.2.2", "10.70.2.9", "sibling-shared-qfi")
+    operation("d")
+    probe(default, 10, "retired", wrong=additional)
+    if scenario in ("qos-wrong-transaction", "qos-release-pending"):
+        (runtime / "qos-transaction.pending").touch(exist_ok=False)
+        operation("t" if scenario == "qos-wrong-transaction" else "c", accepted=False)
+        require(relay.qos_stale_frame is not None, "no protected RRC completion was exercised")
+        wait_for(gnb, output / "gnb.log", "NR DRB RRCReconfigurationComplete transaction mismatch", 5)
+        if scenario == "qos-wrong-transaction":
+            wait_for(gnb, output / "gnb.log", "NR DRB RRCReconfiguration timed out", 4)
+            probe(default, 10, "timed-out", wrong=rejected)
+        else:
+            tun_for("10.70.1.2", present=False)
+            sibling.probe(t2, "10.70.2.2", "10.70.2.9", "sibling-during-release")
+            establish_session(build, runtime, "alpha", "IPv4")
+            replacement = mapped_tunnel(sock, peer, peer_log, 1, 2)
+            require(replacement.dl != default.dl, "released QoS session reused a downlink TEID")
+            replacement_tun = tun_for("10.70.1.2")
+            relay.socket.sendto(relay.qos_stale_frame, (default.peer[0], 4997))
+            old_flow = Tunnel(sock, replacement.peer, replacement.ul, replacement.dl, 18)
+            replacement.probe(replacement_tun, "10.70.1.2", "10.70.1.9", "replacement-default", wrong_tunnel=old_flow)
+    else:
+        operation("b", accepted=False)
+        probe(default, 9, "malformed-refused", wrong=rejected)
+    sibling.probe(t2, "10.70.2.2", "10.70.2.9", "sibling-after")
+
+    peer.stdin.write(b"r")
+    peer.stdin.flush()
+    wait_for(peer, peer_log, "NR-UE-CONTEXT-RELEASE", 12)
+    wait_for(ue, output / "ue.log", "RRC Release received", 4)
+    tun_for("10.70.1.2", present=False)
+    tun_for("10.70.2.2", present=False)
+    if dual:
+        tun_for(ue_v6, present=False)
+    require(socket.if_nameindex() == [(1, "lo")], "a modified session leaked a TUN")
+
+    reference = runtime / "as-reference.key"
+    relay.verify_success(reference)
+    decoded = relay.data.decode_packets(reference)
+    by_payload = {(direction, qfi, packet): (drb, count)
+                  for (direction, drb, count), (qfi, packet) in decoded.items()}
+    tunnels = [default, additional, sibling]
+    if replacement:
+        tunnels.append(replacement)
+    for item in record_wire(output, *tunnels):
+        key = item["direction"], item["qfi"], bytes.fromhex(item["ip"])
+        require(key in by_payload, "exact N3 QoS packet was absent from the authenticated DRB")
+        drb, count = by_payload[key]
+        item["drb"], item["count"] = drb, count
+    alpha = [item for item in by_payload if item[1] in (default.qfi, additional.qfi)
+             and not any(tag in item[2] for tag in (b"sibling", b"replacement-default"))]
+    alpha_drbs = {by_payload[item][0] for item in alpha}
+    require(len(alpha_drbs) == 1 and {item[1] for item in alpha} == {default.qfi, additional.qfi},
+            "the two QFIs did not share the same DRB")
+    markers = [(drb, count, qfi) for drb, count, qfi in relay.data.end_markers if drb in alpha_drbs]
+    initial_counts = [count for (direction, drb, count), (_, payload) in decoded.items()
+                      if direction == 0 and drb in alpha_drbs and b"default-before" in payload]
+    added_counts = [count for (direction, drb, count), (_, payload) in decoded.items()
+                    if direction == 0 and drb in alpha_drbs and b"added-" in payload]
+    first_markers = [count for _, count, qfi in markers if qfi == additional.qfi]
+    require(len(first_markers) == 1 and max(initial_counts) < first_markers[0] < min(added_counts),
+            "SDAP End-Marker was not protected before opening the added QoS flow")
+    if replacement:
+        replacement_drbs = {binding[0] for key, binding in by_payload.items() if b"replacement-default" in key[2]}
+        require(len(replacement_drbs) == 1 and not alpha_drbs.intersection(replacement_drbs),
+                "stale modification completion was not fenced by a fresh DRB")
+    for direction in (0, 1):
+        values = [[count for (lane, drb, count), (_, packet) in decoded.items()
+                   if lane == direction and drb in alpha_drbs and tag in packet]
+                  for tag in (b"default-before", b"added", b"new-filter", b"retired")]
+        require(all(values) and all(max(a) < min(b) for a, b in zip(values, values[1:])),
+                "PDCP COUNT failed to progress across all modifications")
+    (output / "qos-wire-oracle.json").write_text(json.dumps([
+        {"direction": direction, "qfi": qfi, "drb": drb, "count": count, "payload": packet.hex()}
+        for (direction, qfi, packet), (drb, count) in by_payload.items()], indent=2) + "\n")
+    stop(ue)
+    stop(gnb)
+    peer.stdin.write(b"q")
+    peer.stdin.close()
+    require(peer.wait(timeout=6) == 0, "QoS fixture peer cleanup failed")
+    print(f"UNIRANSIM-NR-QOS-MODIFICATION-COMPLETE {scenario}", flush=True)
 
 
 def cleanup_children(children):
@@ -462,13 +593,13 @@ def main():
     profiles.add_argument("--full-bearer", action="store_true")
     parser.add_argument("--scenario", default="success", choices=("success", "loss", "mismatch",
                         "command-mac", "unsupported-command", "transaction", "timeout", "wrong-key",
-                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IP_SCENARIOS)
+                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IP_SCENARIOS + QOS_SCENARIOS)
     parser.add_argument("--isolated-from", help=argparse.SUPPRESS)
     parser.add_argument("--runtime-dir", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.full_bearer and args.scenario not in ("success", *DATA_FAULTS, *IP_SCENARIOS):
+    if args.full_bearer and args.scenario not in ("success", *DATA_FAULTS, *IP_SCENARIOS, *QOS_SCENARIOS):
         parser.error("this scenario belongs to the SRB-aware profile")
-    if not args.full_bearer and args.scenario in (*DATA_FAULTS, *IP_SCENARIOS):
+    if not args.full_bearer and args.scenario in (*DATA_FAULTS, *IP_SCENARIOS, *QOS_SCENARIOS):
         parser.error("DRB faults require the full bearer profile")
     if args.scenario != "success" and not (args.bearer_aware or args.full_bearer):
         parser.error("fault scenarios require bearer-aware profile")
@@ -480,7 +611,7 @@ def main():
                      args.bearer_aware or args.full_bearer, args.scenario, args.full_bearer)
         return
 
-    binaries = (*BINARIES, "nr-cli") if args.full_bearer and args.scenario in ("success", *IP_SCENARIOS) else BINARIES
+    binaries = (*BINARIES, "nr-cli") if args.full_bearer and args.scenario in ("success", *IP_SCENARIOS, *QOS_SCENARIOS) else BINARIES
     for name in binaries:
         binary = build / name
         if not binary.is_file() or not os.access(binary, os.X_OK):

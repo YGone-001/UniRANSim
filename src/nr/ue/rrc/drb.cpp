@@ -20,6 +20,16 @@ void UeRrcTask::receiveDataConfig(const ASN_RRC_RRCReconfiguration &message)
     const auto token = ++m_dataToken;
     DataTransaction staged{config->tid, token, bearer::Now() + 1200, {}, {}};
     auto toNas = std::make_unique<NmUeRrcToNas>(NmUeRrcToNas::DRB_CONFIGURATION);
+    if (config->flowUpdate)
+    {
+        const auto &update = *config->flowUpdate;
+        const auto active = m_drb.find(update.bearer);
+        if (active == m_drb.end() || !update.appliesTo(active->second->binding()))
+            return;
+        staged.modification = active->second->binding();
+        staged.modification->map.additionalFlow = update.add;
+        toNas->drbModification = staged.modification;
+    }
     for (auto map : config->add)
     {
         if (m_spentDrb.count(map.bearer) || std::any_of(m_drb.begin(), m_drb.end(), [&](const auto &item) {
@@ -82,6 +92,22 @@ void UeRrcTask::dataConfigResult(const NmUeNasToRrc &message)
         m_logger->info("NR UE DRB active PSI=%u QFI=%u DRB=%u LCID=%u", m.session, m.flow, m.bearer, m.channel);
     }
     m_drb.merge(transaction.additions);
+    if (transaction.modification)
+    {
+        const auto &binding = *transaction.modification;
+        const auto active = m_drb.find(binding.map.bearer);
+        if (active == m_drb.end() || !binding.sameBearer(active->second->binding()) ||
+            !active->second->setAdditionalFlow(binding.map.additionalFlow))
+        {
+            handleRadioLinkFailure(rls::ERlfCause::SIGNALLING_BEARER_FAILURE);
+            return;
+        }
+        auto applied = std::make_unique<NmUeRrcToNas>(NmUeRrcToNas::DRB_MODIFICATION_APPLIED);
+        applied->radioEpoch = message.radioEpoch;
+        applied->dataTransaction = transaction.token;
+        applied->drb = active->second->binding();
+        m_base->nasTask->push(std::move(applied));
+    }
     driveBearers();
 }
 
@@ -91,7 +117,7 @@ void UeRrcTask::submitData(const NmUeNasToRrc &message)
     const auto it = m_drb.find(binding.map.bearer);
     if (!m_asActive || !m_srb1 || binding.epoch != m_srb1->epoch() || it == m_drb.end())
         return;
-    if (!it->second->submit(binding.map.session, binding.map.flow, binding.generation, message.nasPdu))
+    if (!it->second->submit(binding.map.session, message.qfi, binding.generation, message.nasPdu))
     {
         m_logger->debug("NR UE DRB admission refused PSI=%u", binding.map.session);
         return;
@@ -115,12 +141,13 @@ void UeRrcTask::receiveData(rls::BearerFrame &&frame, pdcp::Tick now)
 
 void UeRrcTask::drainData(bearer::Drb &drb)
 {
-    while (auto ip = drb.takeIp())
+    while (auto ip = drb.takePacket())
     {
         auto delivery = std::make_unique<NmUeRrcToNas>(NmUeRrcToNas::DRB_DOWNLINK);
         delivery->radioEpoch = drb.binding().epoch;
         delivery->drb = drb.binding();
-        delivery->nasPdu = std::move(*ip);
+        delivery->qfi = ip->qfi;
+        delivery->nasPdu = std::move(ip->data);
         m_base->nasTask->push(std::move(delivery));
     }
 }

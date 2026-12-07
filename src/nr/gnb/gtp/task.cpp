@@ -103,7 +103,7 @@ void GtpTask::onLoop()
         switch (w.present)
         {
         case NmGnbRlsToGtp::DATA_PDU_DELIVERY: {
-            handleUplinkData(w.ueId, w.psi, std::move(w.pdu), w.drb);
+            handleUplinkData(w.ueId, w.psi, std::move(w.pdu), w.drb, w.qfi);
             break;
         }
         }
@@ -135,6 +135,21 @@ void GtpTask::handleDataTransaction(NmGnbNgapToGtp &message)
     result->ueId = message.ueId;
     result->epoch = message.epoch;
     result->transaction = message.transaction;
+    if (message.flowChange)
+    {
+        const auto &[old, candidate] = *message.flowChange;
+        const auto active = m_pduSessions.find(MakeSessionResInd(message.ueId, old.map.session));
+        if (active != m_pduSessions.end() && message.additions.empty() && message.releases.empty() &&
+            old.epoch == message.epoch && old.sameBearer(active->second->radioBinding) &&
+            old.map.additionalFlow == active->second->radioBinding.map.additionalFlow &&
+            old.sameBearer(candidate) && candidate.map.valid())
+        {
+            active->second->radioBinding = candidate;
+            result->accepted = true;
+        }
+        m_base->ngapTask->push(std::move(result));
+        return;
+    }
     bool valid = m_udpServer && m_ueContexts.count(message.ueId) &&
                  message.additions.empty() != message.releases.empty();
     std::set<uint32_t> teids;
@@ -219,7 +234,7 @@ void GtpTask::handleUeContextDelete(int ueId)
     m_ueContexts.erase(ueId);
 }
 
-void GtpTask::handleUplinkData(int ueId, int psi, OctetString &&pdu, const bearer::Binding &binding)
+void GtpTask::handleUplinkData(int ueId, int psi, OctetString &&pdu, const bearer::Binding &binding, uint8_t selectedQfi)
 {
     if (!m_udpServer)
         return;
@@ -241,9 +256,10 @@ void GtpTask::handleUplinkData(int ueId, int psi, OctetString &&pdu, const beare
         const auto &expected = pduSession->radioBinding;
         if (!expected.map.valid() || expected.epoch != binding.epoch || expected.generation != binding.generation ||
             expected.map.session != binding.map.session || expected.map.bearer != binding.map.bearer ||
-            expected.map.channel != binding.map.channel || expected.map.flow != binding.map.flow)
+            expected.map.channel != binding.map.channel || expected.map.flow != binding.map.flow ||
+            !expected.map.contains(selectedQfi))
             return;
-        qfi = expected.map.flow;
+        qfi = selectedQfi;
     }
     else
     {
@@ -301,6 +317,7 @@ void GtpTask::handleUdpReceive(const udp::NwUdpServerReceive &msg)
             return;
 
         bearer::Binding binding{};
+        uint8_t qfi{};
         if (m_base->config->rlsFullBearer)
         {
             binding = session->second->radioBinding;
@@ -313,11 +330,12 @@ void GtpTask::handleUdpReceive(const udp::NwUdpServerReceive &msg)
             }
             const auto &container = static_cast<const gtp::PduSessionContainerExtHeader &>(*gtp->extHeaders.front());
             const auto *dl = dynamic_cast<const gtp::DlPduSessionInformation *>(container.pduSessionInformation.get());
-            if (!dl || dl->qfi != binding.map.flow || dl->rqi || dl->qmp || dl->ppi || dl->dlQfiSeq)
+            if (!dl || !binding.map.contains(dl->qfi) || dl->rqi || dl->qmp || dl->ppi || dl->dlQfiSeq)
             {
                 m_logger->debug("NR full profile refused inconsistent N3 QFI");
                 return;
             }
+            qfi = dl->qfi;
         }
         if (m_rateLimiter->allowDownlinkPacket(sessionInd, gtp->payload.length()))
         {
@@ -325,6 +343,7 @@ void GtpTask::handleUdpReceive(const udp::NwUdpServerReceive &msg)
             w->ueId = GetUeId(sessionInd);
             w->psi = GetPsi(sessionInd);
             w->drb = binding;
+            w->qfi = qfi;
             w->pdu = std::move(gtp->payload);
             m_base->rlsTask->push(std::move(w));
         }

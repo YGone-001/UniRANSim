@@ -27,6 +27,7 @@ extern "C"
     struct ASN_NGAP_DownlinkNASTransport;
     struct ASN_NGAP_RerouteNASRequest;
     struct ASN_NGAP_PDUSessionResourceSetupRequest;
+    struct ASN_NGAP_PDUSessionResourceModifyRequest;
     struct ASN_NGAP_PDUSessionResourceSetupItemSURes;
     struct ASN_NGAP_PDUSessionResourceFailedToSetupItemSURes;
     struct ASN_NGAP_InitialContextSetupRequest;
@@ -68,6 +69,14 @@ class NgapTask : public NtsTask
         int psi;
         std::unique_ptr<PduSessionResource> resource;
         OctetString responseTransfer;
+        bearer::Binding binding{};
+    };
+    struct FlowModification
+    {
+        bearer::Binding previous;
+        bearer::Binding candidate;
+        uint8_t confirmedQfi{};
+        std::optional<QosFlowAttributes> attributes;
     };
     struct PendingData
     {
@@ -77,6 +86,7 @@ class NgapTask : public NtsTask
         std::vector<std::pair<int, NgapCause>> failures;
         std::set<int> releases;
         bool awaitingGtp{};
+        std::optional<FlowModification> modification{};
     };
     std::unordered_map<int, PendingData> m_pendingData;
     uint64_t m_nextDataToken{};
@@ -139,6 +149,9 @@ class NgapTask : public NtsTask
     void receiveRerouteNasRequest(int amfId, ASN_NGAP_RerouteNASRequest *msg);
 
     /* PDU session management */
+    void receiveSessionResourceModifyRequest(int amfId, ASN_NGAP_PDUSessionResourceModifyRequest *msg);
+    void sendSessionModifyResponse(int ueId, int psi, uint8_t confirmedQfi, std::optional<NgapCause> failure);
+    void applyFlowModification(NgapUeContext &ue, PendingData &pending);
     void receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSessionResourceSetupRequest *msg);
     void receiveSessionResourceReleaseCommand(int amfId, ASN_NGAP_PDUSessionResourceReleaseCommand *msg);
     std::optional<NgapCause> preparePduSessionResource(NgapUeContext *ue, PduSessionResource *resource);

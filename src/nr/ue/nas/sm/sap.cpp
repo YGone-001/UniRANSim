@@ -79,8 +79,15 @@ void NasSm::handleUplinkDataRequest(int psi, OctetString &&data)
             const auto binding = m_drbBindings.find(psi);
             if (binding == m_drbBindings.end() || binding->second.epoch != m_mm->m_connectedRadioEpoch)
                 return;
+            const auto policy = m_qosPolicies.find(psi);
+            if (policy == m_qosPolicies.end())
+                return;
+            const auto qfi = policy->second.rules.classify(*packet, data, true);
+            if (!binding->second.map.contains(qfi))
+                return;
             auto delivery = std::make_unique<NmUeNasToRrc>(NmUeNasToRrc::DRB_UPLINK);
             delivery->drb = binding->second;
+            delivery->qfi = qfi;
             delivery->nasPdu = std::move(data);
             m_base->rrcTask->push(std::move(delivery));
             return;

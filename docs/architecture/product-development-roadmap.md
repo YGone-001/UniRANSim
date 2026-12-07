@@ -15,10 +15,10 @@ identifiers:
 
 | Priority | Gap | Classification | Cause / Ownership |
 |---|---|---|---|
-| **P1** | NR RLC, NR PDCP and NR AS security foundations are `DETERMINISTICALLY_VERIFIED`. SRB integration, initial RRC AS activation and the full bearer-aware single-default-flow DRB are `MULTIPROCESS_VERIFIED`. Multi-flow QoS and mobility remain open | Bounded profile | UniRANSim NR |
+| **P1** | NR RLC, NR PDCP and NR AS security foundations are `DETERMINISTICALLY_VERIFIED`. SRB integration, initial RRC AS activation and the full bearer-aware single-default-flow DRB are `MULTIPROCESS_VERIFIED`. Bounded same-DRB QoS modification is multiprocess verified. Cross-DRB migration and mobility remain open | Bounded profile | UniRANSim NR |
 | **P1** | IPv6 and IPv4v6 are multiprocess verified on LTE Uu and NR profile 2. Real-core IPv6, IPv6 mobility and IPv6 outer transport remain open | Bounded implementation | UniRANSim LTE + NR |
-| **P1** | LTE bearer modification uses production NAS and S1AP dispatch. Broader modification qualification, live S1 handover and live AS Security Mode remain open | Incomplete procedure / runtime gap | UniRANSim LTE / Missing auth |
-| **P1** | NR NGAP missing PDU Session Modify / N2 HO / Path Switch; NR RRC lacks mobility and advanced DRB reconfiguration | Incomplete protocol procedure | UniRANSim NR |
+| **P1** | LTE bearer modification uses production NAS and S1AP dispatch. Private IPv4/IPv4v6 modification is multiprocess verified. Live modification, S1 handover and AS Security Mode remain open | Incomplete procedure / runtime gap | UniRANSim LTE / Missing auth |
+| **P1** | NR NGAP supports bounded Resource Modify. N2 handover, Path Switch and advanced DRB reconfiguration remain open | Incomplete protocol procedure | UniRANSim NR |
 | **P1** | Real full bearer-aware single-session and same-DNN dual-session IPv4 are verified with required UP policy. Broader core policy and distinct-DNN coverage remain open. | Bounded interoperability | UniRANSim NR / External core |
 | **P2** | QoS rate enforcement (LTE GBR/MBR/UE-AMBR, NR multi-QFI QoS rules) absent | Standards compliance limitation | UniRANSim LTE + NR |
 | **P2** | LTE runtime CLI parity with `nr-cli` absent | Operational usability issue | UniRANSim LTE |
@@ -79,7 +79,7 @@ remain separate qualification work.
 
 ### Operational observability, QoS enforcement and multi-RAT control
 
-- **Scope**: Multi-QFI QoS-rule packet classification in NR, optional runtime control CLI parity for LTE (`lte-enb`/`lte-ue`), NR multi-UE (`nr-ue -n`) isolation tests.
+- **Scope**: QoS enforcement beyond bounded packet classification, optional runtime control CLI parity for LTE (`lte-enb`/`lte-ue`), NR multi-UE (`nr-ue -n`) isolation tests.
 - **Dependencies** include the production baselines and the relevant bearer features.
 
 ## 3. Deferred performance and scalability work

@@ -68,6 +68,8 @@ struct NmUeRrcToNas : NtsMessage
         NAS_NOTIFY,
         NAS_DELIVERY,
         DRB_CONFIGURATION,
+        DRB_MODIFICATION_APPLIED,
+        DRB_MODIFICATION_ABORTED,
         DRB_DOWNLINK,
         RRC_CONNECTION_SETUP,
         RRC_CONNECTION_RELEASE,
@@ -82,8 +84,10 @@ struct NmUeRrcToNas : NtsMessage
 
     uint64_t dataTransaction{};
     bearer::Binding drb{};
+    uint8_t qfi{};
     std::vector<bearer::Binding> drbAdd;
     std::vector<bearer::Binding> drbRelease;
+    std::optional<bearer::Binding> drbModification;
     std::vector<OctetString> dedicatedNas;
 
     // NAS_DELIVERY or DRB_DOWNLINK
@@ -116,6 +120,7 @@ struct NmUeNasToRrc : NtsMessage
     bearer::AsKey initialAsKey;
     uint64_t dataTransaction{};
     bearer::Binding drb{};
+    uint8_t qfi{};
     bool dataAccepted{};
 
     // UPLINK_NAS_DELIVERY

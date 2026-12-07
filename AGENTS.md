@@ -91,8 +91,8 @@ code.
   before clearing the UE AMBR buckets. A duplicate PSI or downlink TEID
   preserves the existing resource.
 - NGAP AMBR is in bits per second. The GTP limiter receives byte capacity for
-  its existing one-second refill period. The first configured flow still
-  supplies the uplink QFI.
+  its existing one-second refill period. Legacy paths continue to use the
+  first configured flow. Profile 2 uses the authenticated SDAP QFI.
 - Initial NAS slice selection may remove only Requested NSSAI from a decoded
   plain Registration Request. Preserve all other bytes, including the form of
   the UE security capability, and pass protected NAS through untouched.
@@ -178,8 +178,8 @@ code.
   frame format, uses explicit DRB/LCID/epoch/generation for data and refuses
   raw RLS user DATA. Keep `nr-sdap` and the data bearer owners outside LTE
   and `nr-cli` closure.
-- The bounded profile is IPv4, IPv6 or IPv4v6, one non-GBR default QFI and one DRB per
-  session, PDCP12, AM12, and both NEA2 and NIA2. Resolve PSI/QFI from the
+- The bounded profile is IPv4, IPv6 or IPv4v6, one default and at most one
+  additional non-GBR QFI on one DRB per session, PDCP12, AM12, NEA2 and NIA2. Resolve PSI/QFI from the
   authenticated NAS and NGAP procedures plus protected RRC configuration.
   Count and generation are per bearer. Never reuse a DRB identity under
   the same AS key or treat an RLS acknowledgement as RLC STATUS.
@@ -193,6 +193,24 @@ code.
 - The harness requires three fresh private-namespace runs, exact TUN/N3
   traffic, independent OpenSSL verification, and cleanup. See
   `docs/user-plane/nr-protected-user-plane.md`.
+
+## Bearer and QoS-flow modification
+
+- LTE E-RAB Modify and protected NAS have separate outcomes. Keep EBI and
+  linked default ownership and apply the UE's QoS and TFT as one candidate.
+  Supported S1-U endpoint replacement preserves the eNB-local TEID.
+- NR network-initiated modification uses PTI 0. Apply the rules and optional
+  flow description against the existing family, default policy and the
+  authorized SDAP mapping. Reject invalid candidates without broadening a rule.
+- The added NR QFI stays on the existing DRB, LCID, generation and session.
+  A protected RRC SDAP mapping update preserves PDCP/RLC entities. Submit the
+  one-octet UL SDAP End-Marker through protected PDCP on the default DRB.
+  It authorizes no traffic or tunnel state.
+- Validate the matching protected RRC result and GTP owner confirmation
+  before an N2 success for a changed mapping. An uncertain modified session
+  must be released before another modification. Preserve sibling forwarding.
+- Keep the new QoS and dual-stack raw records out of hosted artifact paths.
+  See `docs/operations/nr-deterministic-integration-testing.md`.
 
 ## Inner IPv6 and IPv4v6
 

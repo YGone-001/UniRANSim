@@ -116,6 +116,7 @@ void GnbRlsTask::onLoop()
                 auto out = std::make_unique<NmGnbRlsToRrc>(NmGnbRlsToRrc::DOWNLINK_DRB);
                 out->ueId = w.ueId;
                 out->drb = w.drb;
+                out->qfi = w.qfi;
                 out->data = std::move(w.pdu);
                 m_base->rrcTask->push(std::move(out));
                 break;

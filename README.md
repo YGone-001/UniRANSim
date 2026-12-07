@@ -77,7 +77,8 @@ session recreation and two sessions using one authorized DNN.
 | NR signaling bearers and initial RRC AS security | Multiprocess verified in the opt-in bearer-aware RLS profile | SRB0 with RLC TM; SRB1 with PDCP12 and RLC AM12; real SecurityModeCommand/Complete using NEA2/NIA2 |
 | NR PDCP/RLC composition | Deterministically verified in isolation | Bidirectional AM, UM loss and reordering, protected retransmission, backpressure and generation fencing |
 | LTE Attach/Detach/Service Request over SRB1 | Accepted | Real Open5GS Attach/Detach/user plane on historical SHA; multi-process verified on current baseline |
-| LTE default and dedicated bearers | Production integrated | TFT, ordered restoration and QoS metadata. Bounded Bearer Modification uses the LTE NAS and S1AP dispatchers. |
+| LTE default and dedicated bearers | Multiprocess verified | Protected NAS and E-RAB Modify exercise TFT changes, S1-U replacement and continuity on IPv4 and IPv4v6. |
+| NR QoS flow modification | Multiprocess verified (Profile 2) | One added non-GBR QFI shares the established DRB. Protected NAS, RRC and NGAP cover add, update and release. |
 | LTE DRB user plane (PDCP/RLC AM/GTP-U/TUN) | Multiprocess verified | IPv4, IPv6 and IPv4v6 over simulated Uu, with IPv4 S1-U outer transport. |
 | LTE ECM-IDLE paging restoration | Accepted | Real PCCH paging and Service Request (multi-process verified) |
 | LTE 512-UE isolated scalability | Accepted (historical SHA) | Accepted on isolated EPC prior to library split; not re-run after refactorings |
@@ -230,6 +231,7 @@ sudo unshare --net -- bash -c '
 | Production NR signaling runtime | [Radio profile](docs/protocols/nr-radio-bearer-transport.md), [SRB runtime](docs/protocols/nr-srb-runtime.md), [AS activation](docs/protocols/nr-rrc-as-security-activation.md) |
 | NR PDCP, AS security and bearer composition | `docs/protocols/nr-pdcp-engine.md`, `docs/protocols/nr-as-security-foundation.md`, `docs/protocols/nr-pdcp-rlc-bearer-integration-contract.md` |
 | User-plane records | `docs/user-plane/` |
+| Bearer and QoS-flow modification | [LTE](docs/protocols/lte-bearer-modification.md), [NR session modification](docs/protocols/nr-pdu-session-modification.md), [NR QoS rules](docs/protocols/nr-qos-flow-management.md) |
 | Dual-stack runtime and tests | [User plane](docs/user-plane/dual-rat-ipv6-user-plane.md), [isolated acceptance](docs/operations/dual-stack-integration-testing.md) |
 | Performance records | `docs/performance/` |
 | Operations and live EPC | `docs/operations/` |

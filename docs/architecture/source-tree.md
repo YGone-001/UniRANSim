@@ -100,7 +100,7 @@ lives in `lte/common/radio-link/` and keeps the same target and behaviour.
 | `nr-rlc` | `src/lib/rlc` | `utils` |
 | `nr-security` | `src/nr/common/security` | `common-crypto` |
 | `nr-pdcp` | `src/nr/common/pdcp` | `nr-security` |
-| `nr-sdap` | `src/nr/common/sdap` | `utils` |
+| `nr-sdap` | `src/nr/common/sdap` | `utils`, `ip-platform` |
 | `nr-bearer` | `src/nr/common/bearer` | `nr-pdcp`, `nr-rlc`, `nr-rls`, `nr-rrc`, `nr-sdap` |
 | `lte-identity` | `src/lte/common/identity` | none |
 | `lte-rrc` | `src/lte/common/rrc` | `asn-lte-rrc`, `asn-asn1c` |

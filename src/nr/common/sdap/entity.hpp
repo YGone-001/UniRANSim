@@ -16,11 +16,14 @@ struct Mapping
     uint8_t flow{};
     uint8_t bearer{};
     uint8_t channel{};
+    uint8_t additionalFlow{};
 
     bool valid() const;
+    bool contains(int qfi) const { return qfi != 0 && (qfi == flow || qfi == additionalFlow); }
 };
 
 bool ValidQfi(unsigned qfi);
+std::optional<uint8_t> EndMarkerQfi(const OctetString &pdu);
 std::optional<int> DefaultQfi(const OctetString &rules);
 
 // One explicitly authorised default flow, scoped to its PDU session.
@@ -31,7 +34,9 @@ class Entity
     const Mapping &mapping() const { return m_mapping; }
 
     std::optional<OctetString> encode(Direction direction, int session, int flow, const OctetString &payload) const;
-    std::optional<OctetString> decode(Direction direction, int bearer, const OctetString &pdu) const;
+    std::optional<OctetString> decode(Direction direction, int bearer, const OctetString &pdu,
+                                      uint8_t *qfi = nullptr) const;
+    bool setAdditionalFlow(uint8_t qfi);
 
   private:
     Mapping m_mapping;

@@ -200,6 +200,8 @@ void NasSm::finishEstablishment(const nas::PduSessionEstablishmentAccept &msg)
     }
 
     pduSession->psState = EPsState::ACTIVE;
+    if (m_base->config->rlsFullBearer)
+        m_qosPolicies.insert_or_assign(msg.pduSessionId, QosPolicy{*sdap::QosRules::Establish(msg.authorizedQoSRules.data), {}});
     pduSession->authorizedQoSRules = nas::utils::DeepCopyIe(msg.authorizedQoSRules);
     pduSession->sessionAmbr = nas::utils::DeepCopyIe(msg.sessionAmbr);
     pduSession->sessionType = msg.selectedPduSessionType.pduSessionType;

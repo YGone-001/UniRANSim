@@ -118,3 +118,37 @@ an admission case with no performance measurement.
 
 Real Open5GS qualification is a separate [operations procedure](nr-open5gs-interoperability.md)
 with its own authorized topology and wire evidence.
+
+## Production QoS-flow and LTE bearer modification
+
+Use the same isolated Linux prerequisites as the dual-stack fixture. The LTE
+matrix uses the production `lte-enb` and `lte-ue` plus the isolated SCTP MME
+fixture. The NR matrix uses the production `nr-gnb`, `nr-ue` and `nr-cli`
+with the independent OpenSSL oracle.
+
+```bash
+for family in ipv4 ipv4v6; do
+  sudo python3 tools/lte-dual-stack-integration.py cmake-build-release \
+    "reports/evidence/lte-modify-${family}" --scenario "$family" --modify --repeat 3
+  sudo python3 tools/nr-deterministic-integration.py cmake-build-release \
+    "reports/evidence/nr-qos-${family}" --scenario "qos-$family" --full-bearer --repeat 3
+done
+for fault in qos-wrong-transaction qos-release-pending; do
+  sudo python3 tools/nr-deterministic-integration.py cmake-build-release \
+    "reports/evidence/nr-$fault" --scenario "$fault" --full-bearer --repeat 1
+done
+```
+
+The NR matrix includes malformed policy, unsupported operations, wrong PTI,
+wrong session and duplicate/retired QFI. The two additional runs exercise a
+wrong protected RRC transaction ID, operation timeout, session release during
+a pending modification and a stale completion replay. The sibling session
+keeps TUN forwarding and uses the same numeric QFI on its independently
+owned DRB. Both RAT fixtures compare exact TUN and tunnel UDP traffic before
+and after policy and transport changes. NR records the protected SDAP
+End-Marker and integrity and COUNT progression.
+
+CI runs these scenarios in the existing blocking LTE production, NR
+coverage and ASan+UBSan jobs. Raw QoS/dual-stack records are outside every
+upload-artifact path. The local fixture output can contain raw protected
+frames and is kept with local reports.

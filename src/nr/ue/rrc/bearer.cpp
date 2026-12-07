@@ -1,5 +1,7 @@
 #include "task.hpp"
 
+#include <nr/ue/nas/task.hpp>
+
 #include <nr/common/bearer/rrc_security.hpp>
 #include <nr/ue/rls/task.hpp>
 
@@ -47,8 +49,19 @@ void UeRrcTask::driveBearers()
     if (m_dataTransaction && now >= m_dataTransaction->deadline)
     {
         m_logger->warn("NR DRB configuration timed out at UE");
-        handleRadioLinkFailure(rls::ERlfCause::SIGNALLING_BEARER_FAILURE);
-        return;
+        if (m_dataTransaction->modification && m_srb1)
+        {
+            auto aborted = std::make_unique<NmUeRrcToNas>(NmUeRrcToNas::DRB_MODIFICATION_ABORTED);
+            aborted->radioEpoch = m_srb1->epoch();
+            aborted->dataTransaction = m_dataTransaction->token;
+            m_dataTransaction.reset();
+            m_base->nasTask->push(std::move(aborted));
+        }
+        else
+        {
+            handleRadioLinkFailure(rls::ERlfCause::SIGNALLING_BEARER_FAILURE);
+            return;
+        }
     }
     auto next = m_radioDeadline;
     if (m_dataTransaction)

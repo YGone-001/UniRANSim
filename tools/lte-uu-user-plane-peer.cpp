@@ -36,6 +36,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -246,7 +247,31 @@ struct Options
     uint8_t pdnType{1};
     uint16_t mmePort{};
     bool detach{};
+    std::string bearerCommands;
 };
+
+std::vector<uint8_t> FixtureTft(uint8_t action, uint8_t host, bool dual, uint8_t firstFilter)
+{
+    std::vector<uint8_t> tft{static_cast<uint8_t>(action | (dual ? 2 : 1))};
+    if (action == 0xA0)
+    {
+        tft.push_back(firstFilter);
+        if (dual)
+            tft.push_back(firstFilter + 1);
+        return tft;
+    }
+    const std::vector<uint8_t> ipv4{static_cast<uint8_t>(0x30 | firstFilter), firstFilter, 14,
+        0x10, 10, 70, 1, host, 255, 255, 255, 255, 0x30, 17, 0x50, 0xa4, 0x19};
+    tft.insert(tft.end(), ipv4.begin(), ipv4.end());
+    if (dual)
+    {
+        const std::vector<uint8_t> ipv6{static_cast<uint8_t>(0x30 | (firstFilter + 1)), static_cast<uint8_t>(firstFilter + 1), 23,
+            0x21, 0x20, 0x01, 0x0d, 0xb8, 0x04, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0, host, 128,
+            0x30, 17, 0x50, 0xa4, 0x19};
+        tft.insert(tft.end(), ipv6.begin(), ipv6.end());
+    }
+    return tft;
+}
 
 class FixtureS1
 {
@@ -370,6 +395,8 @@ int main(int argc, char **argv)
             }
             else if (arg == "--mme-port")
                 options.mmePort = static_cast<uint16_t>(std::stoi(next()));
+            else if (arg == "--bearer-commands")
+                options.bearerCommands = next();
             else if (arg == "--detach")
                 options.detach = true;
             else if (arg == "--no-release")
@@ -488,6 +515,90 @@ int main(int argc, char **argv)
             {
                 stage = Stage::FAILED;
                 failure = reason;
+            }
+        };
+
+        const std::array<std::string, 7> bearerSteps{"setup", "replace", "invalid", "add", "delete", "transport", "release"};
+        constexpr uint8_t dedicatedEbi = 6;
+        constexpr uint32_t dedicatedSgwTeid = 0x51000006;
+        constexpr uint32_t movedSgwTeid = 0x52000006;
+        unsigned bearerStep{};
+        bool bearerSent{}, bearerS1{}, bearerNas{};
+        uint32_t dedicatedEnbTeid{};
+        std::vector<uint8_t> expectedBearerNas;
+
+        const auto procedurePath = [&](const std::string &name) {
+            return (std::filesystem::path(options.bearerCommands) / name).string();
+        };
+        const auto protect = [&](const std::vector<uint8_t> &plain) {
+            auto pdu = lte::ue::nas::Protect(nas, false, false, plain);
+            nas.dlNasCount = (nas.dlNasCount + 1U) & 0xFFFFFFU;
+            return pdu;
+        };
+
+        const auto runBearerStep = [&] {
+            if (options.bearerCommands.empty() || !registered || bearerStep == bearerSteps.size())
+                return;
+            const auto &step = bearerSteps[bearerStep];
+            if (!bearerSent)
+            {
+                if (!std::filesystem::exists(procedurePath(step + ".request")))
+                    return;
+                bearerSent = true;
+                bearerS1 = false;
+                bearerNas = false;
+                const bool dual = options.pdnType == 3;
+                if (step == "setup")
+                {
+                    auto tft = FixtureTft(0x20, 9, dual, 0);
+                    std::vector<uint8_t> plain{0x62, 0, 0xC5, options.ebi, 1, 7, static_cast<uint8_t>(tft.size())};
+                    plain.insert(plain.end(), tft.begin(), tft.end());
+                    ErabToBeSetupItem item{};
+                    item.erabId = dedicatedEbi;
+                    item.qci = 7;
+                    item.transportLayerAddress = ParseIpv4(options.sgwAddress);
+                    item.gtpTeid = TeidBytes(dedicatedSgwTeid);
+                    item.nasPduPresent = true;
+                    item.nasPdu = protect(plain);
+                    expectedBearerNas = {0x62, 0, 0xC6};
+                    sendS1(EncodeErabSetupRequest({MME_UE_ID, enbUeS1apId, {item}}));
+                }
+                else if (step == "release")
+                {
+                    expectedBearerNas = {0x62, 0, 0xCE};
+                    ErabReleaseCommand command{MME_UE_ID, enbUeS1apId, {dedicatedEbi}, "nas", 0, true,
+                                               protect({0x62, 0, 0xCD, 0x24})};
+                    sendS1(EncodeErabReleaseCommand(command));
+                }
+                else if (step == "transport")
+                {
+                    bearerNas = true;
+                    sendS1(EncodeErabModifyRequest({MME_UE_ID, enbUeS1apId, {},
+                        {{dedicatedEbi, {}, {}, ErabTransport{{127, 0, 0, 6}, movedSgwTeid}}}}));
+                }
+                else
+                {
+                    const uint8_t action = step == "replace" || step == "invalid" ? 0x80 : step == "add" ? 0x60 : 0xA0;
+                    auto tft = step == "invalid" ? std::vector<uint8_t>{0x81, 0x30, 0, 1, 0xff} :
+                        FixtureTft(action, step == "replace" ? 10 : 11, dual, step == "replace" ? 0 : 2);
+                    std::vector<uint8_t> plain{0x62, 0, 0xC9, 0x5B, 1, 8, 0x36, static_cast<uint8_t>(tft.size())};
+                    plain.insert(plain.end(), tft.begin(), tft.end());
+                    expectedBearerNas = step == "invalid" ? std::vector<uint8_t>{0x62, 0, 0xCB} :
+                                                           std::vector<uint8_t>{0x62, 0, 0xCA};
+                    sendS1(EncodeErabModifyRequest({MME_UE_ID, enbUeS1apId, {},
+                        {{dedicatedEbi, {8, 15, false, false, {}}, protect(plain), {}}}}));
+                }
+                return;
+            }
+            if (bearerS1 && bearerNas)
+            {
+                std::ostringstream out;
+                out << "ebi=6\nlinked_ebi=" << static_cast<int>(options.ebi) << "\nenb_teid=" << dedicatedEnbTeid
+                    << "\nsgw_teid=" << (bearerStep >= 5 ? movedSgwTeid : dedicatedSgwTeid)
+                    << "\nlast_nas_ul_count=" << nas.ulNasCount << "\n";
+                WriteAtomically(procedurePath(step + ".complete"), out.str());
+                ++bearerStep;
+                bearerSent = false;
             }
         };
 
@@ -624,6 +735,15 @@ int main(int argc, char **argv)
                 const auto plain = verifyUplink(pdu);
                 if (!plain.has_value())
                     return;
+                if (bearerSent && !bearerNas && expectedBearerNas.size() == 3 && plain->size() >= 3 &&
+                    std::equal(expectedBearerNas.begin(), expectedBearerNas.end(), plain->begin()))
+                {
+                    const bool rejection = expectedBearerNas.back() == 0xCB;
+                    if (plain->size() != (rejection ? 4U : 3U) || (rejection && plain->back() != 42))
+                        return fail("EPS bearer modification returned an invalid protected NAS reply extent");
+                    bearerNas = true;
+                    return;
+                }
                 if (registered && options.detach && !detachAccepted &&
                     *plain == lte::ue::nas::EncodeDetachRequest(nas.ksi, AssignedGuti, false))
                 {
@@ -703,7 +823,32 @@ int main(int argc, char **argv)
             catch (const CodecError &)
             {
             }
-            // Other S1AP traffic (none is expected from this eNB) is ignored.
+            if (bearerSent && !bearerS1)
+            {
+                const auto envelope = ProbeS1apPdu(pdu.data(), pdu.size());
+                if (envelope.kind != S1apPdu::Kind::SUCCESSFUL_OUTCOME)
+                    return;
+                const auto &step = bearerSteps[bearerStep];
+                std::vector<uint8_t> expected;
+                if (step == "setup" && envelope.procedureCode == 5 && pdu.size() > 4)
+                {
+                    std::array<uint8_t, 4> teid{};
+                    std::copy(pdu.end() - 4, pdu.end(), teid.begin());
+                    dedicatedEnbTeid = TeidValue(teid);
+                    expected = EncodeErabSetupResponse(MME_UE_ID, enbUeS1apId,
+                        {{dedicatedEbi, ParseIpv4(options.s1uAddress), teid}}, {});
+                }
+                else if (step == "release" && envelope.procedureCode == 7)
+                    expected = EncodeErabReleaseResponse(MME_UE_ID, enbUeS1apId, {dedicatedEbi});
+                else if (step != "setup" && step != "release")
+                    expected = EncodeErabModifyResponse(MME_UE_ID, enbUeS1apId, {dedicatedEbi}, {});
+                if (!expected.empty())
+                {
+                    if (expected != pdu)
+                        return fail("S1AP bearer outcome did not name the expected EBI and association");
+                    bearerS1 = true;
+                }
+            }
         };
 
         WriteFile(options.readyPath, "ready\nuu=" + std::to_string(options.uuPort) + "\ns1u=" + options.s1uAddress +
@@ -754,6 +899,7 @@ int main(int argc, char **argv)
             }
             if (stage == Stage::FAILED)
                 break;
+            runBearerStep();
             const auto now = Clock::now();
             if (std::getenv("UNIRANSIM_DRB_TRACE") != nullptr && now >= drbTraceNext)
             {
@@ -831,6 +977,8 @@ int main(int argc, char **argv)
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
 
+        if (failure.empty() && !options.bearerCommands.empty() && bearerStep != bearerSteps.size())
+            fail("dedicated bearer trial did not complete all S1AP and protected NAS transactions");
         if (failure.empty() && (!registered || (options.detach ? (!detachAccepted || !releaseComplete) :
                                                  (!options.noRelease && (!releaseComplete || !contextRestored)))))
             failure = "the lifecycle ended before the registered/restored state was reached";

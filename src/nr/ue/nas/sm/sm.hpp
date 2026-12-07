@@ -12,6 +12,7 @@
 #include <bitset>
 #include <set>
 #include <lib/nas/nas.hpp>
+#include <nr/common/sdap/qos_rules.hpp>
 #include <nr/ue/nts.hpp>
 #include <nr/ue/types.hpp>
 #include <utils/nts.hpp>
@@ -38,6 +39,26 @@ class NasSm
     std::map<int, std::unique_ptr<nas::NasMessage>> m_stagedAccepts;
     std::set<int> m_drbReleases;
     std::map<int, std::unique_ptr<nas::NasMessage>> m_stagedReleases;
+
+    struct QosPolicy
+    {
+        sdap::QosRules rules;
+        std::optional<uint8_t> additional5Qi;
+    };
+
+    struct PolicyChange
+    {
+        uint64_t token;
+        bearer::Binding binding;
+        QosPolicy policy;
+    };
+    std::map<int, QosPolicy> m_qosPolicies;
+    std::optional<bearer::Binding> m_modificationProposal;
+    std::optional<PolicyChange> m_stagedModification;
+    uint64_t m_modificationToken{};
+    void receiveModification(const nas::PduSessionModificationCommand &msg);
+    void finishModification(const NmUeRrcToNas &message);
+    void sendModificationComplete(int psi);
 
     void finishEstablishment(const nas::PduSessionEstablishmentAccept &msg);
 

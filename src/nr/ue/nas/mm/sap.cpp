@@ -42,7 +42,18 @@ void NasMm::configureDrbs(const NmUeRrcToNas &msg)
     auto result = std::make_unique<NmUeNasToRrc>(NmUeNasToRrc::DRB_RESULT);
     result->radioEpoch = msg.radioEpoch;
     result->dataTransaction = msg.dataTransaction;
-    if (!msg.drbAdd.empty())
+    if (msg.drbModification)
+    {
+        m_sm->m_modificationProposal = msg.drbModification;
+        m_sm->m_modificationToken = msg.dataTransaction;
+        if (msg.dedicatedNas.size() == 1)
+            receiveRadioNas(msg.dedicatedNas.front(), msg.radioEpoch);
+        result->dataAccepted = m_sm->m_stagedModification &&
+                               m_sm->m_stagedModification->token == msg.dataTransaction;
+        m_sm->m_modificationProposal.reset();
+        m_sm->m_modificationToken = 0;
+    }
+    else if (!msg.drbAdd.empty())
     {
         for (auto binding : msg.drbAdd)
             m_sm->m_drbProposals.emplace(binding.map.session, binding);
@@ -109,12 +120,20 @@ void NasMm::handleRrcEvent(const NmUeRrcToNas &msg)
     case NmUeRrcToNas::DRB_CONFIGURATION:
         configureDrbs(msg);
         break;
+    case NmUeRrcToNas::DRB_MODIFICATION_ABORTED:
+        if (msg.radioEpoch == m_connectedRadioEpoch && m_sm->m_stagedModification &&
+            m_sm->m_stagedModification->token == msg.dataTransaction)
+            m_sm->m_stagedModification.reset();
+        break;
+    case NmUeRrcToNas::DRB_MODIFICATION_APPLIED:
+        m_sm->finishModification(msg);
+        break;
     case NmUeRrcToNas::DRB_DOWNLINK:
     {
         const auto &binding = msg.drb;
         const auto it = m_sm->m_drbBindings.find(binding.map.session);
         if (binding.epoch == m_connectedRadioEpoch && it != m_sm->m_drbBindings.end() &&
-            it->second.generation == binding.generation)
+            it->second.sameBearer(binding) && it->second.map.contains(msg.qfi))
             m_sm->handleDownlinkDataRequest(binding.map.session, msg.nasPdu.copy());
         break;
     }

@@ -115,6 +115,20 @@ class Rx
 namespace detail
 {
 
+inline bool ValidPayloadExtent(const uint8_t *payload, size_t size, SdapHeader header,
+                               const security::Context &context)
+{
+    if (!payload || size > MaxSduSize)
+        return false;
+    const auto clear = ClearSdapBytes(header);
+    if (size > clear)
+        return true;
+    // The one-octet UL SDAP End-Marker is the only admitted header-only SDU.
+    // It is not a PDCP Control PDU. Its clear octet is authenticated.
+    return clear == 1 && size == 1 && context.identity().direction == security::Direction::Uplink &&
+           context.protection().integrityActive && !(payload[0] & 0x80) && (payload[0] & 0x3f);
+}
+
 inline bool ValidBinding(Profile profile, const security::Context &context, SdapHeader sdap)
 {
     return SnBits(profile) && context.valid() &&

@@ -86,7 +86,7 @@ RxResult Rx::receiveUsing(const uint8_t *pdu, size_t size, Tick now, security::C
     if (candidate && *count != m_state.deliver)
         return RxResult::Stale;
     const auto sdap = ClearSdapBytes(m_config.sdap);
-    if (layout.payloadSize <= sdap)
+    if (!detail::ValidPayloadExtent(pdu + layout.headerSize, layout.payloadSize, m_config.sdap, security))
         return RxResult::Invalid;
     const auto offset = layout.headerSize + sdap;
     Bytes clear(pdu, pdu + size);

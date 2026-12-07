@@ -56,6 +56,7 @@ class GnbRrcTask : public NtsTask
         pdcp::Tick deadline;
         std::map<int, std::unique_ptr<bearer::Drb>> additions;
         std::vector<int> releases;
+        std::optional<bearer::Binding> modification{};
     };
 
     struct Radio

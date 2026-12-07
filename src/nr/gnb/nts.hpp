@@ -51,6 +51,7 @@ struct NmGnbRlsToRrc : NtsMessage
     // UPLINK_RRC
     OctetString data;
     bearer::Binding drb{};
+    uint8_t qfi{};
     rrc::RrcChannel rrcChannel{};
 
     explicit NmGnbRlsToRrc(PR present) : NtsMessage(NtsMessageType::GNB_RLS_TO_RRC), present(present)
@@ -69,6 +70,7 @@ struct NmGnbRlsToGtp : NtsMessage
     int ueId{};
     int psi{};
     bearer::Binding drb{};
+    uint8_t qfi{};
     OctetString pdu;
 
     explicit NmGnbRlsToGtp(PR present) : NtsMessage(NtsMessageType::GNB_RLS_TO_GTP), present(present)
@@ -87,6 +89,7 @@ struct NmGnbGtpToRls : NtsMessage
     int ueId{};
     int psi{};
     bearer::Binding drb{};
+    uint8_t qfi{};
     OctetString pdu{};
 
     explicit NmGnbGtpToRls(PR present) : NtsMessage(NtsMessageType::GNB_GTP_TO_RLS), present(present)
@@ -185,6 +188,7 @@ struct NmGnbNgapToRrc : NtsMessage
     bearer::AsKey initialAsKey;
     std::vector<std::pair<int, int>> dataAdds;
     std::vector<int> dataReleases;
+    std::optional<bearer::FlowUpdate> flowUpdate;
     std::vector<OctetString> dedicatedNas;
 
     // NAS_DELIVERY
@@ -260,6 +264,7 @@ struct NmGnbNgapToGtp : NtsMessage
     uint64_t transaction{};
     std::vector<std::unique_ptr<PduSessionResource>> additions;
     std::set<int> releases;
+    std::optional<std::pair<bearer::Binding, bearer::Binding>> flowChange;
 
     explicit NmGnbNgapToGtp(PR present) : NtsMessage(NtsMessageType::GNB_NGAP_TO_GTP), present(present)
     {

@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include <chrono>
+#include <optional>
 #include <iostream>
 #include <stdexcept>
 
@@ -90,6 +91,14 @@ class N2
     uint16_t ueStream{};
     uint32_t ranId{};
     static constexpr uint64_t amfId = 301;
+    struct Deferred
+    {
+        uint8_t category, procedure;
+        uint16_t stream;
+        Pdu pdu;
+    };
+    mutable std::optional<Deferred> deferred;
+    mutable bool modifying{};
 
     void send(const Pdu &pdu, uint16_t stream) const
     {
@@ -101,17 +110,31 @@ class N2
 
     Pdu receive(uint8_t category, uint8_t procedure, uint16_t &stream) const
     {
+        if (deferred && deferred->category == category && deferred->procedure == procedure)
+        {
+            auto record = std::move(*deferred);
+            deferred.reset();
+            stream = record.stream;
+            return std::move(record.pdu);
+        }
         require(readable(fd, 10000), "N2 receive deadline");
         uint8_t data[8192];
         sctp_sndrcvinfo info{};
         int flags{};
         auto length = sctp_recvmsg(fd, data, sizeof(data), nullptr, nullptr, &info, &flags);
         require(length >= 4 && (flags & MSG_EOR) && ntohl(info.sinfo_ppid) == 60, "invalid N2 SCTP record");
-        require(data[0] == category && data[1] == procedure, "unexpected NGAP PDU category or procedure");
         stream = info.sinfo_stream;
         auto pdu = asn::WrapUnique(codec::Decode<ASN_NGAP_NGAP_PDU>(asn_DEF_ASN_NGAP_NGAP_PDU, data, length),
                                    asn_DEF_ASN_NGAP_NGAP_PDU);
         require(pdu != nullptr, "production NGAP decode failed");
+        if (data[0] != category || data[1] != procedure)
+        {
+            require(modifying && !deferred && ((data[0] == 0x20 && data[1] == 26) ||
+                                               (data[0] == 0x00 && data[1] == 46)),
+                    "unexpected NGAP PDU category or procedure");
+            deferred.emplace(Deferred{data[0], data[1], stream, std::move(pdu)});
+            return receive(category, procedure, stream);
+        }
         return pdu;
     }
 
@@ -240,6 +263,9 @@ class N2
     void initialContext(const OctetString &securityKey, const OctetString &nas, const std::string &scenario) const;
     uint32_t sessionSetup(int psi, const OctetString &nas, bool reject = false, bool full = false,
                           bool requireProtection = true, bool releaseWhilePending = false, int ipType = 1) const;
+    void sendSessionModify(int psi, int qfi, bool release, int fiveQi, const OctetString &nas,
+                           bool duplicate = false) const;
+    void receiveSessionModify(int psi, int qfi, bool failure) const;
     void sendSessionRelease(int psi, const OctetString &nas = {}) const;
     void receiveSessionRelease(int psi) const;
     void paging() const;

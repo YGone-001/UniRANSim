@@ -53,7 +53,7 @@ class GtpTask : public NtsTask
     void handleDataTransaction(NmGnbNgapToGtp &message);
     void handleSessionRelease(int ueId, int psi);
     void handleUeContextDelete(int ueId);
-    void handleUplinkData(int ueId, int psi, OctetString &&data, const bearer::Binding &binding = {});
+    void handleUplinkData(int ueId, int psi, OctetString &&data, const bearer::Binding &binding, uint8_t qfi);
 
     void updateAmbrForUe(int ueId);
     void updateAmbrForSession(uint64_t pduSession);

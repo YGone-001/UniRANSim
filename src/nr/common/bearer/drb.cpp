@@ -80,10 +80,20 @@ Drb::Drb(Binding binding, rls::BearerDirection tx, const UpKeys &keys)
 
 bool Drb::submit(int psi, int qfi, uint32_t generation, const OctetString &data)
 {
-    if (generation != m_binding.generation || !platform::ip::Parse(data.data(), data.length()))
+    if (generation != m_binding.generation || m_pendingEndMarker || !platform::ip::Parse(data.data(), data.length()))
         return false;
     auto pdu = m_sdap.encode(m_tx, psi, qfi, data);
     return pdu && m_radio.submit(*pdu);
+}
+
+void Drb::drive(pdcp::Tick now, const RadioBearer::Emit &emit)
+{
+    m_radio.drive(now, emit);
+    if (m_pendingEndMarker && m_radio.submit(OctetString::FromOctet(*m_pendingEndMarker)))
+    {
+        m_pendingEndMarker.reset();
+        m_radio.drive(now, emit);
+    }
 }
 
 pdcp::RxResult Drb::receive(rls::BearerFrame &&frame, pdcp::Tick now)
@@ -95,13 +105,38 @@ pdcp::RxResult Drb::receive(rls::BearerFrame &&frame, pdcp::Tick now)
     return pdcp::RxResult::Accepted;
 }
 
-std::optional<OctetString> Drb::takeIp()
+std::optional<Drb::Packet> Drb::takePacket()
 {
     const auto direction = m_tx == sdap::Direction::Uplink ? sdap::Direction::Downlink : sdap::Direction::Uplink;
     while (auto data = m_radio.takeSdu())
-        if (auto ip = m_sdap.decode(direction, m_binding.map.bearer, *data); ip && platform::ip::Parse(ip->data(), ip->length()))
-            return ip;
+    {
+        // SDAP control is local to this radio bearer. It carries no IP and
+        // cannot commit a tunnel or modify the authorized QFI set.
+        if (direction == sdap::Direction::Uplink && sdap::EndMarkerQfi(*data))
+            continue;
+        uint8_t qfi{};
+        auto ip = m_sdap.decode(direction, m_binding.map.bearer, *data, &qfi);
+        if (ip && platform::ip::Parse(ip->data(), ip->length()))
+            return Packet{qfi, std::move(*ip)};
+    }
     return std::nullopt;
+}
+
+std::optional<OctetString> Drb::takeIp()
+{
+    auto packet = takePacket();
+    return packet ? std::optional<OctetString>{std::move(packet->data)} : std::nullopt;
+}
+
+bool Drb::setAdditionalFlow(uint8_t qfi)
+{
+    const bool mapOnUe = m_tx == sdap::Direction::Uplink && qfi && !m_binding.map.additionalFlow;
+    if ((mapOnUe && m_pendingEndMarker) || !m_sdap.setAdditionalFlow(qfi))
+        return false;
+    if (mapOnUe)
+        m_pendingEndMarker = qfi;
+    m_binding.map.additionalFlow = qfi;
+    return true;
 }
 
 } // namespace nr::bearer

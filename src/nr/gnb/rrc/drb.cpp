@@ -26,13 +26,26 @@ void GnbRrcTask::configureData(NmGnbNgapToRrc &request)
     const auto reject = [&]() { finishData(request.ueId, request.radioEpoch, request.transaction, false); };
     const auto it = m_radio.find(request.ueId);
     if (!m_config->rlsFullBearer || it == m_radio.end() || it->second.lastEpoch != request.radioEpoch ||
-        !it->second.secured || it->second.releasing || it->second.dataTransaction ||
-        (request.dataAdds.empty() == request.dataReleases.empty()))
+        !it->second.secured || it->second.releasing ||
+        (static_cast<int>(!request.dataAdds.empty()) + static_cast<int>(!request.dataReleases.empty()) +
+         static_cast<int>(request.flowUpdate.has_value()) != 1))
     {
         reject();
         return;
     }
     auto &radio = it->second;
+    if (radio.dataTransaction)
+    {
+        const auto &old = *radio.dataTransaction;
+        if (!old.modification || std::find(request.dataReleases.begin(), request.dataReleases.end(),
+                                           old.modification->map.session) == request.dataReleases.end())
+        {
+            reject();
+            return;
+        }
+        finishData(request.ueId, radio.lastEpoch, old.token, false);
+        radio.dataTransaction.reset();
+    }
     uint8_t nextDrb{};
     if (!request.dataAdds.empty())
     {
@@ -59,6 +72,19 @@ void GnbRrcTask::configureData(NmGnbNgapToRrc &request)
     const int tid = getNextTid();
     bearer::DataConfig config{tid, {}, {}, std::move(request.dedicatedNas), {}};
     DataTransaction pending{request.transaction, tid, bearer::Now() + 1500, {}, {}};
+    if (request.flowUpdate)
+    {
+        const auto &update = *request.flowUpdate;
+        const auto active = radio.data.find(update.session);
+        if (active == radio.data.end() || !update.appliesTo(active->second->binding()))
+        {
+            reject();
+            return;
+        }
+        config.flowUpdate = update;
+        pending.modification = active->second->binding();
+        pending.modification->map.additionalFlow = update.add;
+    }
     for (const auto &[psi, qfi] : request.dataAdds)
     {
         const uint8_t id = nextDrb++;
@@ -108,6 +134,18 @@ void GnbRrcTask::completeData(int ueId, const ASN_RRC_RRCReconfigurationComplete
     std::vector<bearer::Binding> bindings;
     for (const auto &[psi, drb] : completed.additions)
         bindings.push_back(drb->binding());
+    if (completed.modification)
+    {
+        const auto &binding = *completed.modification;
+        const auto active = radio.data.find(binding.map.session);
+        if (active == radio.data.end() || !binding.sameBearer(active->second->binding()) ||
+            !active->second->setAdditionalFlow(binding.map.additionalFlow))
+        {
+            finishData(ueId, radio.lastEpoch, completed.token, false);
+            return;
+        }
+        bindings.push_back(active->second->binding());
+    }
     radio.data.merge(completed.additions);
     for (int psi : completed.releases)
         radio.data.erase(psi);
@@ -124,7 +162,7 @@ void GnbRrcTask::submitData(const NmGnbRlsToRrc &message)
     auto &radio = it->second;
     const auto drb = radio.data.find(binding.map.session);
     if (drb == radio.data.end() ||
-        !drb->second->submit(binding.map.session, binding.map.flow, binding.generation, message.data))
+        !drb->second->submit(binding.map.session, message.qfi, binding.generation, message.data))
     {
         m_logger->debug("NR gNB DRB downlink admission refused");
         return;
@@ -155,13 +193,14 @@ void GnbRrcTask::driveData(int ueId, Radio &radio, pdcp::Tick now)
     for (auto &[psi, drb] : radio.data)
     {
         drb->drive(now, [this, ueId](auto &&frame) { sendBearer(ueId, std::move(frame)); });
-        while (auto ip = drb->takeIp())
+        while (auto ip = drb->takePacket())
         {
             auto delivery = std::make_unique<NmGnbRlsToGtp>(NmGnbRlsToGtp::DATA_PDU_DELIVERY);
             delivery->ueId = ueId;
             delivery->psi = psi;
             delivery->drb = drb->binding();
-            delivery->pdu = std::move(*ip);
+            delivery->qfi = ip->qfi;
+            delivery->pdu = std::move(ip->data);
             m_base->gtpTask->push(std::move(delivery));
         }
     }

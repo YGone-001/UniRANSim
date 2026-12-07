@@ -42,7 +42,13 @@ void GnbRrcTask::driveBearer(int ueId)
     {
         m_logger->warn("NR DRB RRCReconfiguration timed out UE[%d]", ueId);
         finishData(ueId, radio.lastEpoch, radio.dataTransaction->token, false);
+        const bool flowOnly = radio.dataTransaction->modification.has_value();
         radio.dataTransaction.reset();
+        if (flowOnly)
+        {
+            armBearerWake();
+            return;
+        }
         auto failure = std::make_unique<NmGnbRrcToNgap>(NmGnbRrcToNgap::RADIO_LINK_FAILURE);
         failure->ueId = ueId;
         failure->radioEpoch = radio.lastEpoch;

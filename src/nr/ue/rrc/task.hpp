@@ -88,6 +88,7 @@ class UeRrcTask : public NtsTask
         pdcp::Tick deadline;
         std::map<int, std::unique_ptr<bearer::Drb>> additions;
         std::vector<bearer::Binding> releases;
+        std::optional<bearer::Binding> modification{};
     };
     uint64_t m_dataToken{};
     bearer::UpKeys m_upKeys;

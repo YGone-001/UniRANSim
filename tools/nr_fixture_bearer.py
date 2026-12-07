@@ -52,6 +52,8 @@ class Relay:
         self.neighbor_heartbeat = None
         self.next_heartbeat = 0
         self.terminal_downlink = None
+        self.qos_stale_frame = None
+        self.qos_changed_sn = None
         self.data = None
         if full:
             from nr_fixture_drb import DataOracle
@@ -236,6 +238,16 @@ class Relay:
                 self.changed.add("config-forwarded")
                 held, self.held_config = self.held_config, []
                 return (*held, packet)
+        if self.scenario in ("qos-wrong-transaction", "qos-release-pending") and direction == 0 and si == 0:
+            armed = self.reference.parent / "qos-transaction.pending"
+            if sn == self.qos_changed_sn or (self.qos_changed_sn is None and armed.exists() and len(data) == 8):
+                changed = self.reprotect_srb(direction, sn, data, self.change_rrc_transaction)
+                if self.qos_changed_sn is None:
+                    self.qos_stale_frame = packet
+                    self.qos_changed_sn = sn
+                    (self.reference.parent / "qos-transaction.observed").touch(exist_ok=False)
+                    self.record("qos-wrong-transaction", direction, sn)
+                return (packet[:-len(data)] + changed,)
         if self.scenario in ("drb-transaction", "drb-timeout") and direction == 0 and sn == 7:
             self.record(self.scenario, direction, sn)
             if self.scenario == "drb-timeout":

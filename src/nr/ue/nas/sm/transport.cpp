@@ -96,6 +96,8 @@ void NasSm::receiveSmMessage(const nas::SmMessage &msg)
         return;
     }
 
+    if (m_modificationProposal && msg.messageType != nas::EMessageType::PDU_SESSION_MODIFICATION_COMMAND)
+        return;
     if (!m_drbProposals.empty() && msg.messageType != nas::EMessageType::PDU_SESSION_ESTABLISHMENT_ACCEPT)
         return;
     if (!m_drbReleases.empty())
@@ -114,6 +116,9 @@ void NasSm::receiveSmMessage(const nas::SmMessage &msg)
         break;
     case nas::EMessageType::PDU_SESSION_ESTABLISHMENT_REJECT:
         receiveEstablishmentReject((const nas::PduSessionEstablishmentReject &)msg);
+        break;
+    case nas::EMessageType::PDU_SESSION_MODIFICATION_COMMAND:
+        receiveModification(static_cast<const nas::PduSessionModificationCommand &>(msg));
         break;
     case nas::EMessageType::PDU_SESSION_RELEASE_REJECT:
         receiveReleaseReject((const nas::PduSessionReleaseReject &)msg);

@@ -38,6 +38,9 @@ void NasSm::localReleaseSession(int psi)
     // Stop T3582 and fence a late response before this PSI can be reused.
     if (const int pti = pendingReleasePti(psi))
         holdReleasePti(pti, 0);
+    if (m_stagedModification && m_stagedModification->binding.map.session == psi)
+        m_stagedModification.reset();
+    m_qosPolicies.erase(psi);
     m_drbBindings.erase(psi);
     freePduSessionId(psi);
 

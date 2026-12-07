@@ -18,6 +18,18 @@
 #include <asn/ngap/ASN_NGAP_SliceSupportItem.h>
 #include <asn/ngap/ASN_NGAP_UE-NGAP-ID-pair.h>
 #include <asn/ngap/ASN_NGAP_UEContextReleaseRequest.h>
+#include <asn/ngap/ASN_NGAP_PDUSessionResourceModifyRequest.h>
+#include <asn/ngap/ASN_NGAP_PDUSessionResourceModifyResponse.h>
+#include <asn/ngap/ASN_NGAP_PDUSessionResourceModifyRequestTransfer.h>
+#include <asn/ngap/ASN_NGAP_PDUSessionResourceModifyResponseTransfer.h>
+#include <asn/ngap/ASN_NGAP_PDUSessionResourceModifyUnsuccessfulTransfer.h>
+#include <asn/ngap/ASN_NGAP_PDUSessionResourceModifyItemModReq.h>
+#include <asn/ngap/ASN_NGAP_PDUSessionResourceModifyItemModRes.h>
+#include <asn/ngap/ASN_NGAP_PDUSessionResourceFailedToModifyItemModRes.h>
+#include <asn/ngap/ASN_NGAP_QosFlowAddOrModifyRequestItem.h>
+#include <asn/ngap/ASN_NGAP_QosFlowAddOrModifyResponseItem.h>
+#include <asn/ngap/ASN_NGAP_QosFlowAddOrModifyResponseList.h>
+#include <asn/ngap/ASN_NGAP_QosFlowWithCauseItem.h>
 
 #include <lib/crypt/crypt.hpp>
 #include <lib/crypt/milenage.hpp>
@@ -37,7 +49,7 @@ constexpr int sessionQfi(int psi, bool full) { return full && psi == 2 ? 17 : 9;
 bool ipFixture()
 {
     const auto *scenario = std::getenv("UNIRANSIM_NR_FIXTURE_DATA_SCENARIO");
-    return scenario && (std::strcmp(scenario, "ipv6") == 0 || std::strcmp(scenario, "ipv4v6") == 0);
+    return scenario && (std::strcmp(scenario, "ipv6") == 0 || std::strcmp(scenario, "ipv4v6") == 0 || std::strncmp(scenario, "qos-", 4) == 0);
 }
 
 void N2::initialContext(const OctetString &securityKey, const OctetString &nas, const std::string &scenario) const
@@ -251,6 +263,89 @@ void N2::receiveSessionRelease(int psi) const
     require(list && list->PDUSessionResourceReleasedListRelRes.list.count == 1 &&
                 list->PDUSessionResourceReleasedListRelRes.list.array[0]->pDUSessionID == psi,
             "NGAP session release response PSI mismatch");
+}
+
+void N2::sendSessionModify(int psi, int qfi, bool release, int fiveQi, const OctetString &nas, bool duplicate) const
+{
+    ASN_NGAP_PDUSessionResourceModifyRequestTransfer_t transfer{};
+    auto *ie = asn::New<ASN_NGAP_PDUSessionResourceModifyRequestTransferIEs>();
+    ie->criticality = ASN_NGAP_Criticality_reject;
+    if (release)
+    {
+        ie->id = ASN_NGAP_ProtocolIE_ID_id_QosFlowToReleaseList;
+        ie->value.present = ASN_NGAP_PDUSessionResourceModifyRequestTransferIEs__value_PR_QosFlowListWithCause;
+        auto *flow = asn::New<ASN_NGAP_QosFlowWithCauseItem>();
+        flow->qosFlowIdentifier = qfi;
+        flow->cause.present = ASN_NGAP_Cause_PR_radioNetwork;
+        flow->cause.choice.radioNetwork = ASN_NGAP_CauseRadioNetwork_release_due_to_5gc_generated_reason;
+        asn::SequenceAdd(ie->value.choice.QosFlowListWithCause, flow);
+    }
+    else
+    {
+        ie->id = ASN_NGAP_ProtocolIE_ID_id_QosFlowAddOrModifyRequestList;
+        ie->value.present = ASN_NGAP_PDUSessionResourceModifyRequestTransferIEs__value_PR_QosFlowAddOrModifyRequestList;
+        auto &list = ie->value.choice.QosFlowAddOrModifyRequestList;
+        for (int i = 0; i < (duplicate ? 2 : 1); ++i)
+        {
+            auto *flow = asn::New<ASN_NGAP_QosFlowAddOrModifyRequestItem>();
+            flow->qosFlowIdentifier = qfi;
+            flow->qosFlowLevelQosParameters = asn::NewFor(flow->qosFlowLevelQosParameters);
+            auto &qos = *flow->qosFlowLevelQosParameters;
+            qos.qosCharacteristics.present = ASN_NGAP_QosCharacteristics_PR_nonDynamic5QI;
+            auto &five = qos.qosCharacteristics.choice.nonDynamic5QI;
+            five = asn::NewFor(five);
+            five->fiveQI = fiveQi;
+            qos.allocationAndRetentionPriority.priorityLevelARP = 8;
+            asn::SequenceAdd(list, flow);
+        }
+    }
+    asn::ngap::AddProtocolIe(transfer, ie);
+    const auto bytes = codec::EncodeS(asn_DEF_ASN_NGAP_PDUSessionResourceModifyRequestTransfer, &transfer);
+    ASN_STRUCT_RESET(asn_DEF_ASN_NGAP_PDUSessionResourceModifyRequestTransfer, &transfer);
+    require(bytes.length() > 0, "modify transfer encoding failed");
+
+    auto pdu = makePdu<ASN_NGAP_PDUSessionResourceModifyRequest>();
+    addIds(*pdu);
+    addIe<ASN_NGAP_PDUSessionResourceModifyListModReq_t>(*pdu, asn_DEF_ASN_NGAP_PDUSessionResourceModifyListModReq,
+        ASN_NGAP_ProtocolIE_ID_id_PDUSessionResourceModifyListModReq, ASN_NGAP_Criticality_reject, [&](auto &list) {
+            auto *item = asn::New<ASN_NGAP_PDUSessionResourceModifyItemModReq>();
+            item->pDUSessionID = psi;
+            item->nAS_PDU = asn::NewFor(item->nAS_PDU);
+            asn::SetOctetString(*item->nAS_PDU, nas);
+            asn::SetOctetString(item->pDUSessionResourceModifyRequestTransfer, bytes);
+            asn::SequenceAdd(list, item);
+        });
+    modifying = true;
+    send(pdu, ueStream);
+}
+
+void N2::receiveSessionModify(int psi, int qfi, bool failure) const
+{
+    auto response = outcome(26);
+    modifying = false;
+    auto &msg = response->choice.successfulOutcome->value.choice.PDUSessionResourceModifyResponse;
+    checkIds(msg);
+    const auto *success = asn::ngap::GetProtocolIe(&msg, ASN_NGAP_ProtocolIE_ID_id_PDUSessionResourceModifyListModRes);
+    const auto *failed = asn::ngap::GetProtocolIe(&msg, ASN_NGAP_ProtocolIE_ID_id_PDUSessionResourceFailedToModifyListModRes);
+    if (failure)
+    {
+        require(!success && failed && failed->PDUSessionResourceFailedToModifyListModRes.list.count == 1 &&
+                failed->PDUSessionResourceFailedToModifyListModRes.list.array[0]->pDUSessionID == psi,
+                "NGAP refused modification without the expected per-PSI failure");
+        return;
+    }
+    require(!failed && success && success->PDUSessionResourceModifyListModRes.list.count == 1,
+            "NGAP did not confirm exactly one session modification");
+    auto *item = success->PDUSessionResourceModifyListModRes.list.array[0];
+    require(item->pDUSessionID == psi, "NGAP modify response differs in PSI");
+    auto transfer = asn::WrapUnique(codec::Decode<ASN_NGAP_PDUSessionResourceModifyResponseTransfer>(
+        asn_DEF_ASN_NGAP_PDUSessionResourceModifyResponseTransfer, item->pDUSessionResourceModifyResponseTransfer),
+        asn_DEF_ASN_NGAP_PDUSessionResourceModifyResponseTransfer);
+    require(transfer && !transfer->dL_NGU_UP_TNLInformation && !transfer->uL_NGU_UP_TNLInformation,
+            "NGAP modify response invented a transport change");
+    const auto *flows = transfer->qosFlowAddOrModifyResponseList;
+    require(qfi ? flows && flows->list.count == 1 && flows->list.array[0]->qosFlowIdentifier == qfi : !flows,
+            "NGAP modify response did not confirm the expected QFI");
 }
 
 void N2::paging() const
@@ -510,6 +605,105 @@ class NasPeer
         return teid;
     }
 
+    void modifyFlow(char operation, bool dual)
+    {
+        const int qfi = operation == 'b' || operation == 't' || operation == 'c' ? 18 : 17;
+        nas::PduSessionModificationCommand command;
+        command.pduSessionId = 1;
+        command.pti = 0;
+        auto wire = OctetString::FromHex("02000140");
+        if (operation != 'd')
+        {
+            // TS 24.501 §9.11.4.13 vectors. QRI 2, precedence 10, IPv4/IPv6
+            // destination, UDP protocol and the independent remote port 42009.
+            auto filters = OctetString::FromHex("210e100a460109ffffffff301150a419");
+            if (operation == 'm')
+                filters.data()[6] = 10;
+            if (dual)
+            {
+                auto v6 = OctetString::FromHex("22172120010db804000001000000000000000980301150a419");
+                if (operation == 'm')
+                    v6.data()[18] = 10;
+                filters.append(v6);
+            }
+            if (operation == 'b')
+                filters.data()[2] = 0xfe;
+            wire = OctetString::FromOctet(static_cast<uint8_t>(2));
+            wire.appendOctet2(static_cast<uint16_t>(filters.length() + 3));
+            wire.appendOctet((operation == 'm' ? 0x80 : 0x20) | (dual ? 2 : 1));
+            wire.append(filters);
+            wire.appendOctet(10);
+            wire.appendOctet(qfi);
+        }
+        command.authorizedQoSRules.emplace(std::move(wire));
+        const auto op = operation == 'd' ? nas::EQoSOperationCode::DELETE_EXISTING :
+            operation == 'm' ? nas::EQoSOperationCode::MODIFY_EXISTING : nas::EQoSOperationCode::CREATE_NEW;
+        std::vector<std::unique_ptr<nas::VQoSFlowParameter>> params;
+        if (operation != 'd')
+            params.push_back(std::make_unique<nas::VQoSFlowParameter>(1, OctetString::FromOctet(operation == 'm' ? 7 : 9)));
+        const int count = static_cast<int>(params.size());
+        command.authorizedQoSFlowDescriptions.emplace();
+        command.authorizedQoSFlowDescriptions->list.emplace_back(qfi, op, count, count != 0, std::move(params));
+
+        if (operation == 'x' || operation == 'u' || operation == 'g')
+        {
+            // Valid opaque non-empty NAS placeholder stays at the gNB.
+            const auto rejected = operation == 'u' ? 15 : 1;
+            n2.sendSessionModify(rejected, qfi, false, operation == 'g' ? 1 : 9, OctetString::FromHex("7e02"), operation == 'x');
+            n2.receiveSessionModify(rejected, 0, true);
+            std::cout << "NR-QOS-REJECTED " << operation << std::endl;
+            return;
+        }
+        if (operation == 'p')
+        {
+            command.pti = 1;
+            n2.downlink(wrapSm(command));
+            auto transport = protectedUplink<nas::UlNasTransport>();
+            auto status = expectNas<nas::FiveGSmStatus>(transport->payloadContainer.data);
+            require(status->pduSessionId == 1 && status->pti == 1 && status->smCause.value == nas::ESmCause::PTI_MISMATCH,
+                    "NAS accepted an uncorrelated non-zero modification PTI");
+            std::cout << "NR-QOS-REJECTED p" << std::endl;
+            return;
+        }
+        n2.sendSessionModify(1, qfi, operation == 'd', operation == 'm' ? 7 : 9, wrapSm(command));
+        if (operation == 'c')
+        {
+            const auto deadline = std::chrono::steady_clock::now() + 1s;
+            while (!std::filesystem::exists("qos-transaction.observed"))
+            {
+                require(std::chrono::steady_clock::now() < deadline, "pending modification was not observed");
+                std::this_thread::sleep_for(5ms);
+            }
+            nas::PduSessionReleaseCommand release;
+            release.pduSessionId = 1;
+            release.pti = 0;
+            release.smCause.value = nas::ESmCause::REGULAR_DEACTIVATION;
+            n2.sendSessionRelease(1, wrapSm(release));
+        }
+        const bool failure = operation == 'b' || operation == 'c' || operation == 't';
+        n2.receiveSessionModify(1, operation == 'd' ? 0 : qfi, failure);
+        auto transport = protectedUplink<nas::UlNasTransport>();
+        if (operation == 'b')
+        {
+            auto reject = expectNas<nas::PduSessionModificationCommandReject>(transport->payloadContainer.data);
+            require(reject->pduSessionId == 1 && reject->pti == 0, "NAS modification rejection PSI/PTI differs");
+            std::cout << "NR-QOS-REJECTED " << operation << std::endl;
+        }
+        else
+        {
+            auto complete = expectNas<nas::PduSessionModificationComplete>(transport->payloadContainer.data);
+            require(complete->pduSessionId == 1 && complete->pti == 0, "NAS modification completion PSI/PTI differs");
+            if (operation == 'c')
+            {
+                auto release = protectedUplink<nas::UlNasTransport>();
+                auto done = expectNas<nas::PduSessionReleaseComplete>(release->payloadContainer.data);
+                require(done->pduSessionId == 1, "release while pending acknowledged the wrong session");
+                n2.receiveSessionRelease(1);
+            }
+            std::cout << (failure ? "NR-QOS-REJECTED " : "NR-QOS-MODIFIED ") << operation << std::endl;
+        }
+    }
+
     void release(int psi, bool full)
     {
         nas::PduSessionReleaseCommand command;
@@ -611,6 +805,31 @@ int main(int argc, char **argv)
         if (ipFixture())
         {
             require(full, "IPv6 fixture requires profile 2");
+            if (std::strncmp(dataScenario, "qos-", 4) == 0)
+            {
+                const bool dual = std::strcmp(dataScenario, "qos-ipv4v6") == 0;
+                const int type = dual ? 3 : 1;
+                auto address = OctetString::FromHex(dual ? "00000000000012340a460102" : "0a460102");
+                nas.establish(1, nas.receiveEstablishment(1, "alpha", type), "alpha", address, true, {}, type);
+                nas.establish(2, nas.receiveEstablishment(2, "beta"), "beta", OctetString::FromHex("0a460202"), true);
+                std::string operations = "xugpamd";
+                operations += std::strcmp(dataScenario, "qos-wrong-transaction") == 0 ? 't' :
+                    std::strcmp(dataScenario, "qos-release-pending") == 0 ? 'c' : 'b';
+                for (char op : operations)
+                {
+                    require(readable(STDIN_FILENO, 15000) && std::cin.get() == op, "QoS experiment step not requested");
+                    nas.modifyFlow(op, dual);
+                }
+                if (operations.back() == 'c')
+                    nas.establish(1, nas.receiveEstablishment(1, "alpha"), "alpha", address, true);
+                require(readable(STDIN_FILENO, 10000) && std::cin.get() == 'r', "QoS experiment did not request release");
+                nas.release(1, true);
+                nas.release(2, true);
+                n2.releaseContext();
+                std::cout << "NR-UE-CONTEXT-RELEASE" << std::endl;
+                require(readable(STDIN_FILENO, 12000) && std::cin.get() == 'q', "QoS fixture cleanup acknowledgement missing");
+                return 0;
+            }
             const int type = std::strcmp(dataScenario, "ipv6") == 0 ? 2 : 3;
             const auto address = OctetString::FromHex(type == 2 ? "0000000000001234" : "00000000000012340a460102");
             const auto alpha = [&] {

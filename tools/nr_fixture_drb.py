@@ -23,6 +23,7 @@ class DataOracle:
         self.release_status_dropped = False
         self.parts = collections.defaultdict(dict)
         self.sealed = {}
+        self.end_markers = []
         self.bindings = {}
         self.old = None
         self.lost = None
@@ -156,9 +157,11 @@ class DataOracle:
         cipher = algorithm_key(root, 5)
         integrity = algorithm_key(root, 6)
         packets = {}
+        self.end_markers.clear()
         for (direction, drb, sn), wire in sorted(self.sealed.items()):
             header, encrypted = wire[:3], wire[3:]
-            if len(encrypted) < 24 or int.from_bytes(header[:2], "big") != (0x8000 | sn):
+            end_marker = direction == 0 and len(encrypted) == 4 and 0 < header[2] < 64
+            if (len(encrypted) < 24 and not end_marker) or int.from_bytes(header[:2], "big") != (0x8000 | sn):
                 raise RuntimeError("unexpected DRB12 header or COUNT")
             prefix = sn.to_bytes(4, "big") + bytes([((drb - 1) << 3) | (direction << 2)]) + bytes(3)
             plain = openssl(("enc", "-aes-128-ctr", "-K", cipher.hex(), "-iv", (prefix + bytes(8)).hex()), encrypted)
@@ -167,6 +170,10 @@ class DataOracle:
             if plain == encrypted or not hmac.compare_digest(bytes.fromhex(mac.decode())[:4], plain[-4:]):
                 raise RuntimeError(f"independent DRB protection failed for direction={direction} DRB={drb} COUNT={sn}")
             qfi = header[2] & 63
+            if end_marker:
+                self.end_markers.append((drb, sn, qfi))
+                self.record("verified-sdap-end-marker", direction, drb, sn, qfi, wire.hex())
+                continue
             if header[2] != qfi | (0x80 if direction == 0 else 0):
                 raise RuntimeError("SDAP data header used unsupported markings")
             packets[direction, drb, sn] = qfi, plain[:-4]

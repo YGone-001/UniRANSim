@@ -68,6 +68,10 @@ jobs:
             sudo python3 tools/nr-deterministic-integration.py cmake-build-asan "nr-${family}-asan" \
               --full-bearer --scenario "$family" --repeat 1
           done
+          for profile in qos-ipv4 qos-ipv4v6 qos-wrong-transaction qos-release-pending; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-asan "nr-qos-asan/$profile" \
+              --full-bearer --scenario "$profile" --repeat 1
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -100,6 +104,16 @@ jobs:
           for family in ipv6 ipv4v6; do
             sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-${family}-coverage" \
               --full-bearer --scenario "$family" --repeat 3
+          done
+          set -o pipefail
+          for profile in qos-ipv4 qos-ipv4v6; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-qos-coverage/$profile" \
+              --full-bearer --scenario "$profile" --repeat 3 | tee "$profile.log"
+            test "$(grep -c "^UNIRANSIM-NR-QOS-MODIFICATION-COMPLETE $profile$" "$profile.log")" = 3
+          done
+          for profile in qos-wrong-transaction qos-release-pending; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-qos-coverage/$profile" \
+              --full-bearer --scenario "$profile" --repeat 1
           done
           for scenario in drb-loss drb-tamper drb-pressure drb-timeout drb-transaction drb-profile-mismatch drb-release-config drb-nas-qfi drb-invalid-lcid drb-unsupported-pdcp drb-unsupported-rlc; do
             sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-drb-faults/$scenario" \
@@ -368,6 +382,14 @@ jobs:
             sudo python3 tools/lte-dual-stack-integration.py cmake-build-d7 "lte-${family}-evidence" \
               --scenario "$family" --repeat 3 | tee "lte-${family}.log"
             test "$(grep -c "^UNIRANSIM-LTE-DUAL-STACK-COMPLETE $family$" "lte-${family}.log")" = 3
+          done
+      - name: Run isolated LTE bearer modification acceptance
+        run: |
+          set -o pipefail
+          for family in ipv4 ipv4v6; do
+            sudo python3 tools/lte-dual-stack-integration.py cmake-build-d7 "lte-modify-$family" \
+              --modify --scenario "$family" --repeat 3 | tee "lte-modify-$family.log"
+            test "$(grep -c "^UNIRANSIM-LTE-MODIFICATION-COMPLETE $family$" "lte-modify-$family.log")" = 3
           done
       - name: Upload evidence
         if: always()

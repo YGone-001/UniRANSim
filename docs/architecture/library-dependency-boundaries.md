@@ -31,7 +31,7 @@ monolithic `common-lib`.
 | `nr-rlc` | `src/lib/rlc/*.{hpp,cpp}` | `utils` |
 | `nr-security` | `src/nr/common/security/*.{hpp,cpp}` | `PRIVATE common-crypto` |
 | `nr-pdcp` | `src/nr/common/pdcp/*.{hpp,cpp}` | `PUBLIC nr-security` |
-| `nr-sdap` | `src/nr/common/sdap/*.{hpp,cpp}` | `PUBLIC utils` |
+| `nr-sdap` | `src/nr/common/sdap/*.{hpp,cpp}` | `PUBLIC utils ip-platform` |
 | `nr-bearer` | `src/nr/common/bearer/*.{hpp,cpp}` | `PUBLIC nr-pdcp nr-rlc nr-rls nr-rrc nr-sdap`, `PRIVATE common-crypto` |
 | `gnb` | `src/nr/gnb/` | `utils`, `common-app`, `common-asn-utils`, `common-sctp`, `common-udp`, `nr-app`, `nr-nas`, `nr-ngap`, `nr-rrc`, `nr-rls`, `asn-ngap`, `asn-rrc` |
 | `ue` | `src/nr/ue/` | `utils`, `common-app`, `common-asn-utils`, `common-crypto`, `common-udp`, `nr-app`, `nr-nas`, `nr-rrc`, `nr-rls`, `asn-rrc`, `tun-platform` |

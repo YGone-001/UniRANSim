@@ -15,6 +15,7 @@ struct DataConfig
     std::vector<uint8_t> release;
     std::vector<OctetString> nas;
     std::vector<uint8_t> releaseChannels;
+    std::optional<FlowUpdate> flowUpdate{};
 };
 
 OctetString EncodeDataConfig(const DataConfig &config);

@@ -1,4 +1,4 @@
-# NR SDAP default-flow engine
+# NR SDAP session and flow mapping
 
 The opt-in full bearer-aware profile uses one default SDAP flow per IPv4 PDU
 session. RRC owns the mapping of PSI, QFI, DRB and LCID. The UE NAS task reads
@@ -15,11 +15,11 @@ delivering the payload. Reflective QoS and SDAP control PDUs are outside
 this profile.
 
 The [TS 24.501](https://www.3gpp.org/dynareport/24501.htm) §9.11.4.13 parser
-accepts one create-default rule with explicit QFI and either zero packet
-filters or one bidirectional match-all filter. Additional rules, filters,
-flow flags and mismatched authorized flow descriptions are refused. Each
-session's TUN provides the packet-to-session choice. The implementation
-does not classify a packet among multiple QoS flows.
+accepts one create-default rule at setup with explicit QFI and either zero
+packet filters or one bidirectional match-all filter. The runtime can admit one
+additional non-GBR flow on the same DRB. Each TUN selects its owning session.
+The [QoS rule profile](nr-qos-flow-management.md) applies the authorized
+packet filters and runtime mapping. Unsupported flow flags remain refused.
 
 `test/nr/bearer/drb.cpp` exercises independent header and rule vectors.
 The production relay checks the clear SDAP byte against authenticated radio

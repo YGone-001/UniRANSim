@@ -8,14 +8,13 @@ outer topology in the deterministic profiles.
 | RAT | Session request | Radio user plane | Routing ownership |
 | --- | --- | --- | --- |
 | LTE | UE YAML `pdnType: IPv6` or `pdnType: IPv4v6` with both nodes on simulated Uu | DRB12 PDCP and RLC AM | Default EPS bearer owns the PDN address. Dedicated EPS bearers use the linked default's address and the retained directional TFT. The eNB checks the active EBI, access and S1-U peer/TEID. |
-| NR | UE YAML session `type: IPv6` or `type: IPv4v6`, or the same type in `nr-cli ps-establish`. Set `rlsFullBearer: true` on both nodes. | SDAP, NEA2/NIA2 DRB12 PDCP and RLC AM12 | Each PSI owns its TUN, one DRB, a default non-GBR QFI, generation and N3 tunnel pair. The gNB checks the network-selected type, TEID, peer and QFI. The UE checks the negotiated addresses on the matching session. |
+| NR | UE YAML session `type: IPv6` or `type: IPv4v6`, or the same type in `nr-cli ps-establish`. Set `rlsFullBearer: true` on both nodes. | SDAP, NEA2/NIA2 DRB12 PDCP and RLC AM12 | Each PSI owns its TUN, one DRB, a default plus at most one added non-GBR QFI, generation and N3 tunnel pair. The gNB checks the network-selected type, TEID, peer and QFI. The UE checks the negotiated addresses on the matching session. |
 
 LTE legacy raw radio and NR RLS profiles 0 and 1 keep their IPv4 data path.
 Neither protected bearer adds an address-family bit to PDCP or changes its
 protection inputs. NR keeps the SDAP octet clear and integrity-covered. LTE
 retains the existing EEA user-plane ciphering and the LTE DRB integrity
-boundary. IPv6 outer transport, Ethernet PDU sessions and general multi-QFI
-classification are outside this profile.
+boundary. IPv6 outer transport, Ethernet PDU sessions and general multi-DRB QoS classification are outside this profile.
 
 ## Session address and readiness
 

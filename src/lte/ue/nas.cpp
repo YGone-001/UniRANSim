@@ -884,7 +884,7 @@ void ApplyBearerModification(EpsBearerConfiguration &bearer, const ModifyEpsBear
     }
     if (request.tft)
     {
-        // Only dedicated TFTs are supported by this one-PDN IPv4 model.
+        // Only dedicated TFTs are supported by this single-PDN profile.
         if (candidate.linkedEbi == 0)
             throw EsmError(41, "Default-bearer TFT modification unsupported");
         try

@@ -20,7 +20,7 @@ TxResult Tx::submit(const uint8_t *sdu, size_t size)
     if (hasPending())
         return TxResult::Busy;
     const auto sdap = ClearSdapBytes(m_sdap);
-    if (!sdu || size <= sdap || size > MaxSduSize)
+    if (!detail::ValidPayloadExtent(sdu, size, m_sdap, m_security))
         return TxResult::Invalid;
     if (m_next == CountLimit)
         return TxResult::Exhausted;

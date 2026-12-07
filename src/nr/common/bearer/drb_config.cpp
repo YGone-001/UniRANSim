@@ -32,13 +32,16 @@ void Set(T *&field, long value)
 
 bool Supports(const DataConfig &config)
 {
+    if (config.flowUpdate)
+        return config.tid >= 0 && config.tid <= 3 && config.flowUpdate->valid() && config.add.empty() &&
+               config.release.empty() && config.releaseChannels.empty() && config.nas.size() == 1;
     if (config.releaseChannels.size() != config.release.size() || config.tid < 0 || config.tid > 3 ||
         config.add.empty() == config.release.empty() ||
         config.add.size() > 15 || config.release.size() > 15 || config.nas.size() > 15)
         return false;
     std::set<int> sessions, bearers, channels;
     for (const auto &m : config.add)
-        if (!m.valid() || !sessions.insert(m.session).second || !bearers.insert(m.bearer).second ||
+        if (!m.valid() || m.additionalFlow || !sessions.insert(m.session).second || !bearers.insert(m.bearer).second ||
             !channels.insert(m.channel).second)
             return false;
     for (auto channel : config.releaseChannels)
@@ -50,22 +53,36 @@ bool Supports(const DataConfig &config)
     return true;
 }
 
-ASN_RRC_DRB_ToAddMod *BuildRadio(sdap::Mapping map)
+ASN_RRC_DRB_ToAddMod *BuildSdap(FlowUpdate update)
 {
     auto *drb = asn::New<ASN_RRC_DRB_ToAddMod>();
-    drb->drb_Identity = map.bearer;
+    drb->drb_Identity = update.bearer;
     auto &association = drb->cnAssociation;
     association = asn::NewFor(association);
     association->present = ASN_RRC_DRB_ToAddMod__cnAssociation_PR_sdap_Config;
     auto &sdap = association->choice.sdap_Config;
     sdap = asn::NewFor(sdap);
-    sdap->pdu_Session = map.session;
+    sdap->pdu_Session = update.session;
     sdap->defaultDRB = true;
-    sdap->mappedQoS_FlowsToAdd = asn::NewFor(sdap->mappedQoS_FlowsToAdd);
     auto *qfi = asn::New<ASN_RRC_QFI_t>();
-    *qfi = map.flow;
-    asn::SequenceAdd(*sdap->mappedQoS_FlowsToAdd, qfi);
+    if (update.add)
+    {
+        *qfi = update.add;
+        sdap->mappedQoS_FlowsToAdd = asn::NewFor(sdap->mappedQoS_FlowsToAdd);
+        asn::SequenceAdd(*sdap->mappedQoS_FlowsToAdd, qfi);
+    }
+    else
+    {
+        *qfi = update.release;
+        sdap->mappedQoS_FlowsToRelease = asn::NewFor(sdap->mappedQoS_FlowsToRelease);
+        asn::SequenceAdd(*sdap->mappedQoS_FlowsToRelease, qfi);
+    }
+    return drb;
+}
 
+ASN_RRC_DRB_ToAddMod *BuildRadio(sdap::Mapping map)
+{
+    auto *drb = BuildSdap({map.session, map.bearer, map.flow, 0});
     auto &pdcp = drb->pdcp_Config;
     pdcp = asn::NewFor(pdcp);
     pdcp->drb = asn::NewFor(pdcp->drb);
@@ -174,7 +191,12 @@ OctetString EncodeDataConfig(const DataConfig &config)
     auto &radio = ies->radioBearerConfig;
     radio = asn::NewFor(radio);
     auto group = asn::WrapUnique(asn::New<ASN_RRC_CellGroupConfig>(), asn_DEF_ASN_RRC_CellGroupConfig);
-    if (!config.add.empty())
+    if (config.flowUpdate)
+    {
+        radio->drb_ToAddModList = asn::NewFor(radio->drb_ToAddModList);
+        asn::SequenceAdd(*radio->drb_ToAddModList, BuildSdap(*config.flowUpdate));
+    }
+    else if (!config.add.empty())
     {
         radio->drb_ToAddModList = asn::NewFor(radio->drb_ToAddModList);
         group->rlc_BearerToAddModList = asn::NewFor(group->rlc_BearerToAddModList);
@@ -201,12 +223,15 @@ OctetString EncodeDataConfig(const DataConfig &config)
             asn::SequenceAdd(*group->rlc_BearerToReleaseList, entry);
         }
     }
-    auto encoded = rrc::encode::EncodeS(asn_DEF_ASN_RRC_CellGroupConfig, group.get());
-    if (!encoded.length())
-        return {};
     ies->nonCriticalExtension = asn::NewFor(ies->nonCriticalExtension);
-    ies->nonCriticalExtension->masterCellGroup = asn::New<OCTET_STRING_t>();
-    asn::SetOctetString(*ies->nonCriticalExtension->masterCellGroup, encoded);
+    if (!config.flowUpdate)
+    {
+        auto encoded = rrc::encode::EncodeS(asn_DEF_ASN_RRC_CellGroupConfig, group.get());
+        if (!encoded.length())
+            return {};
+        ies->nonCriticalExtension->masterCellGroup = asn::New<OCTET_STRING_t>();
+        asn::SetOctetString(*ies->nonCriticalExtension->masterCellGroup, encoded);
+    }
 
     if (!config.nas.empty())
     {
@@ -248,7 +273,26 @@ std::optional<DataConfig> DecodeDataConfig(const ASN_RRC_RRCReconfiguration &msg
             result.nas.push_back(asn::GetOctetString(*list.array[i]));
     }
     if (!ext || !ext->masterCellGroup)
-        return std::nullopt;
+    {
+        if (!radio.drb_ToAddModList || radio.drb_ToAddModList->list.count != 1)
+            return std::nullopt;
+        const auto *drb = radio.drb_ToAddModList->list.array[0];
+        if (!drb || drb->pdcp_Config || drb->recoverPDCP || drb->reestablishPDCP || !drb->cnAssociation ||
+            drb->cnAssociation->present != ASN_RRC_DRB_ToAddMod__cnAssociation_PR_sdap_Config)
+            return std::nullopt;
+        const auto *config = drb->cnAssociation->choice.sdap_Config;
+        if (!config || !config->defaultDRB || config->sdap_HeaderUL || config->sdap_HeaderDL)
+            return std::nullopt;
+        const auto *add = config->mappedQoS_FlowsToAdd;
+        const auto *release = config->mappedQoS_FlowsToRelease;
+        if (static_cast<bool>(add) == static_cast<bool>(release) ||
+            (add && add->list.count != 1) || (release && release->list.count != 1))
+            return std::nullopt;
+        result.flowUpdate = FlowUpdate{static_cast<uint8_t>(config->pdu_Session), static_cast<uint8_t>(drb->drb_Identity),
+            static_cast<uint8_t>(add ? *add->list.array[0] : 0),
+            static_cast<uint8_t>(release ? *release->list.array[0] : 0)};
+        return Supports(result) ? std::optional<DataConfig>(std::move(result)) : std::nullopt;
+    }
     auto group = asn::WrapUnique(rrc::encode::Decode<ASN_RRC_CellGroupConfig>(
         asn_DEF_ASN_RRC_CellGroupConfig, *ext->masterCellGroup), asn_DEF_ASN_RRC_CellGroupConfig);
     if (!group || group->cellGroupId != 0 || group->mac_CellGroupConfig || group->physicalCellGroupConfig ||
