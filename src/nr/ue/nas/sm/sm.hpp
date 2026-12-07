@@ -76,7 +76,7 @@ class NasSm
                                   const std::optional<nas::IEGprsTimer3> &backoffTimer);
 
   private: /* Allocation */
-    int allocatePduSessionId(const SessionConfig &config);
+    int allocatePduSessionId();
     int allocateProcedureTransactionId();
     void freeProcedureTransactionId(int pti);
     void freePduSessionId(int psi);

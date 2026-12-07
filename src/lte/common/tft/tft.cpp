@@ -70,8 +70,8 @@ PacketFilter DecodeFilter(const uint8_t *data, size_t size, size_t &offset)
         switch (type)
         {
         case ComponentIpv4RemoteAddress: {
-            if (filter.hasRemoteAddress)
-                throw TftError("Duplicate IPv4 remote component", 45);
+            if (filter.hasRemoteAddress || filter.remoteIpv6 || filter.localIpv6)
+                throw TftError("Conflicting remote address component", 45);
             RequireBytes(offset, 8, end, "IPv4 remote address");
             std::copy(data + offset, data + offset + 4, filter.remoteAddress.begin());
             std::copy(data + offset + 4, data + offset + 8, filter.remoteMask.begin());
@@ -80,13 +80,34 @@ PacketFilter DecodeFilter(const uint8_t *data, size_t size, size_t &offset)
             break;
         }
         case ComponentIpv4LocalAddress: {
-            if (filter.hasLocalAddress)
-                throw TftError("Duplicate IPv4 local component", 45);
+            if (filter.hasLocalAddress || filter.localIpv6 || filter.remoteIpv6)
+                throw TftError("Conflicting local address component", 45);
             RequireBytes(offset, 8, end, "IPv4 local address");
             std::copy(data + offset, data + offset + 4, filter.localAddress.begin());
             std::copy(data + offset + 4, data + offset + 8, filter.localMask.begin());
             filter.hasLocalAddress = true;
             offset += 8;
+            break;
+        }
+        case ComponentIpv6RemoteMask:
+        case ComponentIpv6RemotePrefix:
+        case ComponentIpv6LocalPrefix: {
+            auto &target = type == ComponentIpv6LocalPrefix ? filter.localIpv6 : filter.remoteIpv6;
+            if (target || filter.hasRemoteAddress || filter.hasLocalAddress)
+                throw TftError("Conflicting IPv6 address component", 45);
+            const size_t length = type == ComponentIpv6RemoteMask ? 32 : 17;
+            RequireBytes(offset, length, end, "IPv6 packet filter address");
+            auto &component = target.emplace();
+            std::copy_n(data + offset, 16, component.address.begin());
+            if (type == ComponentIpv6RemoteMask)
+                std::copy_n(data + offset + 16, 16, component.mask.begin());
+            else
+            {
+                component.prefixLength = data[offset + 16];
+                if (*component.prefixLength > 128)
+                    throw TftError("Invalid IPv6 packet filter prefix", 45);
+            }
+            offset += length;
             break;
         }
         case ComponentProtocolOrNextHeader: {
@@ -151,15 +172,23 @@ PacketFilter DecodeFilter(const uint8_t *data, size_t size, size_t &offset)
     return filter;
 }
 
-bool AddressMatches(const std::array<uint8_t, 4> &address, const std::array<uint8_t, 4> &filterAddress,
-                    const std::array<uint8_t, 4> &mask)
+template <size_t N> bool AddressMatches(const std::array<uint8_t, N> &address,
+                                        const std::array<uint8_t, N> &filterAddress,
+                                        const std::array<uint8_t, N> &mask)
 {
-    for (size_t i = 0; i < 4; ++i)
+    for (size_t i = 0; i < N; ++i)
     {
         if ((address[i] & mask[i]) != (filterAddress[i] & mask[i]))
             return false;
     }
     return true;
+}
+
+bool Ipv6Matches(const platform::ip::Address &address, const Ipv6FilterAddress &filter)
+{
+    if (filter.prefixLength)
+        return platform::ip::MatchesPrefix(address, filter.address, *filter.prefixLength);
+    return AddressMatches(address, filter.address, filter.mask);
 }
 
 bool PortMatches(uint16_t port, uint16_t low, uint16_t high)
@@ -281,6 +310,26 @@ std::vector<uint8_t> Encode(const TrafficFlowTemplate &tft)
             components.insert(components.end(), filter.localAddress.begin(), filter.localAddress.end());
             components.insert(components.end(), filter.localMask.begin(), filter.localMask.end());
         }
+        if (filter.localIpv6 || filter.remoteIpv6)
+        {
+            if (filter.hasLocalAddress || filter.hasRemoteAddress)
+                throw TftError("A filter cannot mix IPv4 and IPv6 addresses");
+            auto append = [&components](const Ipv6FilterAddress &value, uint8_t prefixType) {
+                if ((value.prefixLength && *value.prefixLength > 128) ||
+                    (!value.prefixLength && prefixType == ComponentIpv6LocalPrefix))
+                    throw TftError("Invalid IPv6 packet filter prefix");
+                components.push_back(value.prefixLength ? prefixType : ComponentIpv6RemoteMask);
+                components.insert(components.end(), value.address.begin(), value.address.end());
+                if (value.prefixLength)
+                    components.push_back(*value.prefixLength);
+                else
+                    components.insert(components.end(), value.mask.begin(), value.mask.end());
+            };
+            if (filter.remoteIpv6)
+                append(*filter.remoteIpv6, ComponentIpv6RemotePrefix);
+            if (filter.localIpv6)
+                append(*filter.localIpv6, ComponentIpv6LocalPrefix);
+        }
         if (filter.hasLocalPort)
         {
             if (filter.localPortLow == filter.localPortHigh)
@@ -335,17 +384,22 @@ const PacketFilter *Classify(const std::vector<PacketFilter> &filters, const uin
     if (filters.empty())
         return nullptr;
 
-    const auto info = ip::Validate(ipPacket, size);
+    const auto parsed = platform::ip::Parse(ipPacket, size, ip::MaximumPacketSize);
+    if (!parsed)
+        throw ip::ValidationError("Malformed packet in TFT classification");
+    const auto &info = *parsed;
+    if (info.family == platform::ip::Family::IPv6 && info.fragmented)
+        throw ip::ValidationError("Fragmented IPv6 cannot be classified by the LTE TFT profile");
 
     uint16_t sourcePort = 0;
     uint16_t destinationPort = 0;
     bool havePorts = false;
     if (!info.fragmented && (info.protocol == 6U || info.protocol == 17U))
     {
-        if (info.headerLength + 4U <= size)
+        if (info.transportOffset + 4U <= size)
         {
-            sourcePort = ReadUint16(ipPacket + info.headerLength);
-            destinationPort = ReadUint16(ipPacket + info.headerLength + 2U);
+            sourcePort = ReadUint16(ipPacket + info.transportOffset);
+            destinationPort = ReadUint16(ipPacket + info.transportOffset + 2U);
             havePorts = true;
         }
     }
@@ -361,11 +415,18 @@ const PacketFilter *Classify(const std::vector<PacketFilter> &filters, const uin
 
         const auto &localAddress = uplink ? info.source : info.destination;
         const auto &remoteAddress = uplink ? info.destination : info.source;
-        if (filter.hasLocalAddress && !IsWildcardAddress(filter.localAddress, filter.localMask) &&
-            !AddressMatches(localAddress, filter.localAddress, filter.localMask))
-            continue;
-        if (filter.hasRemoteAddress && !IsWildcardAddress(filter.remoteAddress, filter.remoteMask) &&
-            !AddressMatches(remoteAddress, filter.remoteAddress, filter.remoteMask))
+        if (info.family == platform::ip::Family::IPv4)
+        {
+            if (filter.localIpv6 || filter.remoteIpv6 ||
+                (filter.hasLocalAddress && !IsWildcardAddress(filter.localAddress, filter.localMask) &&
+                 !AddressMatches(platform::ip::AsIpv4(localAddress), filter.localAddress, filter.localMask)) ||
+                (filter.hasRemoteAddress && !IsWildcardAddress(filter.remoteAddress, filter.remoteMask) &&
+                 !AddressMatches(platform::ip::AsIpv4(remoteAddress), filter.remoteAddress, filter.remoteMask)))
+                continue;
+        }
+        else if (filter.hasLocalAddress || filter.hasRemoteAddress ||
+                 (filter.localIpv6 && !Ipv6Matches(localAddress, *filter.localIpv6)) ||
+                 (filter.remoteIpv6 && !Ipv6Matches(remoteAddress, *filter.remoteIpv6)))
             continue;
 
         if (filter.hasLocalPort)

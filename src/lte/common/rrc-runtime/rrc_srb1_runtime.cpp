@@ -662,7 +662,9 @@ void EnbSrb1Runtime::SendRrcRelease(uint32_t association)
         return;
     }
     Context &context = it->second;
-    if (context.state != RrcState::RRC_CONNECTED)
+    // A UE can already be gone after its NAS Detach Accept. The S1 release
+    // still completes, but no SDU can be submitted to a failed AM bearer.
+    if (context.state != RrcState::RRC_CONNECTED || context.bearer->State() != rlc::am::AmState::ACTIVE)
     {
         refusedRrc_++;
         return;

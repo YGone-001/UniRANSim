@@ -26,6 +26,8 @@
 // eNB cannot decrypt NAS, so it never invents that address.
 #pragma once
 
+#include <platform/ip/packet.hpp>
+
 #include "lte_am_bearer.hpp"
 #include "rrc_drb_config.hpp"
 #include "uu_transport.hpp"
@@ -70,6 +72,7 @@ struct DrbReady
     uint8_t ebi{};
     uint32_t generation{};
     std::array<uint8_t, 4> ipv4{};
+    std::optional<platform::ip::Iid> ipv6Iid{};
 };
 
 struct DrbCounters

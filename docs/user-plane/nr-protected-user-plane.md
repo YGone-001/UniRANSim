@@ -5,10 +5,12 @@ RLS profile 2. The default profile carries raw RRC and IPv4. The
 `rlsBearerAware: true` profile carries SRB0/SRB1 and protected signaling
 with raw IPv4. Profile 2 refuses raw RLS DATA in both directions.
 
-Uplink runs from the Linux IPv4 TUN through the active NAS binding,
+Uplink runs from the owning Linux TUN through the active NAS binding,
 SDAP, NEA2/NIA2 DRB12 PDCP, AM12 RLC, RLS and the gNB bearer owner to N3.
 Downlink starts with a GTP-U TEID lookup, checks the configured UPF
 endpoint and the exact downlink QFI container, and reverses the radio path.
+The [dual-stack profile](dual-rat-ipv6-user-plane.md) supports IPv6 and
+IPv4v6 inner packets over the existing IPv4 outer transport.
 The N3 uplink container uses the configured QFI and the session's SGW/UPF
 tunnel endpoint. UE and session AMBR buckets retain their one-second
 capacity in bytes, derived from NGAP bits per second.

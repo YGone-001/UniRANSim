@@ -476,3 +476,31 @@ TEST_CASE("platform/tun/config: the LTE path allocates a device without creating
     CHECK_NOTHROW(CleanupTun(name, {}, false));
     CHECK(host.commands.empty());
 }
+
+TEST_CASE("platform/tun/config: IPv6 link-local setup and RA policy stay on the owned TUN")
+{
+    FakeHost host;
+    host.AddNamespace(kOwned, 4242);
+    RecordNamespace(kOwned, NamespaceOwnership::CreatedHere, IdentityOf(4242));
+    const platform::ip::Iid iid{0, 0, 0, 0, 0, 0, 0x12, 0x34};
+
+    CHECK_THROWS_AS(platform::tun::ConfigureIpv6(kDevice, iid, 1200, kOwned, true, true), LibError);
+    CHECK_THROWS_AS(platform::tun::ConfigureIpv6(kDevice, {}, 1400, kOwned, true, true), LibError);
+    CHECK(host.commands.empty());
+
+    platform::tun::ConfigureIpv6(kDevice, iid, 1400, kOwned, true, true);
+    REQUIRE(host.commands.size() == 4);
+    for (const auto &command : host.commands)
+    {
+        REQUIRE(command.size() >= 6);
+        CHECK(std::vector<std::string>{command.begin(), command.begin() + 4} ==
+              CommandArgs{"ip", "netns", "exec", kOwned});
+    }
+    CHECK(Contains(host.commands[1], "net/ipv6/conf/" + kDevice + "/accept_ra=2"));
+    CHECK(Contains(host.commands[2], "fe80::1234/64"));
+    host.commands.clear();
+
+    host.AddNamespace(kOwned, 8080);
+    CHECK_THROWS_AS(platform::tun::ConfigureIpv6(kDevice, iid, 1400, kOwned, true, false), LibError);
+    CHECK(host.commands.empty());
+}

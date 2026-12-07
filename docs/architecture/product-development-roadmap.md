@@ -16,8 +16,8 @@ identifiers:
 | Priority | Gap | Classification | Cause / Ownership |
 |---|---|---|---|
 | **P1** | NR RLC, NR PDCP and NR AS security foundations are `DETERMINISTICALLY_VERIFIED`. SRB integration, initial RRC AS activation and the full bearer-aware single-default-flow DRB are `MULTIPROCESS_VERIFIED`. Multi-flow QoS and mobility remain open | Bounded profile | UniRANSim NR |
-| **P1** | IPv6 / IPv4v6 user-plane unimplemented across LTE and NR (YAML fields dormant) | Missing product functionality | UniRANSim LTE + NR |
-| **P1** | LTE `ModifyEpsBearerContextRequest` not wired into `src/lte/ue/app.cpp`; live S1 HO & live AS SMC incomplete | Incomplete procedure / runtime gap | UniRANSim LTE / Missing auth |
+| **P1** | IPv6 and IPv4v6 are multiprocess verified on LTE Uu and NR profile 2. Real-core IPv6, IPv6 mobility and IPv6 outer transport remain open | Bounded implementation | UniRANSim LTE + NR |
+| **P1** | LTE bearer modification uses production NAS and S1AP dispatch. Broader modification qualification, live S1 handover and live AS Security Mode remain open | Incomplete procedure / runtime gap | UniRANSim LTE / Missing auth |
 | **P1** | NR NGAP missing PDU Session Modify / N2 HO / Path Switch; NR RRC lacks mobility and advanced DRB reconfiguration | Incomplete protocol procedure | UniRANSim NR |
 | **P1** | Real full bearer-aware single-session and same-DNN dual-session IPv4 are verified with required UP policy. Broader core policy and distinct-DNN coverage remain open. | Bounded interoperability | UniRANSim NR / External core |
 | **P2** | QoS rate enforcement (LTE GBR/MBR/UE-AMBR, NR multi-QFI QoS rules) absent | Standards compliance limitation | UniRANSim LTE + NR |
@@ -44,12 +44,13 @@ covers legacy, SRB-aware and full bearer-aware profiles. Paging-triggered servic
 The deterministic engine verifies the supported TM, UM and AM profiles against
 TS 38.322 vectors and controlled two-endpoint scenarios. The
 [bearer contract](../protocols/nr-rlc-bearer-integration-contract.md) defines
-admission, grants, timers, ownership and generation fencing for future
-integration. Production NR continues to use the existing UDP RLS data path.
+admission, grants, timers, ownership and generation fencing. Profiles 1 and 2
+use RLC for production signaling over UDP RLS. Profile 2 also carries
+SDAP/PDCP/AM12 data bearers. Profiles 0 and 1 retain raw IPv4 user data.
 
-### Package 2 (P1): LTE Bearer Modification Runtime & Interoperability Hardening
+### LTE bearer modification and interoperability
 
-- **Scope**: Wire `ModifyEpsBearerContextRequest` (`src/lte/ue/nas.cpp`) and `ErabModifyRequest` (`src/lte/enb/codec.cpp`) into production UE/eNB loops; separately prepare live AS SMC over Uu and live S1 handover prerequisites behind explicit authorization.
+- The production UE processes `ModifyEpsBearerContextRequest` and the production eNB handles E-RAB Modify. The deterministic suite covers the bounded profile. Real-core AS Security Mode and S1 handover have separate prerequisites.
 - **Dependencies**: Deterministic bearer-modify work needs no live EPC; live AS SMC and live S1 handover require separate Open5GS authorization.
 - **Evidence available**: LTE has historical real-EPC attach and user-plane acceptance plus deterministic regression coverage.
 
@@ -61,7 +62,7 @@ independent vectors and verified [PDCP/RLC composition](../protocols/nr-pdcp-rlc
 
 [Production signaling](../protocols/nr-srb-runtime.md) uses SRB0/RLC TM,
 SRB1/PDCP12/AM12 and initial RRC AS activation in the opt-in simulated
-profile. The full bearer-aware profile adds [protected IPv4 and a
+profile. The full bearer-aware profile adds [protected IPv4, IPv6 and IPv4v6 with a
   single default SDAP flow](../user-plane/nr-protected-user-plane.md)
   through PDCP12 and RLC AM12.
 - **Deferred protocol work** includes status reporting, PDCP discard and
@@ -69,12 +70,14 @@ profile. The full bearer-aware profile adds [protected IPv4 and a
   Real full-profile data has affirmative UP Security Indication and data-plane
   evidence for the qualified IPv4 topology.
 
-### Package 4 (P1/P2): Dual-Stack IPv6 / IPv4v6 User Plane (LTE & NR)
+### LTE and NR dual-stack user plane
 
-- **Scope**: Extend `lte::ip::Validate`, `lte::tft`, `tun-platform` IPv6 address/route setup, LTE `app.cpp` / `S1uEndpoint`, and NR `NasSm` / `UeAppTask` / `GtpTask` to handle IPv6 and IPv4v6 sessions.
-- **Dependencies**: The NR production baseline and deterministic IPv6 peer tests. Medium-High complexity.
+[Production runtime](../user-plane/dual-rat-ipv6-user-plane.md) exercises
+IPv6 and IPv4v6 over IPv4 GTP-U in private namespaces with real TUNs and
+protected radio bearers. Real-core IPv6 and additional protocol profiles
+remain separate qualification work.
 
-### Package 5 (P2): Operational Observability, QoS Enforcement & Multi-RAT Control
+### Operational observability, QoS enforcement and multi-RAT control
 
 - **Scope**: Multi-QFI QoS-rule packet classification in NR, optional runtime control CLI parity for LTE (`lte-enb`/`lte-ue`), NR multi-UE (`nr-ue -n`) isolation tests.
 - **Dependencies** include the production baselines and the relevant bearer features.

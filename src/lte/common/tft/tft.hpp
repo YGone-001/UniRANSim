@@ -11,16 +11,17 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <platform/ip/packet.hpp>
 #include <stdexcept>
 #include <vector>
 
-// Traffic Flow Template handling for the supported IPv4 EPS bearer subset.
+// Traffic Flow Template handling for the supported IP EPS bearer subset.
 //
 // Wire format is TS 24.008 10.5.6.12 as applied by TS 24.301 9.9.4.11. The
 // component type identifiers and the packet filter header layout used here were
 // validated against a real Open5GS MME E-RAB Setup Request capture, not inferred
-// from names alone. Only IPv4 is supported, matching the LTE user plane of this
-// project.
+// from names alone. IPv6 address components follow TS 24.008.
 namespace lte::tft
 {
 
@@ -61,6 +62,9 @@ enum class OperationCode : uint8_t
 // Packet filter component type identifiers, TS 24.008 10.5.6.12.
 constexpr uint8_t ComponentIpv4RemoteAddress = 0x10;
 constexpr uint8_t ComponentIpv4LocalAddress = 0x11;
+constexpr uint8_t ComponentIpv6RemoteMask = 0x20;
+constexpr uint8_t ComponentIpv6RemotePrefix = 0x21;
+constexpr uint8_t ComponentIpv6LocalPrefix = 0x23;
 constexpr uint8_t ComponentProtocolOrNextHeader = 0x30;
 constexpr uint8_t ComponentSingleLocalPort = 0x40;
 constexpr uint8_t ComponentSingleRemotePort = 0x50;
@@ -69,6 +73,13 @@ constexpr uint8_t ComponentRemotePortRange = 0x51;
 
 // One decoded packet filter. A component that is absent never matches-tests
 // against a value; it simply does not constrain that packet dimension.
+struct Ipv6FilterAddress
+{
+    platform::ip::Address address{};
+    platform::ip::Address mask{};
+    std::optional<uint8_t> prefixLength;
+};
+
 struct PacketFilter
 {
     uint8_t identifier{};
@@ -85,6 +96,9 @@ struct PacketFilter
     bool hasLocalAddress{};
     std::array<uint8_t, 4> localAddress{};
     std::array<uint8_t, 4> localMask{};
+
+    std::optional<Ipv6FilterAddress> remoteIpv6{};
+    std::optional<Ipv6FilterAddress> localIpv6{};
 
     bool hasLocalPort{};
     uint16_t localPortLow{};
@@ -118,7 +132,7 @@ TrafficFlowTemplate Decode(const uint8_t *data, size_t size);
 // length. Used by fixtures and by the UE acceptance tests.
 std::vector<uint8_t> Encode(const TrafficFlowTemplate &tft);
 
-// Evaluates one IPv4 packet against a filter list. Filters are evaluated in
+// Evaluates one IP packet against a filter list. Filters are evaluated in
 // ascending precedence order; the first matching filter that applies to the
 // direction wins. Returns nullptr when no filter matches, which the caller maps
 // to the default bearer.

@@ -4,6 +4,7 @@ file(GLOB_RECURSE LTE_UE_HDR_FILES ue/*.hpp)
 file(GLOB_RECURSE LTE_UE_SRC_FILES ue/*.cpp)
 add_library(lte-user-plane-common common/user-plane/ip_packet.cpp common/user-plane/ip_packet.hpp)
 target_compile_options(lte-user-plane-common PRIVATE -Wall -Wextra -pedantic)
+target_link_libraries(lte-user-plane-common PUBLIC ip-platform)
 
 # PLMN identity representation and TBCD codec shared by LTE UE and eNB.
 add_library(lte-identity common/identity/plmn.cpp common/identity/plmn.hpp)

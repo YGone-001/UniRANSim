@@ -54,7 +54,8 @@ void NasSm::sendEstablishmentRequest(const SessionConfig &config)
     }
 
     /* Control the received config */
-    if (config.type != nas::EPduSessionType::IPV4)
+    if (!platform::ip::SessionFamilies(static_cast<unsigned>(config.type)) ||
+        (!m_base->config->rlsFullBearer && config.type != nas::EPduSessionType::IPV4))
     {
         m_logger->err("PDU session type [%s] is not supported", nas::utils::EnumToString(config.type));
         return;
@@ -72,7 +73,7 @@ void NasSm::sendEstablishmentRequest(const SessionConfig &config)
     }
 
     /* Allocate PSI */
-    int psi = allocatePduSessionId(config);
+    int psi = allocatePduSessionId();
     if (psi == 0)
         return;
 
@@ -87,7 +88,9 @@ void NasSm::sendEstablishmentRequest(const SessionConfig &config)
     /* Set relevant fields of the PS description */
     auto &ps = m_pduSessions[psi];
     ps->psState = EPsState::ACTIVE_PENDING;
+    ps->requestedType = config.type;
     ps->sessionType = config.type;
+    ps->address = {};
     ps->apn = config.apn;
     ps->sNssai = config.sNssai;
     ps->isEmergency = config.isEmergency;
@@ -115,7 +118,7 @@ void NasSm::sendEstablishmentRequest(const SessionConfig &config)
     req->pduSessionId = psi;
     req->integrityProtectionMaximumDataRate = MakeIntegrityMaxRate(m_base->config->integrityMaxRate);
     req->pduSessionType = nas::IEPduSessionType{};
-    req->pduSessionType->pduSessionType = nas::EPduSessionType::IPV4;
+    req->pduSessionType->pduSessionType = config.type;
     req->sscMode = nas::IESscMode{};
     req->sscMode->sscMode = nas::ESscMode::SSC_MODE_1;
     req->extendedProtocolConfigurationOptions = std::move(iePco);
@@ -147,13 +150,28 @@ void NasSm::receiveEstablishmentAccept(const nas::PduSessionEstablishmentAccept 
         return;
     }
 
+    const auto requested = platform::ip::SessionFamilies(static_cast<unsigned>(pduSession->requestedType));
+    const auto negotiated = platform::ip::SessionFamilies(
+        static_cast<unsigned>(msg.selectedPduSessionType.pduSessionType));
+    if (!requested || !negotiated || !platform::ip::AllowsNegotiated(*requested, *negotiated) ||
+        !msg.pduAddress || msg.pduAddress->sessionType != msg.selectedPduSessionType.pduSessionType)
+    {
+        m_logger->warn("NR NAS refused incompatible PDU session address type PSI=%d", msg.pduSessionId);
+        return;
+    }
+    const auto &wire = msg.pduAddress->pduAddressInformation;
+    const auto address = platform::ip::DecodeSessionAddress(*negotiated, wire.data(), wire.length());
+    if (!address)
+    {
+        m_logger->warn("NR NAS refused invalid PDU session address PSI=%d", msg.pduSessionId);
+        return;
+    }
+
     if (m_base->config->rlsFullBearer)
     {
         const auto proposal = m_drbProposals.find(msg.pduSessionId);
         const auto flow = sdap::DefaultQfi(msg.authorizedQoSRules.data);
         if (proposal == m_drbProposals.end() || !flow || *flow != proposal->second.map.flow ||
-            msg.selectedPduSessionType.pduSessionType != nas::EPduSessionType::IPV4 ||
-            !msg.pduAddress || msg.pduAddress->sessionType != nas::EPduSessionType::IPV4 || msg.pduAddress->pduAddressInformation.length() != 4 ||
             (msg.authorizedQoSFlowDescriptions &&
              (msg.authorizedQoSFlowDescriptions->list.size() != 1 ||
               msg.authorizedQoSFlowDescriptions->list.front().qfi != *flow)))
@@ -162,9 +180,11 @@ void NasSm::receiveEstablishmentAccept(const nas::PduSessionEstablishmentAccept 
             m_stagedAccepts.erase(msg.pduSessionId);
             return;
         }
-        m_stagedAccepts.emplace(msg.pduSessionId, nas::utils::DeepCopyMsg(msg));
+        if (m_stagedAccepts.emplace(msg.pduSessionId, nas::utils::DeepCopyMsg(msg)).second)
+            pduSession->address = *address;
         return;
     }
+    pduSession->address = *address;
     finishEstablishment(msg);
 }
 

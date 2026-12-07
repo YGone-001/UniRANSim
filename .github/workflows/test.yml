@@ -64,6 +64,10 @@ jobs:
           sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-integration-asan --repeat 1
           sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-srb-asan --bearer-aware --repeat 1
           sudo python3 tools/nr-deterministic-integration.py cmake-build-asan nr-drb-asan --full-bearer --repeat 1
+          for family in ipv6 ipv4v6; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-asan "nr-${family}-asan" \
+              --full-bearer --scenario "$family" --repeat 1
+          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -72,6 +76,8 @@ jobs:
             nr-integration-asan/
             nr-srb-asan/
             nr-drb-asan/
+            nr-ipv6-asan/
+            nr-ipv4v6-asan/
 
   coverage:
     name: Coverage
@@ -93,6 +99,10 @@ jobs:
           sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage nr-integration-coverage --repeat 3
           sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage nr-srb-coverage --bearer-aware --repeat 3
           sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage nr-drb-coverage --full-bearer --repeat 3
+          for family in ipv6 ipv4v6; do
+            sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-${family}-coverage" \
+              --full-bearer --scenario "$family" --repeat 3
+          done
           for scenario in drb-loss drb-tamper drb-pressure drb-timeout drb-transaction drb-profile-mismatch drb-release-config drb-nas-qfi drb-invalid-lcid drb-unsupported-pdcp drb-unsupported-rlc; do
             sudo python3 tools/nr-deterministic-integration.py cmake-build-coverage "nr-drb-faults/$scenario" \
               --full-bearer --scenario "$scenario" --repeat 1
@@ -110,6 +120,8 @@ jobs:
             nr-srb-coverage/
             nr-srb-faults/
             nr-drb-coverage/
+            nr-ipv6-coverage/
+            nr-ipv4v6-coverage/
             nr-drb-faults/
       - name: Report
         run: |
@@ -322,9 +334,9 @@ jobs:
         run: cmake -S . -B cmake-build-d7 -DCMAKE_BUILD_TYPE=Release
       - name: Build
         run: |
-          cmake --build cmake-build-d7 --target nr-tests lte-ue lte-uu-user-plane-peer lte-uu-sgw-peer \
+          cmake --build cmake-build-d7 --target nr-tests lte-ue lte-enb lte-uu-user-plane-peer lte-uu-sgw-peer \
             lte-uu-traffic-probe --parallel "$(nproc)"
-          for binary in nr-tests lte-ue lte-uu-user-plane-peer lte-uu-sgw-peer lte-uu-traffic-probe; do
+          for binary in nr-tests lte-ue lte-enb lte-uu-user-plane-peer lte-uu-sgw-peer lte-uu-traffic-probe; do
             test -x "cmake-build-d7/$binary"
           done
       - name: Verify the TUN device node
@@ -353,6 +365,14 @@ jobs:
             ! pgrep -af "cmake-build-d7/(lte-ue|lte-uu-user-plane-peer|lte-uu-sgw-peer)"
             ! ip netns list | grep -q "d7ran-"
           '
+      - name: Run isolated LTE IPv6 and IPv4v6 production acceptance
+        run: |
+          set -o pipefail
+          for family in ipv6 ipv4v6; do
+            sudo python3 tools/lte-dual-stack-integration.py cmake-build-d7 "lte-${family}-evidence" \
+              --scenario "$family" --repeat 3 | tee "lte-${family}.log"
+            test "$(grep -c "^UNIRANSIM-LTE-DUAL-STACK-COMPLETE $family$" "lte-${family}.log")" = 3
+          done
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -360,6 +380,10 @@ jobs:
           name: d7-user-plane-evidence
           path: |
             d7-user-plane.log
+            lte-ipv6.log
+            lte-ipv4v6.log
+            lte-ipv6-evidence/
+            lte-ipv4v6-evidence/
             reports/evidence/phase-18-f-b6-d7/
 
   privileged-tun:

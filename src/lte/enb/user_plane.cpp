@@ -133,6 +133,14 @@ void DefaultBearerContext::establish(const BearerParameters &parameters, bool re
 void DefaultBearerContext::activateUe(uint32_t ueId, uint8_t epsBearerIdentity,
                                       const std::array<uint8_t, 4> &ipv4Address)
 {
+    if (ipv4Address == platform::ip::Ipv4{})
+        throw BearerError("Assigned UE IPv4 address is zero");
+    activateSession(ueId, epsBearerIdentity, {ipv4Address, std::nullopt});
+}
+
+void DefaultBearerContext::activateSession(uint32_t ueId, uint8_t epsBearerIdentity,
+                                           const platform::ip::SessionAddress &address)
+{
     if (!m_established)
         throw BearerError("EPS bearer signaling is not established");
     if (m_ueReady)
@@ -141,9 +149,11 @@ void DefaultBearerContext::activateUe(uint32_t ueId, uint8_t epsBearerIdentity,
         throw BearerError("Bearer-ready UE identity does not match the S1 context");
     if (epsBearerIdentity != m_parameters.erabId)
         throw BearerError("EPS bearer identity does not match the E-RAB");
-    if (ipv4Address == std::array<uint8_t, 4>{})
-        throw BearerError("Assigned UE IPv4 address is zero");
-    m_ueIpv4 = ipv4Address;
+    if ((!address.ipv4 && !address.iid) || (address.ipv4 && *address.ipv4 == platform::ip::Ipv4{}) ||
+        (address.iid && *address.iid == platform::ip::Iid{}))
+        throw BearerError("Assigned UE session address is invalid");
+    m_address = address;
+    m_ueIpv4 = address.ipv4.value_or(platform::ip::Ipv4{});
     m_ueReady = true;
     m_logicalConfirmed = true;
     m_restoringAccess = false;
@@ -162,26 +172,48 @@ void DefaultBearerContext::rebindAccessIdentity(uint32_t from, uint32_t to)
     m_parameters.ueId = to;
 }
 
-void DefaultBearerContext::validateUplink(uint32_t ueId, const uint8_t *packet, size_t size) const
+const platform::ip::SessionAddress &DefaultBearerContext::packetAddress(
+    const DefaultBearerContext *linkedDefault) const
+{
+    if (m_kind == BearerKind::DEFAULT)
+        return m_address;
+    if (linkedDefault == nullptr || !linkedDefault->active() || linkedDefault->m_kind != BearerKind::DEFAULT ||
+        linkedDefault->m_parameters.ueId != m_parameters.ueId ||
+        linkedDefault->m_parameters.erabId != m_parameters.linkedDefaultEbi)
+        throw BearerError("Dedicated bearer has no active linked PDN owner");
+    return linkedDefault->m_address;
+}
+
+void DefaultBearerContext::validateUplink(uint32_t ueId, const uint8_t *packet, size_t size,
+                                         const DefaultBearerContext *linkedDefault) const
 {
     if (!active())
         throw BearerError("EPS bearer is inactive");
     if (ueId != m_parameters.ueId)
         throw BearerError("Uplink UE identity does not match the bearer");
-    const auto ipv4 = ip::Validate(packet, size);
-    if (ipv4.source != m_ueIpv4)
-        throw BearerError("Uplink IPv4 source does not match the assigned UE address");
+    const auto info = platform::ip::Parse(packet, size, ip::MaximumPacketSize);
+    if (!info)
+        throw ip::ValidationError("Malformed uplink IP packet");
+    if (!platform::ip::MatchesSessionEndpoint(packetAddress(linkedDefault), *info, true))
+        throw BearerError("Uplink IP source does not match the assigned UE address");
 }
 
-void DefaultBearerContext::validateDownlink(uint32_t incomingTeid, const uint8_t *packet, size_t size) const
+void DefaultBearerContext::validateDownlink(uint32_t incomingTeid, const uint8_t *packet, size_t size,
+                                           const DefaultBearerContext *linkedDefault)
 {
     if (!active())
         throw BearerError("EPS bearer is inactive");
     if (incomingTeid != m_parameters.localTeid)
         throw BearerError("Unknown or stale downlink TEID");
-    const auto ipv4 = ip::Validate(packet, size);
-    if (ipv4.destination != m_ueIpv4)
-        throw BearerError("Downlink IPv4 destination does not match the assigned UE address");
+    const auto info = platform::ip::Parse(packet, size, ip::MaximumPacketSize);
+    if (!info)
+        throw ip::ValidationError("Malformed downlink IP packet");
+    const bool accepted = m_kind == BearerKind::DEFAULT
+                              ? platform::ip::AcceptDownlink(m_address, *info, packet, size)
+                              : info->icmpType != 134 &&
+                                    platform::ip::MatchesSessionEndpoint(packetAddress(linkedDefault), *info, false);
+    if (!accepted)
+        throw BearerError("Downlink IP destination does not match the assigned UE address");
 }
 
 void DefaultBearerContext::release()
@@ -190,6 +222,7 @@ void DefaultBearerContext::release()
     m_logicalConfirmed = false;
     m_counters = {};
     m_ueIpv4 = {};
+    m_address = {};
     m_ueReady = false;
     m_established = false;
     m_restoringAccess = false;

@@ -8,6 +8,8 @@
 
 #include "cli_cmd.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <optional>
 #include <sstream>
 #include <utility>
@@ -286,11 +288,16 @@ static std::unique_ptr<UeCliCommand> UeCliParseImpl(const std::string &subCmd, c
         auto cmd = std::make_unique<UeCliCommand>(UeCliCommand::PS_ESTABLISH);
         if (options.positionalCount() == 0)
             CMD_ERR("PDU session type is expected")
-        if (options.positionalCount() > 15)
+        if (options.positionalCount() != 1)
             CMD_ERR("Only one PDU session type is expected")
         std::string type = options.getPositional(0);
-        if (type != "IPv4" && type != "ipv4" && type != "IPV4" && type != "Ipv4" && type != "IpV4")
-            CMD_ERR("Only IPv4 is supported for now")
+        std::transform(type.begin(), type.end(), type.begin(), [](unsigned char c) { return std::tolower(c); });
+        if (type == "ipv6")
+            cmd->sessionType = PduSessionType::IPv6;
+        else if (type == "ipv4v6")
+            cmd->sessionType = PduSessionType::IPv4v6;
+        else if (type != "ipv4")
+            CMD_ERR("Supported session types are IPv4, IPv6 and IPv4v6")
         cmd->isEmergency = options.hasFlag('e', "emergency");
         if (cmd->isEmergency)
         {

@@ -67,6 +67,21 @@ bool TunConfigure(const std::string &tunName, const std::string &ipAddress, cons
     return true;
 }
 
+bool TunConfigureIpv6(const std::string &name, const platform::ip::Iid &iid, int mtu, const std::string &nsName,
+                      bool useNamespace, bool acceptDefaultRoute, std::string &error)
+{
+    try
+    {
+        platform::tun::ConfigureIpv6(name, iid, mtu, nsName, useNamespace, acceptDefaultRoute);
+        return true;
+    }
+    catch (const LibError &e)
+    {
+        error = e.what();
+        return false;
+    }
+}
+
 bool TunCleanup(const std::string &tunName, const std::string &nsName, bool useNamespace, std::string &error)
 {
     try

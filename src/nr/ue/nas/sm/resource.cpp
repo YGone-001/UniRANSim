@@ -148,7 +148,7 @@ bool NasSm::anySessionMatches(const SessionConfig &config)
 
         if (config.isEmergency != ps->isEmergency)
             return false;
-        if (config.type != ps->sessionType)
+        if (config.type != ps->requestedType)
             return false;
         if (config.apn != ps->apn)
             return false;

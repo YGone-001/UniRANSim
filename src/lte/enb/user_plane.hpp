@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <lte/qos.hpp>
 #include <map>
+#include <platform/ip/packet.hpp>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -176,6 +177,7 @@ class DefaultBearerContext
     void establish(const BearerParameters &parameters, bool restoringAccess);
     void establish(const BearerParameters &parameters) { establish(parameters, logicalExists()); }
     void activateUe(uint32_t ueId, uint8_t epsBearerIdentity, const std::array<uint8_t, 4> &ipv4Address);
+    void activateSession(uint32_t ueId, uint8_t epsBearerIdentity, const platform::ip::SessionAddress &address);
     // Re-binds the identity this bearer validates user-plane traffic against.
     //
     // It exists because a bearer prepared for a handover is established before
@@ -194,8 +196,10 @@ class DefaultBearerContext
     // would undo a re-binding something else has already replaced is refused
     // instead of silently re-pointing a live bearer at another UE.
     void rebindAccessIdentity(uint32_t from, uint32_t to);
-    void validateUplink(uint32_t ueId, const uint8_t *packet, size_t size) const;
-    void validateDownlink(uint32_t incomingTeid, const uint8_t *packet, size_t size) const;
+    void validateUplink(uint32_t ueId, const uint8_t *packet, size_t size,
+                        const DefaultBearerContext *linkedDefault = nullptr) const;
+    void validateDownlink(uint32_t incomingTeid, const uint8_t *packet, size_t size,
+                          const DefaultBearerContext *linkedDefault = nullptr);
     void release();
     // Access release retains logical EPS identity, negotiated QoS and PDN address.
     void releaseAccessTransport();
@@ -222,12 +226,16 @@ class DefaultBearerContext
     [[nodiscard]] bool active() const { return m_established && m_ueReady; }
     [[nodiscard]] const BearerParameters &parameters() const { return m_parameters; }
     [[nodiscard]] const std::array<uint8_t, 4> &ueIpv4() const { return m_ueIpv4; }
+    [[nodiscard]] const platform::ip::SessionAddress &sessionAddress() const { return m_address; }
     [[nodiscard]] BearerKind kind() const { return m_kind; }
 
   private:
+    const platform::ip::SessionAddress &packetAddress(const DefaultBearerContext *linkedDefault) const;
+
     BearerParameters m_parameters{};
     BearerPacketCounters m_counters{};
     std::array<uint8_t, 4> m_ueIpv4{};
+    platform::ip::SessionAddress m_address{};
     bool m_established{};
     bool m_restoringAccess{};
     bool m_logicalConfirmed{};

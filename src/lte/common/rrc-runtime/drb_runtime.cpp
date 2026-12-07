@@ -62,14 +62,17 @@ std::vector<uint8_t> EncodeDrbData(uint8_t drbIdentity, const std::vector<uint8_
 
 std::vector<uint8_t> EncodeDrbReady(const DrbReady &ready)
 {
-    if (ready.ebi == 0 || ready.ipv4 == std::array<uint8_t, 4>{})
+    if (ready.ebi == 0 || (ready.ipv4 == platform::ip::Ipv4{} && !ready.ipv6Iid) ||
+        (ready.ipv6Iid && *ready.ipv6Iid == platform::ip::Iid{}))
         return {};
     std::vector<uint8_t> payload;
-    payload.reserve(DrbRoutingHeaderSize + 8);
+    payload.reserve(DrbRoutingHeaderSize + (ready.ipv6Iid ? 16 : 8));
     payload.push_back(DrbKindReady);
     payload.push_back(ready.ebi);
     PutU32(payload, ready.generation);
     payload.insert(payload.end(), ready.ipv4.begin(), ready.ipv4.end());
+    if (ready.ipv6Iid)
+        payload.insert(payload.end(), ready.ipv6Iid->begin(), ready.ipv6Iid->end());
     return payload;
 }
 
@@ -87,14 +90,21 @@ bool DecodeDrbRouting(const std::vector<uint8_t> &payload, uint8_t &kind, uint8_
 
 bool DecodeDrbReady(const uint8_t *data, size_t size, uint8_t routingEbi, DrbReady &out)
 {
-    if (data == nullptr || size != 8)
+    if (data == nullptr || (size != 8 && size != 16))
         return false;
     DrbReady ready;
     ready.ebi = routingEbi;
     ready.generation = GetU32(data);
     for (size_t i = 0; i < 4; ++i)
         ready.ipv4[i] = data[4 + i];
-    if (ready.ebi == 0 || ready.ipv4 == std::array<uint8_t, 4>{})
+    if (size == 16)
+    {
+        auto &iid = ready.ipv6Iid.emplace();
+        std::copy_n(data + 8, 8, iid.begin());
+        if (iid == platform::ip::Iid{})
+            return false;
+    }
+    if (ready.ebi == 0 || (ready.ipv4 == platform::ip::Ipv4{} && !ready.ipv6Iid))
         return false;
     out = ready;
     return true;
@@ -431,11 +441,9 @@ bool DrbRuntime::SendReady(const DrbReady &ready)
 {
     if (role_ != rlc::am::EndpointRole::UE || !HasBearer(ready.ebi))
         return false;
-    std::vector<uint8_t> body;
-    body.reserve(8);
-    PutU32(body, ready.generation);
-    body.insert(body.end(), ready.ipv4.begin(), ready.ipv4.end());
-    if (!SendPayload(DrbKindReady, ready.ebi, body))
+    const auto encoded = EncodeDrbReady(ready);
+    if (encoded.empty() || !SendPayload(DrbKindReady, ready.ebi,
+        {encoded.begin() + DrbRoutingHeaderSize, encoded.end()}))
         return false;
     counters_.readySent++;
     return true;

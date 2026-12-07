@@ -39,6 +39,10 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <arpa/inet.h>
+#include <netinet/sctp.h>
+#include <poll.h>
+#include <unistd.h>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -142,19 +146,26 @@ std::vector<uint8_t> SecurityModeCommandPlain()
 const std::array<uint8_t, 11> AssignedGuti{0xF6, 0x64, 0xF0, 0x20, 0x00, 0x01,
                                            0x01, 0x12, 0x34, 0x56, 0x78};
 
-std::vector<uint8_t> ActivateDefaultEsm(uint8_t ebi, uint8_t qci, const std::array<uint8_t, 4> &ueIpv4)
+std::vector<uint8_t> ActivateDefaultEsm(uint8_t ebi, uint8_t qci, const std::array<uint8_t, 4> &ueIpv4, uint8_t type)
 {
     // ESM header: EPS bearer identity in the high nibble, PTI below, then the
     // message type. The QoS byte is the same QCI the E-RAB carries.
     std::vector<uint8_t> esm{static_cast<uint8_t>(static_cast<uint8_t>(ebi << 4U) | 0x02U), 0x01, 0xC1, 0x01, qci,
-                             0x09, 0x08, 'i', 'n', 't', 'e', 'r', 'n', 'e', 't', 0x05, 0x01};
-    esm.insert(esm.end(), ueIpv4.begin(), ueIpv4.end());
+                             0x09, 0x08, 'i', 'n', 't', 'e', 'r', 'n', 'e', 't',
+                             static_cast<uint8_t>(type == 1 ? 5 : type == 2 ? 9 : 13), type};
+    if (type != 1)
+    {
+        const std::array<uint8_t, 8> iid{0, 0, 0, 0, 0, 0, 0x12, 0x34};
+        esm.insert(esm.end(), iid.begin(), iid.end());
+    }
+    if (type != 2)
+        esm.insert(esm.end(), ueIpv4.begin(), ueIpv4.end());
     return esm;
 }
 
-std::vector<uint8_t> AttachAcceptPlain(uint8_t ebi, uint8_t qci, const std::array<uint8_t, 4> &ueIpv4)
+std::vector<uint8_t> AttachAcceptPlain(uint8_t ebi, uint8_t qci, const std::array<uint8_t, 4> &ueIpv4, uint8_t type)
 {
-    const auto esm = ActivateDefaultEsm(ebi, qci, ueIpv4);
+    const auto esm = ActivateDefaultEsm(ebi, qci, ueIpv4, type);
     std::vector<uint8_t> out{0x07, 0x42, 0x01, 0x30, 0x06, 0x40, 0x64, 0xF0, 0x20, 0x00, 0x01};
     out.push_back(static_cast<uint8_t>(esm.size() >> 8U));
     out.push_back(static_cast<uint8_t>(esm.size()));
@@ -232,6 +243,80 @@ struct Options
     std::string releasePath;
     std::string stopPath;
     bool noRelease{false};
+    uint8_t pdnType{1};
+    uint16_t mmePort{};
+    bool detach{};
+};
+
+class FixtureS1
+{
+  public:
+    explicit FixtureS1(uint16_t port)
+    {
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        address.sin_port = htons(port);
+        listener = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, IPPROTO_SCTP);
+        if (listener < 0 || bind(listener, reinterpret_cast<sockaddr *>(&address), sizeof(address)) != 0 ||
+            listen(listener, 1) != 0)
+        {
+            if (listener >= 0)
+                close(listener);
+            throw std::runtime_error("could not bind private fixture MME SCTP socket");
+        }
+    }
+
+    ~FixtureS1()
+    {
+        if (association >= 0)
+            close(association);
+        close(listener);
+    }
+
+    void acceptSetup()
+    {
+        pollfd wait{listener, POLLIN, 0};
+        if (poll(&wait, 1, 5000) != 1 || (association = accept(listener, nullptr, nullptr)) < 0)
+            throw std::runtime_error("production eNB did not connect to the fixture MME");
+        pollfd setup{association, POLLIN, 0};
+        if (poll(&setup, 1, 5000) != 1)
+            throw std::runtime_error("production eNB did not send S1 Setup");
+        const auto request = receive();
+        const auto decoded = DecodeS1SetupRequest(request.data(), request.size());
+        if (decoded.plmn.toString() != "460/02")
+            throw std::runtime_error("unexpected production eNB PLMN");
+        // Independent APER S1SetupResponse for served PLMN 460/02.
+        const auto response = OctetString::FromHex("20110025000003003d400a03807372736d6d653031"
+                                                   "0069000b000064f02000000100001a00574001ff");
+        if (sctp_sendmsg(association, response.data(), response.length(), nullptr, 0, htonl(18), 0, 0, 0, 0)
+            != response.length())
+            throw std::runtime_error("could not send S1 Setup Response");
+        std::cout << "LTE-IP-S1-SETUP" << std::endl;
+    }
+
+    void send(const std::vector<uint8_t> &pdu)
+    {
+        if (sctp_sendmsg(association, pdu.data(), pdu.size(), nullptr, 0, htonl(18), 0, 1, 0, 0)
+            != static_cast<ssize_t>(pdu.size()))
+            throw std::runtime_error("fixture MME S1AP send failed");
+    }
+
+    std::vector<uint8_t> receive()
+    {
+        std::vector<uint8_t> pdu(8192);
+        const auto size = recv(association, pdu.data(), pdu.size(), MSG_DONTWAIT | MSG_EOR);
+        if (size < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+            return {};
+        if (size <= 0)
+            throw std::runtime_error("fixture MME SCTP association failed");
+        pdu.resize(static_cast<size_t>(size));
+        return pdu;
+    }
+
+  private:
+    int listener{-1};
+    int association{-1};
 };
 
 } // namespace
@@ -275,6 +360,18 @@ int main(int argc, char **argv)
                 options.releasePath = next();
             else if (arg == "--stop-file")
                 options.stopPath = next();
+            else if (arg == "--pdn-type")
+            {
+                const auto type = next();
+                if (type == "ipv4") options.pdnType = 1;
+                else if (type == "ipv6") options.pdnType = 2;
+                else if (type == "ipv4v6") options.pdnType = 3;
+                else throw std::runtime_error("unsupported fixture PDN type");
+            }
+            else if (arg == "--mme-port")
+                options.mmePort = static_cast<uint16_t>(std::stoi(next()));
+            else if (arg == "--detach")
+                options.detach = true;
             else if (arg == "--no-release")
                 options.noRelease = true;
             else
@@ -313,9 +410,21 @@ int main(int argc, char **argv)
         config.maxUes = 4;
 
         Sender sender;
-        EnbMultiplexer mux(config, sender);
+        std::unique_ptr<EnbMultiplexer> mux;
+        std::unique_ptr<FixtureS1> wire;
+        if (options.mmePort)
+            wire = std::make_unique<FixtureS1>(options.mmePort);
+        else
+            mux = std::make_unique<EnbMultiplexer>(config, sender);
+        auto sendS1 = [&](const auto &pdu) {
+            if (wire)
+                wire->send(pdu);
+            else
+                mux->handleS1ap(pdu.data(), pdu.size(), 1);
+        };
 
-        const auto subscriber = Subscriber();
+        auto subscriber = Subscriber();
+        subscriber.pdnType = options.pdnType == 1 ? "IPv4" : options.pdnType == 2 ? "IPv6" : "IPv4v6";
         const auto aka = RunMilenage(subscriber);
         const auto kasme = DeriveKasme(subscriber, aka);
         const auto authRequest = EncodeAuthenticationRequest(aka);
@@ -359,6 +468,8 @@ int main(int argc, char **argv)
         bool registered = false;
         bool attachCompleteVerified = false;
         bool releaseRequested = false;
+        bool detachAccepted = false;
+        auto detachReleaseAt = Clock::time_point::max();
         bool releaseComplete = false;
         bool serviceRequestVerified = false;
         bool contextRestored = false;
@@ -410,13 +521,13 @@ int main(int argc, char **argv)
             ics.securityKey = lte::security::DeriveKenb(kasme, nas.ulNasCount);
             if (withAttachAccept)
             {
-                const auto plain = AttachAcceptPlain(options.ebi, options.qci, options.ueIpv4);
+                const auto plain = AttachAcceptPlain(options.ebi, options.qci, options.ueIpv4, options.pdnType);
                 ics.nasPdu = lte::ue::nas::Protect(nas, false, false, plain, false);
                 nas.dlNasCount = (nas.dlNasCount + 1U) & 0xFFFFFFU;
                 ics.nasPduPresent = true;
             }
             const auto pdu = EncodeInitialContextSetupRequest(ics);
-            mux.handleS1ap(pdu.data(), pdu.size(), 1);
+            sendS1(pdu);
             stage = next;
         };
 
@@ -453,7 +564,7 @@ int main(int argc, char **argv)
                     // The Authentication Request precedes NAS security and is
                     // therefore sent in the clear.
                     const auto downlink = EncodeDownlinkNasTransport(MME_UE_ID, enbUeS1apId, authRequest);
-                    mux.handleS1ap(downlink.data(), downlink.size(), 1);
+                    sendS1(downlink);
                     stage = Stage::AUTH_RESPONSE;
                     return;
                 }
@@ -492,7 +603,7 @@ int main(int argc, char **argv)
                     return fail("the Authentication Response did not match the AKA result");
                 const auto smc = lte::ue::nas::Protect(nas, false, true, SecurityModeCommandPlain(), false);
                 const auto downlink = EncodeDownlinkNasTransport(MME_UE_ID, enbUeS1apId, smc);
-                mux.handleS1ap(downlink.data(), downlink.size(), 1);
+                sendS1(downlink);
                 nas.dlNasCount = 1;
                 stage = Stage::SMC_COMPLETE;
                 return;
@@ -513,6 +624,15 @@ int main(int argc, char **argv)
                 const auto plain = verifyUplink(pdu);
                 if (!plain.has_value())
                     return;
+                if (registered && options.detach && !detachAccepted &&
+                    *plain == lte::ue::nas::EncodeDetachRequest(nas.ksi, AssignedGuti, false))
+                {
+                    const auto accept = lte::ue::nas::Protect(nas, false, false, lte::ue::nas::EncodeDetachAccept());
+                    sendS1(EncodeDownlinkNasTransport(MME_UE_ID, enbUeS1apId, accept));
+                    detachAccepted = true;
+                    detachReleaseAt = Clock::now() + std::chrono::milliseconds(250);
+                    return;
+                }
                 if (*plain != expectedAttachComplete)
                     return fail("the Attach Complete did not match the production encoder");
                 attachCompleteVerified = true;
@@ -589,13 +709,27 @@ int main(int argc, char **argv)
         WriteFile(options.readyPath, "ready\nuu=" + std::to_string(options.uuPort) + "\ns1u=" + options.s1uAddress +
                                          ":" + std::to_string(options.s1uPort) + "\n");
 
+        if (wire)
+            wire->acceptSetup();
         const auto deadline = Clock::now() + std::chrono::seconds(120);
         auto drbTraceNext = Clock::now() + std::chrono::seconds(1);
         while (!g_stop && Clock::now() < deadline)
         {
             if (!options.stopPath.empty() && std::ifstream(options.stopPath).good())
                 break;
-            mux.poll(16, 16);
+            if (wire)
+            {
+                if (auto pdu = wire->receive(); !pdu.empty())
+                    handleS1ap(pdu);
+            }
+            else
+                mux->poll(16, 16);
+            if (detachAccepted && Clock::now() >= detachReleaseAt && !releaseRequested)
+            {
+                releaseRequested = true;
+                stage = Stage::RELEASING;
+                sendS1(EncodeUeContextReleaseCommand(MME_UE_ID, enbUeS1apId, "nas", 0));
+            }
             while (!sender.queue.empty())
             {
                 auto pdu = std::move(sender.queue.front());
@@ -610,7 +744,7 @@ int main(int argc, char **argv)
                 try
                 {
                     const auto release = EncodeUeContextReleaseCommand(MME_UE_ID, enbUeS1apId, "nas", 0);
-                    mux.handleS1ap(release.data(), release.size(), 1);
+                    sendS1(release);
                     stage = Stage::RELEASING;
                 }
                 catch (const std::exception &e)
@@ -624,7 +758,7 @@ int main(int argc, char **argv)
             if (std::getenv("UNIRANSIM_DRB_TRACE") != nullptr && now >= drbTraceNext)
             {
                 drbTraceNext = now + std::chrono::seconds(1);
-                if (const auto *drbs = mux.uuDrbs(46001); drbs != nullptr)
+                if (const auto *drbs = mux ? mux->uuDrbs(46001) : nullptr; drbs != nullptr)
                 {
                     if (const auto *bearer = drbs->Bearer(options.ebi); bearer != nullptr)
                     {
@@ -675,7 +809,7 @@ int main(int argc, char **argv)
                     << "." << static_cast<int>(options.ueIpv4[2]) << "." << static_cast<int>(options.ueIpv4[3])
                     << "\n";
                 out << "ebi=" << static_cast<int>(options.ebi) << "\n";
-                if (const auto *drbs = mux.uuDrbs(46001); drbs != nullptr)
+                if (const auto *drbs = mux ? mux->uuDrbs(46001) : nullptr; drbs != nullptr)
                 {
                     const auto *bearer = drbs->Bearer(options.ebi);
                     if (bearer != nullptr)
@@ -697,7 +831,8 @@ int main(int argc, char **argv)
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
 
-        if (failure.empty() && (!registered || (!options.noRelease && (!releaseComplete || !contextRestored))))
+        if (failure.empty() && (!registered || (options.detach ? (!detachAccepted || !releaseComplete) :
+                                                 (!options.noRelease && (!releaseComplete || !contextRestored)))))
             failure = "the lifecycle ended before the registered/restored state was reached";
         std::ostringstream result;
         result << (failure.empty() ? "result=COMPLETE" : "result=FAILED") << "\n";
@@ -712,7 +847,7 @@ int main(int argc, char **argv)
         result << "map_generation=" << selectedGeneration << "\n";
         result << "active_sgw_teid=" << activeSgwTeid << "\n";
         result << "active_enb_teid=" << activeEnbTeid << "\n";
-        if (const auto *drbs = mux.uuDrbs(46001); drbs != nullptr)
+        if (const auto *drbs = mux ? mux->uuDrbs(46001) : nullptr; drbs != nullptr)
         {
             if (const auto *bearer = drbs->Bearer(options.ebi); bearer != nullptr)
             {
@@ -727,7 +862,8 @@ int main(int argc, char **argv)
             }
         }
         WriteFile(options.resultPath, result.str());
-        mux.shutdown();
+        if (mux)
+            mux->shutdown();
         std::cout << "lte-uu-user-plane-peer: " << (failure.empty() ? "complete" : failure)
                   << " stage=" << static_cast<int>(stage) << " ics=" << icsResponses << std::endl;
         return failure.empty() ? 0 : 1;

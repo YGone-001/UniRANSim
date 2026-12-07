@@ -148,6 +148,10 @@ class DataOracle:
                 (self.pressure and
                  (not self.pressure_status_dropped or not self.pressure_acked or not self.pressure_sibling))):
             raise RuntimeError("mandatory DRB relay probe or loss/retransmission was not exercised")
+        packets = self.decode_packets(reference)
+        self.verify_traffic(peer_log, packets)
+
+    def decode_packets(self, reference):
         root = reference.read_bytes()
         cipher = algorithm_key(root, 5)
         integrity = algorithm_key(root, 6)
@@ -168,6 +172,9 @@ class DataOracle:
             packets[direction, drb, sn] = qfi, plain[:-4]
             self.record("verified-drb-pdcp", direction, drb, sn, qfi, wire.hex(), plain[:-4].hex())
 
+        return packets
+
+    def verify_traffic(self, peer_log, packets):
         # The UPF fixture independently verifies the exact application/TUN deliveries and N3 headers.
         sessions = {}
         expected = {}

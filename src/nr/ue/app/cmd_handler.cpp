@@ -193,7 +193,17 @@ void UeCmdHandler::handleCmdImpl(NmUeCliCommand &msg)
     }
     case app::UeCliCommand::PS_ESTABLISH: {
         auto request = std::make_unique<NmUeAppToNas>(NmUeAppToNas::ESTABLISH_SESSION);
-        request->sessionConfig.type = nas::EPduSessionType::IPV4;
+        switch (msg.cmd->sessionType)
+        {
+        case PduSessionType::IPv4: request->sessionConfig.type = nas::EPduSessionType::IPV4; break;
+        case PduSessionType::IPv6: request->sessionConfig.type = nas::EPduSessionType::IPV6; break;
+        case PduSessionType::IPv4v6: request->sessionConfig.type = nas::EPduSessionType::IPV4V6; break;
+        default:
+            sendError(msg.address, "Unsupported PDU session type");
+            break;
+        }
+        if (request->sessionConfig.type == nas::EPduSessionType{})
+            break;
         request->sessionConfig.isEmergency = msg.cmd->isEmergency;
         request->sessionConfig.apn = msg.cmd->apn;
         request->sessionConfig.sNssai = msg.cmd->sNssai;

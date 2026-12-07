@@ -11,6 +11,7 @@
 #include <nr/gnb/gtp/proto.hpp>
 #include <nr/gnb/rls/task.hpp>
 #include <nr/gnb/ngap/task.hpp>
+#include <platform/ip/packet.hpp>
 #include <utils/common.hpp>
 #include <utils/constants.hpp>
 #include <utils/libc_error.hpp>
@@ -19,6 +20,18 @@
 
 namespace nr::gnb
 {
+namespace
+{
+bool AcceptsPacket(PduSessionType sessionType, const OctetString &pdu)
+{
+    const auto packet = platform::ip::Parse(pdu.data(), pdu.length());
+    if (!packet)
+        return false;
+    return sessionType == PduSessionType::IPv4v6 ||
+           (sessionType == PduSessionType::IPv4 && packet->family == platform::ip::Family::IPv4) ||
+           (sessionType == PduSessionType::IPv6 && packet->family == platform::ip::Family::IPv6);
+}
+} // namespace
 
 GtpTask::GtpTask(TaskBase *base)
     : m_base{base}, m_udpServer{}, m_ueContexts{}, m_rateLimiter(std::make_unique<RateLimiter>()), m_pduSessions{},
@@ -208,7 +221,7 @@ void GtpTask::handleUeContextDelete(int ueId)
 
 void GtpTask::handleUplinkData(int ueId, int psi, OctetString &&pdu, const bearer::Binding &binding)
 {
-    if (!utils::IsCompleteIpv4(pdu) || !m_udpServer)
+    if (!m_udpServer)
         return;
 
     uint64_t sessionInd = MakeSessionResInd(ueId, psi);
@@ -220,6 +233,8 @@ void GtpTask::handleUplinkData(int ueId, int psi, OctetString &&pdu, const beare
     }
 
     auto &pduSession = m_pduSessions[sessionInd];
+    if (!AcceptsPacket(pduSession->sessionType, pdu))
+        return;
     int qfi = 0;
     if (m_base->config->rlsFullBearer)
     {
@@ -274,9 +289,6 @@ void GtpTask::handleUdpReceive(const udp::NwUdpServerReceive &msg)
     switch (gtp->msgType)
     {
     case gtp::GtpMessage::MT_G_PDU: {
-        if (!utils::IsCompleteIpv4(gtp->payload))
-            return;
-
         auto sessionInd = m_sessionTree.findByDownTeid(gtp->teid);
         if (sessionInd == 0)
         {
@@ -284,12 +296,13 @@ void GtpTask::handleUdpReceive(const udp::NwUdpServerReceive &msg)
             return;
         }
 
+        const auto session = m_pduSessions.find(sessionInd);
+        if (session == m_pduSessions.end() || !AcceptsPacket(session->second->sessionType, gtp->payload))
+            return;
+
         bearer::Binding binding{};
         if (m_base->config->rlsFullBearer)
         {
-            const auto session = m_pduSessions.find(sessionInd);
-            if (session == m_pduSessions.end())
-                return;
             binding = session->second->radioBinding;
             if (!binding.map.valid() || msg.fromAddress != InetAddress(session->second->upTunnel.address, cons::GtpPort) ||
                 gtp->extHeaders.size() != 1 ||

@@ -2047,12 +2047,14 @@ bool EnbMultiplexer::establishUuDrbs(EnbUeEntry &entry, const std::vector<uint8_
             return false;
         if (bearer->kind() == BearerKind::DEDICATED && !target->bearer.active())
             return false;
-        if (bearer->kind() == BearerKind::DEFAULT)
-        {
-            if (bearer->ueIpv4() != std::array<uint8_t, 4>{} && bearer->ueIpv4() != ready.ipv4 && !freshProcess)
-                return false;
-        }
-        else if (ready.ipv4 != target->bearer.ueIpv4() && !freshProcess)
+        platform::ip::SessionAddress address{};
+        if (ready.ipv4 != platform::ip::Ipv4{})
+            address.ipv4 = ready.ipv4;
+        address.iid = ready.ipv6Iid;
+        const auto &reference = bearer->kind() == BearerKind::DEFAULT
+            ? bearer->sessionAddress() : target->bearer.sessionAddress();
+        if ((reference.ipv4 || reference.iid) &&
+            (reference.ipv4 != address.ipv4 || reference.iid != address.iid) && !freshProcess)
             return false;
         if (freshProcess)
         {
@@ -2063,7 +2065,7 @@ bool EnbMultiplexer::establishUuDrbs(EnbUeEntry &entry, const std::vector<uint8_
         }
         try
         {
-            bearer->activateUe(target->radioUeId, ready.ebi, ready.ipv4);
+            bearer->activateSession(target->radioUeId, ready.ebi, address);
         }
         catch (const std::exception &e)
         {

@@ -74,6 +74,7 @@ if (UNIRANSIM_BUILD_LTE)
     add_subdirectory(src/asn/lte-rrc)
 endif ()
 add_subdirectory(src/lib)
+add_subdirectory(src/platform/ip)
 add_subdirectory(src/platform/tun)
 if (UNIRANSIM_BUILD_NR)
     add_subdirectory(src/nr/common)
@@ -136,6 +137,7 @@ endif ()
 set(_uniransim_shared_targets
     utils
     tun-platform
+    ip-platform
     common-crypto
     common-udp
     common-sctp
@@ -332,6 +334,7 @@ if (UNIRANSIM_COVERAGE)
     foreach (target
              utils
              tun-platform
+             ip-platform
              common-crypto
              common-udp
              common-sctp

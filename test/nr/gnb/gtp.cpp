@@ -59,6 +59,7 @@ class GtpFixture
     void session(int ue, int psi, uint32_t teid, uint64_t ul = 0, uint64_t dl = 0)
     {
         auto resource = std::make_unique<PduSessionResource>(ue, psi);
+        resource->sessionType = PduSessionType::IPv4;
         resource->downTunnel.teid = teid;
         resource->sessionAmbr.ulAmbr = ul;
         resource->sessionAmbr.dlAmbr = dl;

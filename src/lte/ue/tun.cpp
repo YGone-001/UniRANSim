@@ -50,9 +50,14 @@ std::string Ipv4ToString(const std::array<uint8_t, 4> &address)
 }
 
 TunDevice::TunDevice(const TunConfig &config, const std::array<uint8_t, 4> &ipv4Address)
+    : TunDevice(config, platform::ip::SessionAddress{ipv4Address, std::nullopt})
 {
-    if (ipv4Address == std::array<uint8_t, 4>{})
-        throw std::runtime_error("Cannot create LTE TUN with a zero IPv4 address");
+}
+
+TunDevice::TunDevice(const TunConfig &config, const platform::ip::SessionAddress &addresses)
+{
+    if ((!addresses.ipv4 || *addresses.ipv4 == platform::ip::Ipv4{}) && !addresses.iid)
+        throw std::runtime_error("Cannot create LTE TUN without a PDN address");
 
     try
     {
@@ -67,8 +72,11 @@ TunDevice::TunDevice(const TunConfig &config, const std::array<uint8_t, 4> &ipv4
     {
         try
         {
-            platform::tun::ConfigureTun(m_name, Ipv4ToString(ipv4Address), "255.255.255.255", config.mtu, {}, false,
-                                        false);
+            if (addresses.iid)
+                platform::tun::ConfigureIpv6(m_name, *addresses.iid, config.mtu, {}, false, false);
+            if (addresses.ipv4)
+                platform::tun::ConfigureTun(m_name, Ipv4ToString(*addresses.ipv4), "255.255.255.255",
+                                            config.mtu, {}, false, false);
         }
         catch (const std::exception &e)
         {
@@ -80,6 +88,9 @@ TunDevice::TunDevice(const TunConfig &config, const std::array<uint8_t, 4> &ipv4
 
         for (const auto &route : config.routes)
         {
+            const bool ipv6 = route.find(':') != std::string::npos;
+            if ((ipv6 && !addresses.iid) || (!ipv6 && !addresses.ipv4))
+                continue;
             if (!RunIpRoute("add", route, m_name))
                 throw std::runtime_error("Unable to install requested LTE test route " + route);
             m_installedRoutes.push_back(route);

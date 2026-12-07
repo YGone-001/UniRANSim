@@ -355,3 +355,30 @@ TEST_CASE("lte/ue/nas: unknown downlink messages are reported without inventing 
     const std::vector<uint8_t> neither{0x05, 0x00};
     CHECK_THROWS(lte::ue::nas::DecodeDownlink(neither.data(), neither.size()));
 }
+
+TEST_CASE("lte/ue/nas: IPv6 and IPv4v6 PDN addresses decode the IID before optional IPv4")
+{
+    auto accept = AttachAcceptWithBearer();
+    const auto end = accept.end();
+    const auto originalType = accept.size() - 5;
+    accept[originalType] = 3;
+    accept[originalType - 1] = 13;
+    accept[8] += 8;
+    const std::array<uint8_t, 8> iid{0, 0, 0, 0, 0, 0, 0x12, 0x34};
+    accept.insert(end - 4, iid.begin(), iid.end());
+    auto message = lte::ue::nas::DecodeDownlink(accept.data(), accept.size());
+    REQUIRE(message.attachAccept.bearer);
+    CHECK(message.attachAccept.bearer->pdnType == platform::ip::Families::Dual);
+    CHECK(message.attachAccept.bearer->sessionAddress.iid == iid);
+    CHECK(message.attachAccept.bearer->sessionAddress.ipv4 == platform::ip::Ipv4{10, 0, 0, 1});
+    accept.resize(accept.size() - 4);
+    accept[originalType] = 2;
+    accept[originalType - 1] = 9;
+    accept[8] -= 4;
+    message = lte::ue::nas::DecodeDownlink(accept.data(), accept.size());
+    REQUIRE(message.attachAccept.bearer);
+    CHECK(message.attachAccept.bearer->pdnType == platform::ip::Families::IPv6);
+    CHECK_FALSE(message.attachAccept.bearer->sessionAddress.ipv4);
+    accept[originalType] = 3;
+    CHECK_THROWS_AS(lte::ue::nas::DecodeDownlink(accept.data(), accept.size()), lte::ue::nas::DecodeError);
+}

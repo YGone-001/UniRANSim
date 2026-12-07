@@ -1,7 +1,7 @@
 #include "drb.hpp"
 
 #include <nr/common/security/secret_octets.hpp>
-#include <utils/common.hpp>
+#include <platform/ip/packet.hpp>
 
 namespace nr::bearer
 {
@@ -80,7 +80,7 @@ Drb::Drb(Binding binding, rls::BearerDirection tx, const UpKeys &keys)
 
 bool Drb::submit(int psi, int qfi, uint32_t generation, const OctetString &data)
 {
-    if (generation != m_binding.generation || !utils::IsCompleteIpv4(data))
+    if (generation != m_binding.generation || !platform::ip::Parse(data.data(), data.length()))
         return false;
     auto pdu = m_sdap.encode(m_tx, psi, qfi, data);
     return pdu && m_radio.submit(*pdu);
@@ -99,7 +99,7 @@ std::optional<OctetString> Drb::takeIp()
 {
     const auto direction = m_tx == sdap::Direction::Uplink ? sdap::Direction::Downlink : sdap::Direction::Uplink;
     while (auto data = m_radio.takeSdu())
-        if (auto ip = m_sdap.decode(direction, m_binding.map.bearer, *data); ip && utils::IsCompleteIpv4(*ip))
+        if (auto ip = m_sdap.decode(direction, m_binding.map.bearer, *data); ip && platform::ip::Parse(ip->data(), ip->length()))
             return ip;
     return std::nullopt;
 }

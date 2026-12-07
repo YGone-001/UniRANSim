@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <platform/ip/packet.hpp>
 #include <string>
 
 namespace platform::tun
@@ -26,6 +27,11 @@ int AllocateTun(const std::string &ifPrefix, std::string &allocatedName, const s
 // verify rather than configuring whatever currently answers to it.
 void ConfigureTun(const std::string &tunName, const std::string &ipAddr, const std::string &netmask, int mtu,
                   const std::string &nsName, bool useNamespace, bool configureRoute);
+
+// Enables Router Discovery on this point-to-point device and installs the NAS link-local IID.
+// The kernel owns SLAAC addresses and RA route lifetimes on the device.
+void ConfigureIpv6(const std::string &tunName, const ip::Iid &iid, int mtu, const std::string &nsName,
+                   bool useNamespace, bool acceptDefaultRoute);
 
 // Releases the namespace this invocation created for this device. A namespace somebody else
 // owns is left alone, and calling this twice is harmless.

@@ -34,14 +34,20 @@ namespace nr_fixture
 constexpr uint32_t ulTeid(int psi) { return 0x12340000u + psi; }
 constexpr int sessionQfi(int psi, bool full) { return full && psi == 2 ? 17 : 9; }
 
+bool ipFixture()
+{
+    const auto *scenario = std::getenv("UNIRANSIM_NR_FIXTURE_DATA_SCENARIO");
+    return scenario && (std::strcmp(scenario, "ipv6") == 0 || std::strcmp(scenario, "ipv4v6") == 0);
+}
+
 void N2::initialContext(const OctetString &securityKey, const OctetString &nas, const std::string &scenario) const
 {
     auto pdu = makePdu<ASN_NGAP_InitialContextSetupRequest>();
     addIds(*pdu);
     addIe<ASN_NGAP_UEAggregateMaximumBitRate_t>(*pdu, asn_DEF_ASN_NGAP_UEAggregateMaximumBitRate,
         ASN_NGAP_ProtocolIE_ID_id_UEAggregateMaximumBitRate, ASN_NGAP_Criticality_reject, [](auto &value) {
-            asn::SetUnsigned64(960, value.uEAggregateMaximumBitRateDL);
-            asn::SetUnsigned64(4096, value.uEAggregateMaximumBitRateUL);
+            asn::SetUnsigned64(ipFixture() ? 65536 : 960, value.uEAggregateMaximumBitRateDL);
+            asn::SetUnsigned64(ipFixture() ? 65536 : 4096, value.uEAggregateMaximumBitRateUL);
         });
     addIe<ASN_NGAP_GUAMI_t>(*pdu, asn_DEF_ASN_NGAP_GUAMI, ASN_NGAP_ProtocolIE_ID_id_GUAMI,
         ASN_NGAP_Criticality_reject, [](auto &v) {
@@ -85,7 +91,7 @@ void N2::initialContext(const OctetString &securityKey, const OctetString &nas, 
     std::cout << "NR-INITIAL-CONTEXT-SECURITY-FAILURE scenario=" << scenario << std::endl;
 }
 
-static OctetString setupTransfer(int psi, bool full, bool requireProtection)
+static OctetString setupTransfer(int psi, bool full, bool requireProtection, int ipType)
 {
     ASN_NGAP_PDUSessionResourceSetupRequestTransfer_t transfer{};
     auto *ambr = asn::New<ASN_NGAP_PDUSessionResourceSetupRequestTransferIEs>();
@@ -94,8 +100,8 @@ static OctetString setupTransfer(int psi, bool full, bool requireProtection)
     ambr->value.present =
         ASN_NGAP_PDUSessionResourceSetupRequestTransferIEs__value_PR_PDUSessionAggregateMaximumBitRate;
     auto &rate = ambr->value.choice.PDUSessionAggregateMaximumBitRate;
-    asn::SetUnsigned64(4096, rate.pDUSessionAggregateMaximumBitRateDL);
-    asn::SetUnsigned64(1024, rate.pDUSessionAggregateMaximumBitRateUL);
+    asn::SetUnsigned64(ipFixture() ? 65536 : 4096, rate.pDUSessionAggregateMaximumBitRateDL);
+    asn::SetUnsigned64(ipFixture() ? 65536 : 1024, rate.pDUSessionAggregateMaximumBitRateUL);
     asn::ngap::AddProtocolIe(transfer, ambr);
 
     auto *tunnel = asn::New<ASN_NGAP_PDUSessionResourceSetupRequestTransferIEs>();
@@ -113,7 +119,8 @@ static OctetString setupTransfer(int psi, bool full, bool requireProtection)
     type->id = ASN_NGAP_ProtocolIE_ID_id_PDUSessionType;
     type->criticality = ASN_NGAP_Criticality_reject;
     type->value.present = ASN_NGAP_PDUSessionResourceSetupRequestTransferIEs__value_PR_PDUSessionType;
-    type->value.choice.PDUSessionType = ASN_NGAP_PDUSessionType_ipv4;
+    type->value.choice.PDUSessionType = ipType == 1 ? ASN_NGAP_PDUSessionType_ipv4 :
+        ipType == 2 ? ASN_NGAP_PDUSessionType_ipv6 : ASN_NGAP_PDUSessionType_ipv4v6;
     asn::ngap::AddProtocolIe(transfer, type);
 
     if (full)
@@ -150,7 +157,7 @@ static OctetString setupTransfer(int psi, bool full, bool requireProtection)
 }
 
 uint32_t N2::sessionSetup(int psi, const OctetString &nas, bool reject, bool full, bool requireProtection,
-                          bool releaseWhilePending) const
+                          bool releaseWhilePending, int ipType) const
 {
     auto pdu = makePdu<ASN_NGAP_PDUSessionResourceSetupRequest>();
     addIds(*pdu);
@@ -164,7 +171,7 @@ uint32_t N2::sessionSetup(int psi, const OctetString &nas, bool reject, bool ful
                 item->pDUSessionNAS_PDU = asn::New<ASN_NGAP_NAS_PDU_t>();
                 asn::SetOctetString(*item->pDUSessionNAS_PDU, nas);
             }
-            asn::SetOctetString(item->pDUSessionResourceSetupRequestTransfer, setupTransfer(psi, full, requireProtection));
+            asn::SetOctetString(item->pDUSessionResourceSetupRequestTransfer, setupTransfer(psi, full, requireProtection, ipType));
             asn::SequenceAdd(list, item);
         });
     send(pdu, ueStream);
@@ -462,7 +469,7 @@ class NasPeer
         return true;
     }
 
-    int receiveEstablishment(int psi, const char *dnn)
+    int receiveEstablishment(int psi, const char *dnn, int ipType = 1)
     {
         auto transport = protectedUplink<nas::UlNasTransport>();
         auto request = expectNas<nas::PduSessionEstablishmentRequest>(transport->payloadContainer.data);
@@ -470,19 +477,21 @@ class NasPeer
                     transport->pduSessionId && transport->pduSessionId->value == psi && request->pduSessionId == psi &&
                     transport->dnn && transport->dnn->apn == nas::IEDnn{std::string(dnn)}.apn &&
                     transport->sNssai && transport->sNssai->sst == 1 &&
-                    request->pduSessionType && request->pduSessionType->pduSessionType == nas::EPduSessionType::IPV4,
+                    request->pduSessionType && static_cast<int>(request->pduSessionType->pduSessionType) == ipType,
                 "PDU session request PSI, profile, DNN or slice mismatch");
         return request->pti;
     }
 
-    uint32_t establish(int psi, int pti, const char *dnn, const OctetString &address, bool full, const std::string &scenario = {})
+    uint32_t establish(int psi, int pti, const char *dnn, const OctetString &address, bool full,
+                       const std::string &scenario = {}, int ipType = 1)
     {
         nas::PduSessionEstablishmentAccept accept;
         accept.pduSessionId = psi;
         accept.pti = pti;
-        accept.selectedPduSessionType.pduSessionType = nas::EPduSessionType::IPV4;
+        const auto type = static_cast<nas::EPduSessionType>(ipType);
+        accept.selectedPduSessionType.pduSessionType = type;
         accept.selectedSscMode.sscMode = nas::ESscMode::SSC_MODE_1;
-        accept.pduAddress = nas::IEPduAddress{nas::EPduSessionType::IPV4, address.copy()};
+        accept.pduAddress = nas::IEPduAddress{type, address.copy()};
         auto rules = OctetString::FromHex(full ? "0100063130010120" : "0100033020");
         const int qfi = sessionQfi(psi, full);
         rules.appendOctet(scenario == "drb-nas-qfi" ? qfi + 1 : qfi);
@@ -492,7 +501,7 @@ class NasPeer
         accept.sNssai.emplace(1, std::nullopt, std::nullopt, std::nullopt);
         accept.dnn.emplace(std::string(dnn));
         auto teid = n2.sessionSetup(psi, wrapSm(accept), !scenario.empty(), full, true,
-                                    scenario == "drb-release-config");
+                                    scenario == "drb-release-config", ipType);
         if (!scenario.empty())
             return 0;
         std::cout << "NR-PDU-SESSION psi=" << psi << " dnn=" << dnn << " sst=1 ul-teid=" << ulTeid(psi)
@@ -560,7 +569,8 @@ int main(int argc, char **argv)
         bindSocket(listener, endpoint("127.0.0.3", 38412));
         require(listen(listener, 1) == 0, "SCTP listen failed");
         Socket upf{socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)};
-        bindSocket(upf, endpoint("127.0.0.3", 2152));
+        if (!ipFixture())
+            bindSocket(upf, endpoint("127.0.0.3", 2152));
         std::cout << "NR-CORE-PEER-READY" << std::endl;
 
         require(readable(listener, 10000), "no gNB SCTP association");
@@ -573,18 +583,21 @@ int main(int argc, char **argv)
             return 0;
         }
         n2.setup();
-        const auto echo = OctetString::FromHex("320100040000000012340000");
-        sendDatagram(upf, endpoint("127.0.0.2", 2152), echo.data(), echo.length());
-        require(readable(upf, 3000), "N3 Echo Response deadline");
-        uint8_t reply[32];
-        sockaddr_in from{};
-        socklen_t fromSize = sizeof(from);
-        const auto echoed = recvfrom(upf, reply, sizeof(reply), 0, reinterpret_cast<sockaddr *>(&from), &fromSize);
-        const auto expected = OctetString::FromHex("3202000600000000123400000e00");
-        require(echoed == expected.length() && std::memcmp(reply, expected.data(), expected.length()) == 0 &&
-                    from.sin_addr.s_addr == endpoint("127.0.0.2", 2152).sin_addr.s_addr && ntohs(from.sin_port) == 2152,
-                "N3 Echo Response bytes or origin differ");
-        std::cout << "NR-N3-ECHO" << std::endl;
+        if (!ipFixture())
+        {
+            const auto echo = OctetString::FromHex("320100040000000012340000");
+            sendDatagram(upf, endpoint("127.0.0.2", 2152), echo.data(), echo.length());
+            require(readable(upf, 3000), "N3 Echo Response deadline");
+            uint8_t reply[32];
+            sockaddr_in from{};
+            socklen_t fromSize = sizeof(from);
+            const auto echoed = recvfrom(upf, reply, sizeof(reply), 0, reinterpret_cast<sockaddr *>(&from), &fromSize);
+            const auto expected = OctetString::FromHex("3202000600000000123400000e00");
+            require(echoed == expected.length() && std::memcmp(reply, expected.data(), expected.length()) == 0 &&
+                        from.sin_addr.s_addr == endpoint("127.0.0.2", 2152).sin_addr.s_addr && ntohs(from.sin_port) == 2152,
+                    "N3 Echo Response bytes or origin differ");
+            std::cout << "NR-N3-ECHO" << std::endl;
+        }
 
         NasPeer nas(n2);
         if (!nas.registerUe(profile ? profile : ""))
@@ -595,6 +608,32 @@ int main(int argc, char **argv)
 
         const bool full = profile && std::strcmp(profile, "full") == 0;
         const char *dataScenario = std::getenv("UNIRANSIM_NR_FIXTURE_DATA_SCENARIO");
+        if (ipFixture())
+        {
+            require(full, "IPv6 fixture requires profile 2");
+            const int type = std::strcmp(dataScenario, "ipv6") == 0 ? 2 : 3;
+            const auto address = OctetString::FromHex(type == 2 ? "0000000000001234" : "00000000000012340a460102");
+            const auto alpha = [&] {
+                return nas.establish(1, nas.receiveEstablishment(1, "alpha", type), "alpha", address, true, {}, type);
+            };
+            const auto first = alpha();
+            nas.establish(2, nas.receiveEstablishment(2, "beta"), "beta", OctetString::FromHex("0a460202"), true);
+            require(readable(STDIN_FILENO, 15000) && std::cin.get() == 'r', "initial IP test did not request release");
+            nas.release(1, true);
+            std::cout << "NR-IP-ALPHA-RELEASED" << std::endl;
+            require(alpha() != first, "recreated IPv6 session reused a DL TEID");
+            require(readable(STDIN_FILENO, 15000) && std::cin.get() == 'r', "recreated IP test did not request release");
+            nas.release(1, true);
+            std::cout << "NR-IP-ALPHA-RECREATED-RELEASED" << std::endl;
+            require(alpha() != first, "pending IPv6 session reused a DL TEID");
+            require(readable(STDIN_FILENO, 15000) && std::cin.get() == 'r', "pending IP test did not request release");
+            nas.release(1, true);
+            nas.release(2, true);
+            n2.releaseContext();
+            std::cout << "NR-UE-CONTEXT-RELEASE" << std::endl;
+            require(readable(STDIN_FILENO, 12000) && std::cin.get() == 'q', "IP fixture cleanup acknowledgement missing");
+            return 0;
+        }
         const bool tamper = dataScenario && std::strcmp(dataScenario, "drb-tamper") == 0;
         const bool loss = dataScenario && std::strcmp(dataScenario, "drb-loss") == 0;
         const bool pressure = dataScenario && std::strcmp(dataScenario, "drb-pressure") == 0;

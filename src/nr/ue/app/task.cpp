@@ -175,12 +175,13 @@ void UeAppTask::setupTunInterface(const NmUeStatusUpdate &session)
         return;
     }
 
-    if (session.pduAddress->sessionType != nas::EPduSessionType::IPV4 ||
-        session.sessionType != nas::EPduSessionType::IPV4)
-    {
-        m_logger->err("Connection could not setup. PDU session type is not supported.");
+    const auto families = platform::ip::SessionFamilies(static_cast<unsigned>(session.sessionType));
+    const auto &wire = session.pduAddress->pduAddressInformation;
+    if (!families || session.pduAddress->sessionType != session.sessionType)
         return;
-    }
+    const auto address = platform::ip::DecodeSessionAddress(*families, wire.data(), wire.length());
+    if (!address)
+        return;
 
     int psi = session.psi;
     if (psi == 0 || psi > 15)
@@ -220,11 +221,17 @@ void UeAppTask::setupTunInterface(const NmUeStatusUpdate &session)
         return;
     }
 
-    std::string ipAddress = utils::OctetStringToIp(session.pduAddress->pduAddressInformation);
-
-    bool r = tun::TunConfigure(allocatedName, ipAddress, requestedNetmask, cons::TunMtu, nsName,
-                               m_base->config->useNamespace, m_base->config->configureRouting, error);
-    if (!r || error.length() > 0)
+    const std::string ipAddress = address->ipv4
+        ? utils::OctetStringToIp(OctetString::FromOctet4(octet4{(*address->ipv4)[0], (*address->ipv4)[1],
+                                                    (*address->ipv4)[2], (*address->ipv4)[3]}))
+        : "IPv6 prefix pending";
+    const bool namespaced = m_base->config->useNamespace;
+    const bool routing = m_base->config->configureRouting;
+    const bool v6Ready = !address->iid ||
+        tun::TunConfigureIpv6(allocatedName, *address->iid, cons::TunMtu, nsName, namespaced, namespaced && routing, error);
+    const bool v4Ready = v6Ready && (!address->ipv4 ||
+        tun::TunConfigure(allocatedName, ipAddress, requestedNetmask, cons::TunMtu, nsName, namespaced, routing, error));
+    if (!v4Ready)
     {
         m_logger->err("TUN configuration failure [%s]", error.c_str());
         close(fd);

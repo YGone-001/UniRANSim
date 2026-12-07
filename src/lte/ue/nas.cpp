@@ -202,9 +202,14 @@ void DecodeEsmContainer(const std::vector<uint8_t> &esm, DownlinkMessage &result
     const size_t pdnLength = esm[offset];
     if (pdnLength < 2 || offset + 1 + pdnLength > esm.size())
         throw DecodeError("Malformed PDN address in Activate Default EPS Bearer Context Request");
-    if (esm[offset + 1] == 1 && pdnLength >= 5)
-        std::copy(esm.begin() + static_cast<std::ptrdiff_t>(offset + 2),
-                  esm.begin() + static_cast<std::ptrdiff_t>(offset + 6), bearer.pdnAddress.begin());
+    const auto type = platform::ip::SessionFamilies(esm[offset + 1] & 7U);
+    const auto address = type ? platform::ip::DecodeSessionAddress(*type, esm.data() + offset + 2, pdnLength - 1)
+                              : std::nullopt;
+    if (!address)
+        throw DecodeError("Unsupported or invalid EPS PDN address");
+    bearer.pdnType = *type;
+    bearer.sessionAddress = *address;
+    bearer.pdnAddress = address->ipv4.value_or(platform::ip::Ipv4{});
     offset += 1 + pdnLength;
 
     result.attachAccept.bearer = bearer;

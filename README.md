@@ -70,15 +70,15 @@ session recreation and two sessions using one authorized DNN.
 
 | Area | Status | Notes |
 |---|---|---|
-| NR gNB/UE core procedures | Deterministically verified with production processes | Initial registration, 5G-AKA with NIA2/NEA2, and IPv4 PDU session setup and release with isolated test peers |
-| NR user plane (TUN, N3 GTP-U and N6) | Real IPv4 core verified | Legacy and SRB-aware profiles carry raw IPv4. `rlsFullBearer: true` on both nodes enables [RRC-configured DRB12/AM12 with SDAP and NEA2/NIA2](docs/user-plane/nr-protected-user-plane.md). Synthetic fixtures verify two IPv4 sessions and release. |
+| NR gNB/UE core procedures | Deterministically verified with production processes | Initial registration, 5G-AKA with NIA2/NEA2, and IPv4, IPv6 and IPv4v6 PDU session setup and release with isolated test peers |
+| NR user plane (TUN, N3 GTP-U and N6) | Real IPv4 core verified | Legacy and SRB-aware profiles carry raw IPv4. `rlsFullBearer: true` on both nodes enables [RRC-configured DRB12/AM12 with SDAP and NEA2/NIA2](docs/user-plane/nr-protected-user-plane.md). Synthetic fixtures verify IPv4, IPv6 and IPv4v6 and sibling continuity through release and recreation. |
 | NR RLC engine | Deterministically verified in isolation | TM, UM with 6/12-bit SN and AM with 12/18-bit SN. Supported wire formats, timers, segmentation and recovery are covered in `nr-tests` |
 | NR PDCP and AS security foundation | Deterministically verified in isolation | SRB12, DRB12 and DRB18 with initial key derivation and NEA2/NIA2 |
 | NR signaling bearers and initial RRC AS security | Multiprocess verified in the opt-in bearer-aware RLS profile | SRB0 with RLC TM; SRB1 with PDCP12 and RLC AM12; real SecurityModeCommand/Complete using NEA2/NIA2 |
 | NR PDCP/RLC composition | Deterministically verified in isolation | Bidirectional AM, UM loss and reordering, protected retransmission, backpressure and generation fencing |
 | LTE Attach/Detach/Service Request over SRB1 | Accepted | Real Open5GS Attach/Detach/user plane on historical SHA; multi-process verified on current baseline |
-| LTE default and dedicated bearers | Accepted (IPv4 only) | TFT, ordered restoration, QoS identity metadata; bearer modify not wired in UE loop |
-| LTE DRB user plane (PDCP/RLC AM/GTP-U/TUN) | Accepted (IPv4 only) | Multi-process end-to-end acceptance; IPv6/IPv4v6 unimplemented |
+| LTE default and dedicated bearers | Production integrated | TFT, ordered restoration and QoS metadata. Bounded Bearer Modification uses the LTE NAS and S1AP dispatchers. |
+| LTE DRB user plane (PDCP/RLC AM/GTP-U/TUN) | Multiprocess verified | IPv4, IPv6 and IPv4v6 over simulated Uu, with IPv4 S1-U outer transport. |
 | LTE ECM-IDLE paging restoration | Accepted | Real PCCH paging and Service Request (multi-process verified) |
 | LTE 512-UE isolated scalability | Accepted (historical SHA) | Accepted on isolated EPC prior to library split; not re-run after refactorings |
 | LTE S1 handover (isolated simulator) | Implemented, bounded | Stops at the isolated core-path boundary |
@@ -89,7 +89,9 @@ session recreation and two sessions using one authorized DNN.
 | Physical layer | Not implemented | Radio is simulated, never RF |
 
 The [NR Open5GS interoperability procedure](docs/operations/nr-open5gs-interoperability.md)
-describes the separately authorized real-core qualification.
+describes the separately authorized real IPv4 qualification. The
+[dual-stack user-plane record](docs/user-plane/dual-rat-ipv6-user-plane.md)
+describes the production IPv6/IPv4v6 profile.
 
 ## Architecture overview
 
@@ -228,6 +230,7 @@ sudo unshare --net -- bash -c '
 | Production NR signaling runtime | [Radio profile](docs/protocols/nr-radio-bearer-transport.md), [SRB runtime](docs/protocols/nr-srb-runtime.md), [AS activation](docs/protocols/nr-rrc-as-security-activation.md) |
 | NR PDCP, AS security and bearer composition | `docs/protocols/nr-pdcp-engine.md`, `docs/protocols/nr-as-security-foundation.md`, `docs/protocols/nr-pdcp-rlc-bearer-integration-contract.md` |
 | User-plane records | `docs/user-plane/` |
+| Dual-stack runtime and tests | [User plane](docs/user-plane/dual-rat-ipv6-user-plane.md), [isolated acceptance](docs/operations/dual-stack-integration-testing.md) |
 | Performance records | `docs/performance/` |
 | Operations and live EPC | `docs/operations/` |
 | Historical engineering records | `docs/history/README.md` |

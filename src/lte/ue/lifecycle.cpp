@@ -64,10 +64,11 @@ const char *ToString(AccessBootstrap bootstrap)
 
 void MobilityContext::onAttachComplete(uint8_t ebi, const std::array<uint8_t, 4> &ipv4,
                                        std::optional<std::array<uint8_t, 11>> assignedGuti,
-                                       const std::vector<uint8_t> &assignedTaiList, uint8_t periodicTimer)
+                                       const std::vector<uint8_t> &assignedTaiList, uint8_t periodicTimer,
+                                       std::optional<platform::ip::Iid> ipv6Iid)
 {
     if (emm != EmmState::DEREGISTERED || ecm != EcmState::CONNECTED || ebi == 0 ||
-        ipv4 == std::array<uint8_t, 4>{})
+        (ipv4 == std::array<uint8_t, 4>{} && (!ipv6Iid || *ipv6Iid == platform::ip::Iid{})))
         throw LifecycleError("Invalid EPS Attach completion transition");
     // A registration with no readable authorized tracking areas is not a
     // registration this context can reason about later, so the assignment has

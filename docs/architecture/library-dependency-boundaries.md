@@ -11,7 +11,8 @@ monolithic `common-lib`.
 | Target | Sources (`src/lib/...` or `src/...`) | Public / private dependencies | Consumers |
 |---|---|---|---|
 | `utils` | `src/utils/` | `ext` | all first-party targets |
-| `tun-platform` | `src/platform/tun/` | `PRIVATE utils pthread` | `ue`, `lte-ue-lib` |
+| `ip-platform` | `src/platform/ip/` | No library dependencies | `tun-platform`, `gnb`, `nr-bearer`, `lte-user-plane-common` |
+| `tun-platform` | `src/platform/tun/` | `PUBLIC ip-platform`, `PRIVATE utils pthread` | `ue`, `lte-ue-lib` |
 | `common-crypto` | `src/lib/crypt/*.{hpp,cpp}` | `PUBLIC utils`, `PRIVATE ext` | `lte-security`, `lte-ue-lib`, `ue`, `nr-security`, `nr-tests`, peer tools |
 | `common-udp` | `src/lib/udp/*.{hpp,cpp}` | `PUBLIC utils` | `common-app`, `lte-enb-lib`, `lte-ue-lib`, `gnb`, `ue`, `nr-tests`, SGW peer, offline measurement tools |
 | `common-sctp` | `src/lib/sctp/*.{hpp,cpp}` | `PUBLIC utils`, `PRIVATE sctp` | `lte-enb-lib`, `gnb`, `nr-tests` |
@@ -83,7 +84,7 @@ The combined `nr-tests` executable exercises both RATs and is built only when bo
 `cmake/ArchitectureGate.cmake` (`uniransim_require_no_target_dependency`) runs on every CMake configure, resolving `ALIASED_TARGET`, handling `INTERFACE_LIBRARY` and imported targets, unwrapping generator expressions (including `$<LINK_ONLY:...>`), and skipping disabled RAT roots safely:
 
 - Monolithic `common-lib` must not exist.
-- Shared infrastructure (`utils`, `tun-platform`, `common-crypto`, `common-udp`, `common-sctp`, `common-asn-utils`, `common-app`) must not depend on any NR or LTE target.
+- Shared infrastructure (`utils`, `ip-platform`, `tun-platform`, `common-crypto`, `common-udp`, `common-sctp`, `common-asn-utils`, `common-app`) must not depend on any NR or LTE target.
 - LTE targets must not depend on NR node or NR protocol/codec targets (`gnb`, `ue`, `asn-ngap`, `asn-rrc`, `nr-*`).
 - NR targets must not depend on LTE node or LTE protocol/codec targets (`lte-*`, `asn-lte-rrc`).
 - `nr-cli` must not depend on `gnb`, `ue`, `asn-ngap`, `asn-rrc`, `nr-ngap`, `nr-rrc`, `nr-nas`, `nr-rls`, `nr-rlc`, `nr-pdcp`, `nr-security`, `nr-sdap`, or `nr-bearer`.

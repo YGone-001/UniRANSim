@@ -199,12 +199,13 @@ void S1uEndpoint::handleGPdu(const gtpu::Packet &packet, const InetAddress &peer
     }
     try
     {
-        bearer->validateDownlink(packet.teid, packet.payload.data(), packet.payload.size());
+        const auto *linkedDefault = m_registry.findBearer(*entry, bearer->parameters().linkedDefaultEbi);
+        bearer->validateDownlink(packet.teid, packet.payload.data(), packet.payload.size(), linkedDefault);
     }
     catch (const std::exception &e)
     {
         ++entry->counters.malformedDrops;
-        Log("WARN", std::string("Dropped invalid downlink IPv4 packet: ") + e.what());
+        Log("WARN", std::string("Dropped invalid downlink IP packet: ") + e.what());
         return;
     }
 
@@ -282,7 +283,8 @@ void S1uEndpoint::forwardUplink(EnbUeEntry &entry, BearerContext &bearer, const 
     }
     try
     {
-        bearer.validateUplink(entry.radioUeId, packet, size);
+        const auto *linkedDefault = m_registry.findBearer(entry, bearer.parameters().linkedDefaultEbi);
+        bearer.validateUplink(entry.radioUeId, packet, size, linkedDefault);
     }
     catch (const std::exception &)
     {

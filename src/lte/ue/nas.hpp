@@ -9,6 +9,8 @@
 // EPS NAS and ESM primitives used by the LTE UE vertical slice.
 #pragma once
 
+#include <platform/ip/packet.hpp>
+
 #include "types.hpp"
 #include <lte/common/tft/tft.hpp>
 
@@ -100,6 +102,8 @@ struct ActivateDefaultEpsBearerContextRequest
     uint8_t qci{};
     std::string apn;
     std::array<uint8_t, 4> pdnAddress{};
+    platform::ip::Families pdnType{platform::ip::Families::IPv4};
+    platform::ip::SessionAddress sessionAddress{};
     std::vector<uint8_t> raw;
 };
 

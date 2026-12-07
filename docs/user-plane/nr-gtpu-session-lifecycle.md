@@ -1,6 +1,6 @@
 # NR GTP-U session lifecycle
 
-Production IPv4 uplink goes from Linux TUN through the UE's `TunTask`,
+Legacy and SRB-aware IPv4 uplink goes from Linux TUN through the UE's `TunTask`,
 `UeAppTask` and `NasSm`, then over UDP RLS to the gNB's RLS and GTP tasks and
 out over N3 GTP-U. Downlink follows the reverse path. The RLS data PDU carries
 the PSI and the IPv4 packet. Uplink N3 uses the signalled UPF address and TEID
@@ -24,15 +24,16 @@ than either cap provides a deterministic rejection check independent of refill
 timing.
 
 GTP-U decoding checks the datagram and extension boundaries before forwarding.
-The GTP task requires a complete IPv4 packet and drops a G-PDU whose downlink
+The GTP task requires a complete IP packet in the negotiated family and drops a G-PDU whose downlink
 TEID is unknown or released. A test of session recreation verifies the new
 mapping and verifies that the old TEID still drops. The gNB responds to a
 bounded Echo Request with the original sequence number.
 
-The verified data path is IPv4 over simulated RLS, with nr-rlc source only and
-NR PDCP absent. QFI selection uses the first configured flow. Multi-QFI packet
-classification, real 5GC interoperation and full 5GS QoS enforcement are outside
-the verified profile.
+Profiles 0 and 1 carry raw IPv4. Profile 2 carries IPv4, IPv6 or IPv4v6
+through protected SDAP/PDCP/RLC with one default QFI. The real-core record
+qualifies a specific IPv4 topology. The [dual-stack record](dual-rat-ipv6-user-plane.md)
+describes isolated IPv6 qualification. General multi-QFI classification and
+full 5GS QoS enforcement remain outside the profile.
 
 ## Full bearer-aware session transaction
 

@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <platform/ip/packet.hpp>
+
 #include "types.hpp"
 
 #include <array>
@@ -23,6 +25,7 @@ class TunDevice
 {
   public:
     TunDevice(const TunConfig &config, const std::array<uint8_t, 4> &ipv4Address);
+    TunDevice(const TunConfig &config, const platform::ip::SessionAddress &addresses);
     ~TunDevice();
 
     TunDevice(const TunDevice &) = delete;

@@ -21,6 +21,7 @@
 #include <lib/app/monitor.hpp>
 #include <lib/app/ue_ctl.hpp>
 #include <lib/nas/nas.hpp>
+#include <platform/ip/packet.hpp>
 #include <utils/common_types.hpp>
 #include <utils/json.hpp>
 #include <utils/locked.hpp>
@@ -350,6 +351,8 @@ struct PduSession
 
     EPsState psState{};
     bool uplinkPending{};
+    nas::EPduSessionType requestedType{};
+    platform::ip::SessionAddress address{};
 
     nas::EPduSessionType sessionType{};
     std::optional<std::string> apn{};

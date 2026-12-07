@@ -7,6 +7,7 @@ target_compile_options(gnb PRIVATE -Wall -Wextra -pedantic -Wno-unused-parameter
 
 target_link_libraries(gnb PUBLIC
     nr-bearer
+    ip-platform
     utils
     common-app
     common-asn-utils

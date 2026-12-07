@@ -7,6 +7,7 @@
 //
 
 #include "config.hpp"
+#include <arpa/inet.h>
 
 #include <lib/udp/server.hpp>
 
@@ -79,9 +80,18 @@ void ValidateRoute(const std::string &route)
 {
     unsigned a = 0, b = 0, c = 0, d = 0, prefix = 0;
     char extra = 0;
+    const auto separator = route.find('/');
+    if (route.find(':') != std::string::npos && separator != std::string::npos)
+    {
+        in6_addr address{};
+        if (inet_pton(AF_INET6, route.substr(0, separator).c_str(), &address) == 1 &&
+            std::sscanf(route.c_str() + separator + 1, "%u%c", &prefix, &extra) == 1 &&
+            prefix > 0 && prefix <= 128)
+            return;
+    }
     if (std::sscanf(route.c_str(), "%u.%u.%u.%u/%u%c", &a, &b, &c, &d, &prefix, &extra) != 5 ||
         a > 255 || b > 255 || c > 255 || d > 255 || prefix == 0 || prefix > 32)
-        throw std::runtime_error("Field 'tun.routes' must contain IPv4 CIDRs and must not contain a default route");
+        throw std::runtime_error("Field 'tun.routes' must contain IPv4 or IPv6 CIDRs with a nonzero prefix");
 }
 
 template <size_t N> std::array<uint8_t, N> Hex(const YAML::Node &node, const std::string &field)

@@ -32,13 +32,14 @@ src/
 │       ├── rrc-runtime/     Uu transport, RLC AM, SRB1, DRB runtime
 │       ├── security/        TS 33.401 AS key hierarchy and PDCP security
 │       ├── radio-link/      LTE simulated-radio framing used by both sides
-│       ├── user-plane/      IPv4 packet parsing and validation
+│       ├── user-plane/      LTE IP adapter and legacy IPv4 validation
 │       └── tft/             Traffic Flow Template decoding and classification
 ├── asn/
 │   ├── asn1c/               ASN.1 runtime
 │   ├── ngap/                generated NGAP codec
 │   ├── rrc/                 generated NR RRC codec
 │   └── lte-rrc/             generated LTE RRC codec
+├── platform/ip/             RAT-neutral bounded IP and address handling
 ├── platform/tun/            RAT-neutral Linux TUN services
 ├── lib/                     shared protocol and platform libraries
 ├── utils/                   configuration, logging, utility code
@@ -72,10 +73,13 @@ src/
 
 ### Platform
 
+- `src/platform/ip/` owns bounded packet validation, session address
+  decoding and IPv6 Router Advertisement checks. `ip-platform` has no
+  LTE, NR or OS dependency.
 - `src/platform/tun/` owns Linux TUN device creation and configuration,
   interface and namespace naming, the injectable system environment, and
   namespace ownership and cleanup.
-- It builds `tun-platform` and depends only on `utils` and the platform thread
+- It builds `tun-platform` and uses `ip-platform`, `utils` and the platform thread
   library. It does not include NR or LTE headers and holds no RAT state.
 
 `lte/ue/radio_link` was removed as an ownership anomaly: the file was stored
@@ -112,7 +116,8 @@ lives in `lte/common/radio-link/` and keeps the same target and behaviour.
 | `common-sctp` | `src/lib/sctp` | `utils` (`PRIVATE sctp`) |
 | `common-asn-utils` | `src/lib/asn/utils` | `utils`, `asn-asn1c` |
 | `common-app` | `src/lib/app/{base_app,cli_base,proc_table}` | `utils`, `common-udp` |
-| `tun-platform` | `src/platform/tun` | `PRIVATE utils pthread` |
+| `ip-platform` | `src/platform/ip` | No library dependencies |
+| `tun-platform` | `src/platform/tun` | `PUBLIC ip-platform`, `PRIVATE utils pthread` |
 | `utils` | `src/utils` | `ext` (spdlog, yaml-cpp and platform utilities) |
 | `ext` | `src/ext` | vendored libraries |
 
@@ -146,7 +151,7 @@ graph and standalone `UNIRANSIM_BUILD_LTE` / `UNIRANSIM_BUILD_NR` modes:
           NR UE          LTE UE
 ```
 
-- `tun-platform` owns `AllocateTun`, `ConfigureTun`, `CleanupTun`, naming,
+- `tun-platform` owns `AllocateTun`, `ConfigureTun`, `ConfigureIpv6`, `CleanupTun`, naming,
   namespace ownership and the injectable `TunEnvironment`.
 - The NR adapter `src/nr/ue/tun/` keeps `TunTask`, NTS delivery, PDU-session
   association, logs and namespace semantics. Its `tun.cpp` calls the platform

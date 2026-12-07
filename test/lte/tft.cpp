@@ -357,3 +357,28 @@ TEST_CASE("lte/tft: adding a filter identifier that already exists is rejected")
     CHECK_THROWS_AS(state.apply(duplicate), lte::tft::TftError);
     CHECK(state.size() == 2);
 }
+
+TEST_CASE("lte/tft: IPv6 remote prefix and UDP ports follow a bounded destination extension")
+{
+    // TS 24.008 remote-prefix component 0x21, protocol 0x30, port 0x50.
+    const std::vector<uint8_t> wire{0x21, 0x30, 1, 23, 0x21, 0x20, 1, 0x0d, 0xb8, 0x04, 0, 0, 1,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 64, 0x30, 17, 0x50, 0x13, 0x88};
+    const auto tft = lte::tft::Decode(wire.data(), wire.size());
+    REQUIRE(tft.filters.front().remoteIpv6);
+    CHECK(tft.filters.front().remoteIpv6->prefixLength == 64);
+    auto packet = std::vector<uint8_t>{0x60,0,0,0,0,16,60,64,
+                                     0x20,1,0x0d,0xb8,0x04,0,0,2,0,0,0,0,0,0,0,1,
+                                     0x20,1,0x0d,0xb8,0x04,0,0,1,0,0,0,0,0,0,0,9,
+                                     17,0,0,0,0,0,0,0, 0x1b,0x58,0x13,0x88,0,8,0,0};
+    CHECK(lte::tft::Classify(tft.filters, packet.data(), packet.size(), true) != nullptr);
+    packet[30] = 0x7f;
+    CHECK(lte::tft::Classify(tft.filters, packet.data(), packet.size(), true) == nullptr);
+    packet[30] = 0;
+    packet[6] = 44;
+    CHECK_THROWS(lte::tft::Classify(tft.filters, packet.data(), packet.size(), true));
+    const auto ipv4 = UdpPacket(7000, 5000);
+    CHECK(lte::tft::Classify(tft.filters, ipv4.data(), ipv4.size(), true) == nullptr);
+    auto malformed = wire;
+    malformed[21] = 129;
+    CHECK_THROWS_AS(lte::tft::Decode(malformed.data(), malformed.size()), lte::tft::TftError);
+}

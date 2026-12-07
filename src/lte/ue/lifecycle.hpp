@@ -7,6 +7,8 @@
 //
 #pragma once
 
+#include <platform/ip/packet.hpp>
+
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -151,7 +153,8 @@ struct MobilityContext
 
     void onAttachComplete(uint8_t ebi, const std::array<uint8_t, 4> &ipv4,
                           std::optional<std::array<uint8_t, 11>> assignedGuti,
-                          const std::vector<uint8_t> &assignedTaiList, uint8_t periodicTimer);
+                          const std::vector<uint8_t> &assignedTaiList, uint8_t periodicTimer,
+                          std::optional<platform::ip::Iid> ipv6Iid = {});
     void onS1ContextEstablished(uint32_t enbId, uint32_t mmeId);
     // The network accepted a Service Request and restored this UE's access. The
     // S1AP identity pair belongs to the eNB/MME exchange and is not carried to

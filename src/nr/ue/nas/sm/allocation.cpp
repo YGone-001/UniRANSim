@@ -12,14 +12,8 @@
 namespace nr::ue
 {
 
-int NasSm::allocatePduSessionId(const SessionConfig &config)
+int NasSm::allocatePduSessionId()
 {
-    if (config.type != nas::EPduSessionType::IPV4)
-    {
-        m_logger->debug("PDU session type [%s] is not supported", nas::utils::EnumToString(config.type));
-        return 0;
-    }
-
     auto &arr = m_pduSessions;
 
     int id = -1;

@@ -14,6 +14,7 @@
 #include <lte/common/radio-link/radio_link.hpp>
 #include <lte/ue/tun.hpp>
 #include <lib/udp/server.hpp>
+#include <utils/octet_string.hpp>
 
 #include <algorithm>
 #include <array>
@@ -165,6 +166,36 @@ TEST_CASE("lte/user-plane/bearer: identity, EBI, address, duplicate and released
     bearer.activateUe(1, 5, {10, 45, 0, 2});
     auto downlink = Ipv4({10, 45, 0, 1}, {10, 45, 0, 2});
     CHECK_THROWS(bearer.validateDownlink(0x01020304, downlink.data(), downlink.size()));
+}
+
+TEST_CASE("lte/user-plane/bearer: a dedicated IPv6 tunnel uses the linked default PDN prefix")
+{
+    using namespace lte::enb;
+    DefaultBearerContext owner;
+    owner.establish(Parameters());
+    platform::ip::SessionAddress address{std::nullopt, platform::ip::Iid{0, 0, 0, 0, 0, 0, 0x12, 0x34}};
+    owner.activateSession(1, 5, address);
+
+    DefaultBearerContext dedicated(BearerKind::DEDICATED);
+    auto parameters = Parameters(0x05060708);
+    parameters.erabId = 6;
+    parameters.linkedDefaultEbi = 5;
+    dedicated.establish(parameters);
+    dedicated.activateSession(1, 6, address);
+
+    const auto ra = OctetString::FromHex("6000000000303afffe800000000000000000000000000001"
+        "fe80000000000000000000000000123486009f4f400000780000000000000000"
+        "030440c000000e10000007080000000020010db8040000010000000000000000");
+    auto downlink = OctetString::FromHex("600000000008114020010db8040000010000000000000009"
+        "20010db8040000010000000000001234a419a12300080000");
+    CHECK_THROWS(dedicated.validateDownlink(parameters.localTeid, downlink.data(), downlink.length(), &owner));
+    CHECK_THROWS(dedicated.validateDownlink(parameters.localTeid, ra.data(), ra.length(), &owner));
+    REQUIRE_NOTHROW(owner.validateDownlink(Parameters().localTeid, ra.data(), ra.length()));
+    CHECK_NOTHROW(dedicated.validateDownlink(parameters.localTeid, downlink.data(), downlink.length(), &owner));
+    CHECK_THROWS(dedicated.validateDownlink(Parameters().localTeid, downlink.data(), downlink.length(), &owner));
+    CHECK_THROWS(dedicated.validateDownlink(parameters.localTeid, downlink.data(), downlink.length()));
+    owner.releaseAccessTransport();
+    CHECK_THROWS(dedicated.validateDownlink(parameters.localTeid, downlink.data(), downlink.length(), &owner));
 }
 
 TEST_CASE("lte/user-plane/radio-link: NAS, data, readiness and direction remain distinct")

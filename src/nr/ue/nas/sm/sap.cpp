@@ -57,7 +57,10 @@ void NasSm::handleUplinkDataRequest(int psi, OctetString &&data)
         state != EMmSubState::MM_SERVICE_REQUEST_INITIATED_PS)
         return;
 
-    if (m_pduSessions[psi]->psState != EPsState::ACTIVE)
+    if (psi < PduSession::MIN_ID || psi > PduSession::MAX_ID || m_pduSessions[psi]->psState != EPsState::ACTIVE)
+        return;
+    const auto packet = platform::ip::Parse(data.data(), data.length());
+    if (!packet || !platform::ip::MatchesSessionEndpoint(m_pduSessions[psi]->address, *packet, true))
         return;
 
     if (m_mm->m_cmState == ECmState::CM_CONNECTED)
@@ -109,8 +112,11 @@ void NasSm::handleDownlinkDataRequest(int psi, OctetString &&data)
         state != EMmSubState::MM_SERVICE_REQUEST_INITIATED_PS)
         return;
 
-    if (m_base->config->rlsFullBearer &&
-        (!m_drbBindings.count(psi) || m_pduSessions[psi]->psState != EPsState::ACTIVE))
+    if (psi < PduSession::MIN_ID || psi > PduSession::MAX_ID || m_pduSessions[psi]->psState != EPsState::ACTIVE ||
+        (m_base->config->rlsFullBearer && !m_drbBindings.count(psi)))
+        return;
+    const auto packet = platform::ip::Parse(data.data(), data.length());
+    if (!packet || !platform::ip::AcceptDownlink(m_pduSessions[psi]->address, *packet, data.data(), data.length()))
         return;
     auto w = std::make_unique<NmUeNasToApp>(NmUeNasToApp::DOWNLINK_DATA_DELIVERY);
     w->psi = psi;

@@ -147,6 +147,7 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
     bool defaultBearerAccepted = false;
     uint8_t activeEbi = 0;
     std::array<uint8_t, 4> assignedIpv4{};
+    platform::ip::SessionAddress sessionAddress{};
     std::unique_ptr<TunDevice> tun;
     // Dedicated EPS bearers accepted on top of the default bearer. Each keeps
     // its own TFT so an uplink packet is routed by what the network selected,
@@ -319,9 +320,8 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                             }
                             try
                             {
-                                const auto ipv4 = ip::Validate(ip.data(), ip.size(),
-                                                               static_cast<size_t>(config.tun.mtu));
-                                if (ipv4.destination != assignedIpv4)
+                                const auto packet = platform::ip::Parse(ip.data(), ip.size(), config.tun.mtu);
+                                if (!packet || !platform::ip::AcceptDownlink(sessionAddress, *packet, ip.data(), ip.size()))
                                     throw ip::ValidationError(
                                         "DRB downlink destination does not match the assigned UE address");
                                 if (tun->writePacket(ip.data(), ip.size()))
@@ -369,6 +369,7 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                     ready.ebi = drb.ebi;
                     ready.generation = mobility.accessGeneration;
                     ready.ipv4 = assignedIpv4;
+                    ready.ipv6Iid = sessionAddress.iid;
                     if (!uuDrbs->SendReady(ready))
                         throw std::runtime_error("the DRB ready confirmation could not be sent");
                 }
@@ -826,6 +827,12 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                     throw nas::DecodeError("Attach Accept did not carry Activate Default EPS Bearer Context Request");
                 if (defaultBearerAccepted)
                     throw nas::DecodeError("Duplicate Activate Default EPS Bearer Context Request");
+                const auto requested = config.pdnType == "IPv4" ? platform::ip::Families::IPv4 :
+                    config.pdnType == "IPv6" ? platform::ip::Families::IPv6 : platform::ip::Families::Dual;
+                if (!platform::ip::AllowsNegotiated(requested, accept.bearer->pdnType) ||
+                    (!uuTransport && accept.bearer->sessionAddress.iid))
+                    throw nas::DecodeError("Unsupported negotiated PDN address family for this radio path");
+                sessionAddress = accept.bearer->sessionAddress;
                 defaultBearerAccepted = true;
                 state = State::DEFAULT_BEARER_PENDING;
                 LogState(state);
@@ -847,9 +854,8 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                 defaultConfiguration.qci = accept.bearer->qci;
                 defaultConfiguration.epsQos = {accept.bearer->qci};
                 assignedIpv4 = accept.bearer->pdnAddress;
-                if (assignedIpv4 == std::array<uint8_t, 4>{})
-                    throw nas::DecodeError("Default bearer did not provide a supported non-zero IPv4 PDN address");
-                mobility.onAttachComplete(activeEbi, assignedIpv4, accept.guti, accept.taiList, accept.t3412);
+                mobility.onAttachComplete(activeEbi, assignedIpv4, accept.guti, accept.taiList, accept.t3412,
+                                          sessionAddress.iid);
                 mobility.securityContextValid = security.securityActive;
                 if (uuTransport && mobility.guti.has_value())
                 {
@@ -891,7 +897,7 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                                     Ipv4ToString(assignedIpv4) + " S-TMSI{" + sTmsiText + "} TAI-list=" +
                                     taiText.str());
                 }
-                try { tun = std::make_unique<TunDevice>(config.tun, assignedIpv4); }
+                try { tun = std::make_unique<TunDevice>(config.tun, sessionAddress); }
                 catch (const std::exception &e)
                 {
                     if (config.tun.required) throw;
@@ -901,8 +907,9 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                 {
                     state = State::TUN_READY;
                     LogState(state);
-                    Log("INFO", "LTE TUN " + tun->name() + " configured with " + Ipv4ToString(assignedIpv4) +
-                                    "/32 MTU=" + std::to_string(config.tun.mtu) +
+                    const auto addressText = sessionAddress.ipv4 ? Ipv4ToString(assignedIpv4) + "/32" : "IPv6 link-local";
+                    Log("INFO", "LTE TUN " + tun->name() + " configured with " + addressText +
+                                    " MTU=" + std::to_string(config.tun.mtu) +
                                     " explicit-routes=" + std::to_string(config.tun.routes.size()));
 
                     if (uuTransport)
@@ -928,7 +935,8 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                 }
                 scenarioDeadline = std::chrono::steady_clock::now() +
                                    std::chrono::milliseconds(config.lifecycle.triggerAfterMs);
-                Log("INFO", tun ? "EPS Attach complete; persistent IPv4 user plane is active"
+                Log("INFO", tun ? (sessionAddress.iid ? "EPS Attach complete; IPv6 prefix discovery uses the bearer"
+                                                     : "EPS Attach complete; persistent IPv4 user plane is active")
                                  : "EPS Attach complete; bearer signaling active without local user plane");
                 return std::nullopt;
     };
@@ -1571,10 +1579,9 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                 tunHadUplink = true;
                 try
                 {
-                    const auto ipv4 = ip::Validate(packet.data(), packet.size(),
-                                                   static_cast<size_t>(config.tun.mtu));
-                    if (ipv4.source != assignedIpv4)
-                        throw ip::ValidationError("TUN uplink source does not match the assigned UE IPv4 address");
+                    const auto info = platform::ip::Parse(packet.data(), packet.size(), config.tun.mtu);
+                    if (!info || !platform::ip::MatchesSessionEndpoint(sessionAddress, *info, true))
+                        throw ip::ValidationError("TUN uplink source does not match the assigned UE address");
                     ++tunUplinkPackets;
                     tunUplinkBytes += packet.size();
 

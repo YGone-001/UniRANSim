@@ -15,6 +15,7 @@ import tempfile
 import time
 
 from nr_fixture_bearer import RRC_CONFIG_FAULTS, Relay, verify_barred
+from dual_stack_fixture import Tunnel, record_wire, require, tun_for, udp_packet
 
 GNB = """mcc: '999'
 mnc: '70'
@@ -60,6 +61,7 @@ integrityMaxRate: {uplink: 'full', downlink: 'full'}
 
 DATA_CONTROL_FAULTS = ("drb-timeout", "drb-transaction", "drb-release-config", "drb-nas-qfi") + RRC_CONFIG_FAULTS
 DATA_FAULTS = ("drb-loss", "drb-tamper", "drb-pressure", "drb-profile-mismatch") + DATA_CONTROL_FAULTS
+IP_SCENARIOS = ("ipv6", "ipv4v6")
 BINARIES = ("nr-gnb", "nr-ue", "nr-integration-peer")
 
 
@@ -102,7 +104,8 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
         pass
     subprocess.run(["ip", "link", "set", "lo", "up"], check=True, timeout=5)
     print(f"UNIRANSIM-NR-INTEGRATION-EXECUTED {os.readlink('/proc/self/ns/net')}", flush=True)
-    establish_via_cli = full and scenario == "success"
+    ipv6_case = scenario in IP_SCENARIOS
+    establish_via_cli = full and (scenario == "success" or ipv6_case)
     if establish_via_cli:
         # nr-cli prunes entries unknown to its PID namespace. Give it a private table.
         table = Path("/tmp/UERANSIM.proc-table")
@@ -115,6 +118,8 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
     for kind, config in (("gnb", GNB), ("ue", UE)):
         if establish_via_cli and kind == "ue":
             config = config.replace("  - {type: 'IPv4', apn: 'beta', slice: {sst: 1}}\n", "")
+        if ipv6_case and kind == "ue":
+            config = config.replace("sessions:\n  - {type: 'IPv4', apn: 'alpha', slice: {sst: 1}}", "sessions: []")
         path = runtime / f"{kind}.yaml"
         if bearer_aware and kind == "ue":
             config = config.replace("gnbSearchList: [127.0.0.2]", "gnbSearchList: [127.0.0.4]")
@@ -148,6 +153,10 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
     with contextlib.ExitStack() as cleanup:
         cleanup.callback(cleanup_children, children)
         relay = cleanup.enter_context(Relay(output, scenario, full, runtime / "as-reference.key", build / "nr-integration-peer")) if bearer_aware else None
+        ip_socket = None
+        if ipv6_case:
+            ip_socket = cleanup.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
+            ip_socket.bind(("127.0.0.3", 2152))
         peer_log = output / "peer.log"
         peer = start("nr-integration-peer", peer_log.name, input_pipe=True)
         wait_for(peer, peer_log, "NR-CORE-PEER-READY", 4)
@@ -174,6 +183,10 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
                 [build / "nr-cli", "imsi-999700000070001", "-e", "ps-establish IPv4 --dnn beta --sst 1"],
                 cwd=runtime, check=True, timeout=6,
             )
+
+        if ipv6_case:
+            verify_ipv6_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, relay, ip_socket)
+            return
 
         if establish_via_cli:
             wait_for(peer, peer_log, "NR-PRODUCTION-REGISTRATION", 12)
@@ -284,6 +297,105 @@ def run_isolated(build, output, parent_namespace, runtime, bearer_aware, scenari
     print("UNIRANSIM-NR-INTEGRATION-COMPLETE: both sessions, UE context, processes and TUNs cleaned", flush=True)
 
 
+def verify_ipv6_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, relay, sock):
+    def establish(dnn, packet_type):
+        subprocess.run(
+            [build / "nr-cli", "imsi-999700000070001", "-e",
+             f"ps-establish {packet_type} --dnn {dnn} --sst 1"],
+            cwd=runtime, check=True, timeout=6,
+        )
+
+    def map_for(psi, count):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and peer.poll() is None:
+            prefix = f"NR-PDU-SESSION psi={psi} "
+            lines = [line[len(prefix):] for line in read_log(peer_log).splitlines() if line.startswith(prefix)]
+            if len(lines) >= count:
+                fields = dict(field.split("=", 1) for field in lines[count - 1].split())
+                return Tunnel(sock, ("127.0.0.2", 2152), int(fields["ul-teid"]), int(fields["dl-teid"]),
+                              int(fields["qfi"]))
+            time.sleep(.02)
+        raise RuntimeError(f"NGAP tunnel map {psi}/{count} was not committed")
+
+    def release():
+        peer.stdin.write(b"r")
+        peer.stdin.flush()
+
+    wait_for(peer, peer_log, "NR-PRODUCTION-REGISTRATION", 12)
+    establish("alpha", scenario)
+    first = map_for(1, 1)
+    establish("beta", "IPv4")
+    sibling = map_for(2, 1)
+    local, assigned, remote = "fe80::1234", "2001:db8:400:1::1234", "2001:db8:400:1::9"
+    network = "2001:db8:400:1::/64"
+    first_tun = first.discover(local, assigned, network, output / "initial-ipv6-tun.json", negative=True)
+    flows = [(assigned, remote, "initial-ipv6")]
+    if scenario == "ipv4v6":
+        require(tun_for("10.70.1.2") == first_tun, "IPv4v6 did not share a single TUN")
+        flows.append(("10.70.1.2", "10.70.1.9", "initial-ipv4"))
+    else:
+        tun_for("10.70.1.2", present=False)
+    first.probe_flows(first_tun, flows)
+    sibling_name = tun_for("10.70.2.2")
+    wrong_v6 = udp_packet(remote, assigned, 42009, 49152, b"wrong-family-ipv6")
+    sibling.send(wrong_v6, evidence=False)
+    rejected = [(sibling.qfi, wrong_v6)]
+    if scenario == "ipv6":
+        wrong_v4 = udp_packet("10.70.2.9", "10.70.2.2", 42009, 49152, b"wrong-family-ipv4")
+        first.send(wrong_v4, evidence=False)
+        rejected.append((first.qfi, wrong_v4))
+    sibling.probe(sibling_name, "10.70.2.2", "10.70.2.9", "sibling-initial", wrong_tunnel=first)
+
+    release()
+    wait_for(peer, peer_log, "NR-IP-ALPHA-RELEASED", 8)
+    tun_for(assigned, present=False)
+    tun_for(local, present=False)
+    sibling.probe(sibling_name, "10.70.2.2", "10.70.2.9", "sibling-after-release")
+    establish("alpha", scenario)
+    second = map_for(1, 2)
+    second_tun = second.discover(local, assigned, network, output / "recreated-ipv6-tun.json")
+    second.probe(second_tun, assigned, remote, "recreated-ipv6", old_teid=first.dl)
+    if scenario == "ipv4v6":
+        require(tun_for("10.70.1.2") == second_tun, "recreated IPv4v6 did not share a single TUN")
+        second.probe(second_tun, "10.70.1.2", "10.70.1.9", "recreated-ipv4")
+    release()
+    wait_for(peer, peer_log, "NR-IP-ALPHA-RECREATED-RELEASED", 8)
+    tun_for(local, present=False)
+    establish("alpha", scenario)
+    pending = map_for(1, 3)
+    require(len({first.dl, second.dl, pending.dl}) == 3, "an IPv6 release reused a downlink TEID")
+    tun_for(local)
+    rs = pending.receive(lambda ip: len(ip) >= 48 and ip[6:8] == bytes((58, 255))
+                         and ip[40:42] == b"\x85\x00")
+    require(rs[8:24] == socket.inet_pton(socket.AF_INET6, local), "pending RS used a different IID")
+    tun_for(assigned, present=False)
+    release()
+    wait_for(peer, peer_log, "NR-UE-CONTEXT-RELEASE", 9)
+    wait_for(ue, output / "ue.log", "RRC Release received", 4)
+    tun_for(assigned, present=False)
+    tun_for("10.70.2.2", present=False)
+    require(socket.if_nameindex() == [(1, "lo")], "an NR TUN survived context cleanup")
+
+    reference = runtime / "as-reference.key"
+    relay.verify_success(reference)
+    decoded = relay.data.decode_packets(reference)
+    require(all(item not in decoded.values() for item in rejected), "wrong-family N3 payload reached a DRB")
+    for item in record_wire(output, first, sibling, second, pending):
+        direction, qfi, packet = item["direction"], item["qfi"], bytes.fromhex(item["ip"])
+        matching = [key for key, value in decoded.items() if key[0] == direction and value == (qfi, packet)]
+        require(bool(matching), "exact N3 packet did not match independent DRB decryption")
+        if len(packet) > 48:
+            require(any(event[0] == "drb-amd" and event[1] == direction and event[2] == matching[0][1]
+                        and event[6] == matching[0][2] and event[7] == 1 for event in relay.events),
+                    "IPv6 data did not exercise AM segmentation")
+    stop(ue)
+    stop(gnb)
+    peer.stdin.write(b"q")
+    peer.stdin.close()
+    require(peer.wait(timeout=6) == 0, "IP fixture peer failed")
+    print(f"UNIRANSIM-NR-DUAL-STACK-COMPLETE {scenario}", flush=True)
+
+
 def cleanup_children(children):
     for child in reversed(children):
         if child.poll() is None:
@@ -350,13 +462,13 @@ def main():
     profiles.add_argument("--full-bearer", action="store_true")
     parser.add_argument("--scenario", default="success", choices=("success", "loss", "mismatch",
                         "command-mac", "unsupported-command", "transaction", "timeout", "wrong-key",
-                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS)
+                        "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IP_SCENARIOS)
     parser.add_argument("--isolated-from", help=argparse.SUPPRESS)
     parser.add_argument("--runtime-dir", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.full_bearer and args.scenario not in ("success", *DATA_FAULTS):
+    if args.full_bearer and args.scenario not in ("success", *DATA_FAULTS, *IP_SCENARIOS):
         parser.error("this scenario belongs to the SRB-aware profile")
-    if not args.full_bearer and args.scenario in DATA_FAULTS:
+    if not args.full_bearer and args.scenario in (*DATA_FAULTS, *IP_SCENARIOS):
         parser.error("DRB faults require the full bearer profile")
     if args.scenario != "success" and not (args.bearer_aware or args.full_bearer):
         parser.error("fault scenarios require bearer-aware profile")
@@ -368,7 +480,7 @@ def main():
                      args.bearer_aware or args.full_bearer, args.scenario, args.full_bearer)
         return
 
-    binaries = (*BINARIES, "nr-cli") if args.full_bearer and args.scenario == "success" else BINARIES
+    binaries = (*BINARIES, "nr-cli") if args.full_bearer and args.scenario in ("success", *IP_SCENARIOS) else BINARIES
     for name in binaries:
         binary = build / name
         if not binary.is_file() or not os.access(binary, os.X_OK):

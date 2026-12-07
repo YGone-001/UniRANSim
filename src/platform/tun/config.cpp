@@ -456,6 +456,41 @@ void ConfigureTun(const std::string &tunName, const std::string &ipAddr, const s
     }
 }
 
+void ConfigureIpv6(const std::string &tunName, const ip::Iid &iid, int mtu, const std::string &nsName,
+                   bool useNamespace, bool acceptDefaultRoute)
+{
+    const std::lock_guard<std::mutex> lock(configMutex);
+    if (!IsUsableInterfaceName(tunName) || mtu < 1280 || iid == ip::Iid{})
+        throw LibError("TUN IPv6 configuration refused: invalid device name, IID or MTU.");
+
+    CommandArgs prefix;
+    if (useNamespace)
+    {
+        const auto error = NamespaceNameError(nsName);
+        if (!error.empty())
+            throw LibError("TUN IPv6 configuration refused: " + error + ".");
+        VerifyOwnedNamespace(nsName);
+        prefix = {"ip", "netns", "exec", nsName};
+    }
+    auto run = [&prefix](CommandArgs args) {
+        args.insert(args.begin(), prefix.begin(), prefix.end());
+        RunRequired(args);
+    };
+    const auto address = ip::LinkLocal(iid);
+    char text[INET6_ADDRSTRLEN]{};
+    if (!inet_ntop(AF_INET6, address.data(), text, sizeof(text)))
+        throw LibError("Could not format the TUN IPv6 link-local address.");
+
+    run({"ip", "link", "set", "dev", tunName, "mtu", std::to_string(mtu), "addrgenmode", "none",
+         "arp", "on", "multicast", "on"});
+    const auto key = "net/ipv6/conf/" + tunName + "/";
+    run({"sysctl", "-qw", key + "disable_ipv6=0", key + "accept_ra=2", key + "autoconf=1",
+         key + "accept_dad=0", key + "use_tempaddr=0", key + "accept_ra_rtr_pref=0", key + "accept_ra_mtu=0",
+         key + "accept_ra_defrtr=" + (acceptDefaultRoute ? "1" : "0")});
+    run({"ip", "-6", "addr", "add", std::string(text) + "/64", "dev", tunName, "nodad"});
+    run({"ip", "link", "set", "dev", tunName, "up"});
+}
+
 void CleanupTun(const std::string &tunName, const std::string &nsName, bool useNamespace)
 {
     const std::lock_guard<std::mutex> lock(configMutex);

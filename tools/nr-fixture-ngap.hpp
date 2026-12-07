@@ -239,7 +239,7 @@ class N2
 
     void initialContext(const OctetString &securityKey, const OctetString &nas, const std::string &scenario) const;
     uint32_t sessionSetup(int psi, const OctetString &nas, bool reject = false, bool full = false,
-                          bool requireProtection = true, bool releaseWhilePending = false) const;
+                          bool requireProtection = true, bool releaseWhilePending = false, int ipType = 1) const;
     void sendSessionRelease(int psi, const OctetString &nas = {}) const;
     void receiveSessionRelease(int psi) const;
     void paging() const;

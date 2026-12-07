@@ -178,7 +178,7 @@ code.
   frame format, uses explicit DRB/LCID/epoch/generation for data and refuses
   raw RLS user DATA. Keep `nr-sdap` and the data bearer owners outside LTE
   and `nr-cli` closure.
-- The bounded profile is IPv4, one non-GBR default QFI and one DRB per
+- The bounded profile is IPv4, IPv6 or IPv4v6, one non-GBR default QFI and one DRB per
   session, PDCP12, AM12, and both NEA2 and NIA2. Resolve PSI/QFI from the
   authenticated NAS and NGAP procedures plus protected RRC configuration.
   Count and generation are per bearer. Never reuse a DRB identity under
@@ -193,6 +193,25 @@ code.
 - The harness requires three fresh private-namespace runs, exact TUN/N3
   traffic, independent OpenSSL verification, and cleanup. See
   `docs/user-plane/nr-protected-user-plane.md`.
+
+## Inner IPv6 and IPv4v6
+
+- Keep `ip-platform` RAT-neutral. Preserve exact packet extent validation,
+  bounded IPv6 extension traversal and opaque fragments. Keep NAS requested
+  and negotiated type distinct and refuse inconsistent address extents.
+- IPv6 and IPv4v6 use LTE simulated Uu or NR profile 2. Existing raw profiles
+  keep IPv4. Preserve PDCP protection, generation, EBI or PSI, QFI,
+  the GTP-U peer and TEID checks, and IPv4 outer transport.
+- Configure the NAS IID on the owned TUN. An in-band Router Advertisement
+  establishes the autonomous /64. Preserve per-interface ownership and the
+  namespace dev/inode checks. Keep host-wide sysctls unchanged.
+- An IPv4v6 PDN or PDU session owns both addresses and its one TUN. A linked
+  LTE dedicated bearer uses its default PDN address and its own transport.
+  NR sibling state keeps its own address, mapping and COUNT on release.
+- Run LTE IPv6 and IPv4v6 through the privileged production DRB job and NR
+  through Coverage and ASan+UBSan. Use the private fixture and exact
+  application and GTP-U packets. Real IPv6 qualification requires separate
+  authorization. See `docs/operations/dual-stack-integration-testing.md`.
 
 ## Real NR Open5GS qualification
 

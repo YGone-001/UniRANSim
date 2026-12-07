@@ -66,6 +66,7 @@ struct UeCliCommand
     int psCount{};
 
     // PS_ESTABLISH
+    PduSessionType sessionType{PduSessionType::IPv4};
     std::optional<SingleSlice> sNssai{};
     std::optional<std::string> apn{};
     bool isEmergency{};
