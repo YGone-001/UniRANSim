@@ -1,5 +1,7 @@
 #include "task.hpp"
 
+#include <algorithm>
+
 #include <asn/rrc/ASN_RRC_RRCReconfigurationComplete.h>
 #include <set>
 #include <nr/common/bearer/drb_config.hpp>
