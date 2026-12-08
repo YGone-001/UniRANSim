@@ -397,12 +397,18 @@ void NgapTask::receiveContextModification(int amfId, ASN_NGAP_UEContextModificat
     if (value.iE_Extensions || !rate)
         return sendContextModificationOutcome(ue->ctxId, NgapCause::Protocol_semantic_error);
 
+    queueUeRate(*ue, *rate, UeRateProcedure::ContextModification, newAmfId);
+}
+
+void NgapTask::queueUeRate(NgapUeContext &ue, qos::RatePair rate, UeRateProcedure procedure,
+                           std::optional<int64_t> newAmfId)
+{
     auto transport = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::DATA_TRANSACTION);
-    transport->ueId = ue->ctxId;
-    transport->epoch = ue->radioEpoch;
+    transport->ueId = ue.ctxId;
+    transport->epoch = ue.radioEpoch;
     transport->transaction = ++m_nextDataToken;
     transport->ueRate = rate;
-    m_pendingUeRate.emplace(ue->ctxId, PendingUeRate{transport->transaction, transport->epoch, *rate, newAmfId});
+    m_pendingUeRate.emplace(ue.ctxId, PendingUeRate{transport->transaction, transport->epoch, rate, newAmfId, procedure});
     m_base->gtpTask->push(std::move(transport));
 }
 
@@ -422,8 +428,11 @@ bool NgapTask::completeUeRate(const NmGnbGtpToNgap &result)
         if (pending.newAmfId)
             ue->amfUeNgapId = *pending.newAmfId;
     }
-    sendContextModificationOutcome(ue->ctxId, result.accepted ? std::nullopt :
-        std::optional{NgapCause::Protocol_message_not_compatible_with_receiver_state});
+    if (pending.procedure == UeRateProcedure::ContextModification)
+        sendContextModificationOutcome(ue->ctxId, result.accepted ? std::nullopt :
+            std::optional{NgapCause::Protocol_message_not_compatible_with_receiver_state});
+    else if (!result.accepted)
+        sendContextRelease(ue->ctxId, NgapCause::RadioNetwork_failure_in_radio_interface_procedure);
     return true;
 }
 

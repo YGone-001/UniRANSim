@@ -594,7 +594,8 @@ def verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, re
                                      r"burst=8999 generation=([0-9]+).*?rate-rejected=([0-9]+)/([0-9]+)", log)
                 require(any(int(rejected) for _, _, rejected in matches), f"{owner} {direction} recorded no rate rejection")
                 if owner == "ue":
-                    require({generation for generation, _, _ in matches} == {"2"},
+                    expected = "3" if scenario == "qos-rate-ipv4" else "2"
+                    require({generation for generation, _, _ in matches} == {expected},
                             "the duplicate UE-AMBR update changed its policy generation")
     peer.stdin.write(b"q")
     peer.stdin.close()

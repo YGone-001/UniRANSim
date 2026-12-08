@@ -114,6 +114,25 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
         return;
 
     auto *ieList = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_PDUSessionResourceSetupListSUReq);
+    if (const auto *ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_UEAggregateMaximumBitRate))
+    {
+        const auto &value = ie->UEAggregateMaximumBitRate;
+        const auto rate = ngap_utils::ReadAmbr(value.uEAggregateMaximumBitRateUL, value.uEAggregateMaximumBitRateDL);
+        if (!ieList || value.iE_Extensions || !rate)
+            return sendErrorIndication(amfId, NgapCause::Protocol_semantic_error, ue->ctxId);
+        if (full && !ue->asSecured)
+            return sendErrorIndication(amfId, NgapCause::Protocol_message_not_compatible_with_receiver_state, ue->ctxId);
+        if (const auto inFlight = m_pendingUeRate.find(ue->ctxId); inFlight != m_pendingUeRate.end())
+        {
+            if (inFlight->second.rate != *rate)
+                return sendErrorIndication(amfId, NgapCause::RadioNetwork_interaction_with_other_procedure, ue->ctxId);
+        }
+        else if (ue->ueAmbr != rate)
+        {
+            // The GTP owner applies the UE-wide policy before processing this setup's tunnels.
+            queueUeRate(*ue, *rate, UeRateProcedure::SessionSetup);
+        }
+    }
 
     if (ieList)
     {

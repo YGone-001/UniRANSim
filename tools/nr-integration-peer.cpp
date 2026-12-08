@@ -61,6 +61,12 @@ bool ipFixture()
     return scenario && (std::strcmp(scenario, "ipv6") == 0 || std::strcmp(scenario, "ipv4v6") == 0 || std::strncmp(scenario, "qos-", 4) == 0);
 }
 
+static bool standaloneUeRateFixture()
+{
+    const auto *scenario = std::getenv("UNIRANSIM_NR_FIXTURE_DATA_SCENARIO");
+    return scenario && std::strcmp(scenario, "qos-rate-ipv4") == 0;
+}
+
 static qos::RatePair fixtureUeRate()
 {
     return rateFixture() ? qos::RatePair{192000, 192000} :
@@ -78,12 +84,13 @@ void N2::initialContext(const OctetString &securityKey, const OctetString &nas, 
 {
     auto pdu = makePdu<ASN_NGAP_InitialContextSetupRequest>();
     addIds(*pdu);
-    addIe<ASN_NGAP_UEAggregateMaximumBitRate_t>(*pdu, asn_DEF_ASN_NGAP_UEAggregateMaximumBitRate,
-        ASN_NGAP_ProtocolIE_ID_id_UEAggregateMaximumBitRate, ASN_NGAP_Criticality_reject, [](auto &value) {
-            const auto rates = fixtureUeRate();
-            asn::SetUnsigned64(rates.downlink, value.uEAggregateMaximumBitRateDL);
-            asn::SetUnsigned64(rates.uplink, value.uEAggregateMaximumBitRateUL);
-        });
+    if (!standaloneUeRateFixture())
+        addIe<ASN_NGAP_UEAggregateMaximumBitRate_t>(*pdu, asn_DEF_ASN_NGAP_UEAggregateMaximumBitRate,
+            ASN_NGAP_ProtocolIE_ID_id_UEAggregateMaximumBitRate, ASN_NGAP_Criticality_reject, [](auto &value) {
+                const auto rates = fixtureUeRate();
+                asn::SetUnsigned64(rates.downlink, value.uEAggregateMaximumBitRateDL);
+                asn::SetUnsigned64(rates.uplink, value.uEAggregateMaximumBitRateUL);
+            });
     addIe<ASN_NGAP_GUAMI_t>(*pdu, asn_DEF_ASN_NGAP_GUAMI, ASN_NGAP_ProtocolIE_ID_id_GUAMI,
         ASN_NGAP_Criticality_reject, [](auto &v) {
             asn::SetOctetString3(v.pLMNIdentity, octet3{0x99f907});
@@ -197,6 +204,13 @@ uint32_t N2::sessionSetup(int psi, const OctetString &nas, bool reject, bool ful
 {
     auto pdu = makePdu<ASN_NGAP_PDUSessionResourceSetupRequest>();
     addIds(*pdu);
+    if (standaloneUeRateFixture() && psi == 1)
+        addIe<ASN_NGAP_UEAggregateMaximumBitRate_t>(*pdu, asn_DEF_ASN_NGAP_UEAggregateMaximumBitRate,
+            ASN_NGAP_ProtocolIE_ID_id_UEAggregateMaximumBitRate, ASN_NGAP_Criticality_ignore, [](auto &value) {
+                const auto rates = fixtureUeRate();
+                asn::SetUnsigned64(rates.downlink, value.uEAggregateMaximumBitRateDL);
+                asn::SetUnsigned64(rates.uplink, value.uEAggregateMaximumBitRateUL);
+            });
     addIe<ASN_NGAP_PDUSessionResourceSetupListSUReq_t>(*pdu, asn_DEF_ASN_NGAP_PDUSessionResourceSetupListSUReq,
         ASN_NGAP_ProtocolIE_ID_id_PDUSessionResourceSetupListSUReq, ASN_NGAP_Criticality_reject, [&](auto &list) {
             auto *item = asn::New<ASN_NGAP_PDUSessionResourceSetupItemSUReq>();
