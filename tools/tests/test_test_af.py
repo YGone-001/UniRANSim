@@ -1,0 +1,228 @@
+import json
+import os
+import socketserver
+import struct
+import sys
+import threading
+import unittest
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
+from tools.test_af import diameter as d
+from tools.test_af import n5
+from tools.test_af.rx import Flow, MediaComponent as RxMedia, RxClient, RxRequest
+from tools.test_af.session import AfSessionManager
+
+
+def sample_rx_request() -> RxRequest:
+    flow = Flow(direction="out", destination="10.45.0.1", protocol="17", destination_port=42009)
+    media = RxMedia(number=1, media_type=d.MEDIA_TYPE_DATA,
+                    qos_reference="standard-data", flows=[flow])
+    return RxRequest(session_id="uniransim-test-af;1001", imsi="460020000000007",
+                     ue_address="10.45.0.33", af_application_id="uniransim-test-af",
+                     origin_host="af.example.org", origin_realm="example.org",
+                     destination_realm="example.org", media=[media])
+
+
+class DiameterCodecTests(unittest.TestCase):
+    def test_avp_roundtrip_and_padding(self):
+        avp = d.encode_utf8(d.ORIGIN_HOST, "af.example.org")  # 14 bytes -> padded
+        parsed = d._parse_avps(avp)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0].code, d.ORIGIN_HOST)
+        self.assertEqual(parsed[0].text(), "af.example.org")
+        self.assertEqual(len(avp) % 4, 0)
+
+    def test_grouped_avp_children(self):
+        wire = d.encode_grouped(d.SUBSCRIPTION_ID, [
+            d.encode_uint32(d.SUBSCRIPTION_ID_TYPE, d.SUBSCRIPTION_ID_END_USER_IMSI),
+            d.encode_utf8(d.SUBSCRIPTION_ID_DATA, "460020000000007")])
+        avp = d._parse_avps(wire)[0]
+        self.assertEqual(avp.code, d.SUBSCRIPTION_ID)
+        self.assertEqual([c.code for c in avp.children],
+                         [d.SUBSCRIPTION_ID_TYPE, d.SUBSCRIPTION_ID_DATA])
+
+    def test_message_roundtrip_request_flag(self):
+        wire = d.encode_message(d.CMD_AA, d.RX_APPLICATION_ID, [d.encode_utf8(d.SESSION_ID, "x")],
+                                request=True, hop_by_hop=9, end_to_end=7)
+        msg = d.decode_message(wire)
+        self.assertTrue(msg.is_request)
+        self.assertEqual(msg.command, d.CMD_AA)
+        self.assertEqual(msg.application_id, d.RX_APPLICATION_ID)
+        self.assertEqual((msg.hop_by_hop, msg.end_to_end), (9, 7))
+
+    def test_truncated_message_rejected(self):
+        good = d.encode_message(d.CMD_AA, d.RX_APPLICATION_ID, [], request=True)
+        with self.assertRaises(d.DiameterError):
+            d.decode_message(good[:-1])
+
+
+class RxRequestTests(unittest.TestCase):
+    def test_aar_fields_and_flow_rule(self):
+        msg = d.decode_message(sample_rx_request().aar())
+        self.assertTrue(msg.is_request)
+        self.assertEqual(msg.application_id, d.RX_APPLICATION_ID)
+        self.assertEqual(msg.find(d.AUTH_APPLICATION_ID).uint32(), d.RX_APPLICATION_ID)
+        self.assertEqual(msg.find(d.SESSION_ID).text(), "uniransim-test-af;1001")
+        subscription = msg.find(d.SUBSCRIPTION_ID)
+        data = next(c for c in subscription.children if c.code == d.SUBSCRIPTION_ID_DATA)
+        self.assertEqual(data.text(), "460020000000007")
+        media = msg.find(d.MEDIA_COMPONENT_DESCRIPTION)
+        sub = next(c for c in media.children if c.code == d.MEDIA_SUB_COMPONENT)
+        rule = next(c for c in sub.children if c.code == d.FLOW_DESCRIPTION)
+        self.assertEqual(rule.text(), "permit out 17 to 10.45.0.1 42009")
+
+    def test_str_termination_cause(self):
+        msg = d.decode_message(sample_rx_request().str_message())
+        self.assertEqual(msg.command, d.CMD_SESSION_TERMINATION)
+        self.assertEqual(msg.find(d.TERMINATION_CAUSE).uint32(), 1)
+
+
+class _MockDiameterHandler(socketserver.StreamRequestHandler):
+    def handle(self):
+        while True:
+            try:
+                message = d.read_message(self.rfile)
+            except d.DiameterError:
+                return
+            session = message.find(d.SESSION_ID)
+            avps = [d.encode_utf8(d.ORIGIN_HOST, "pcrf.example.org"),
+                    d.encode_utf8(d.ORIGIN_REALM, "example.org"),
+                    d.encode_uint32(d.RESULT_CODE, d.RESULT_SUCCESS)]
+            if session is not None:
+                avps.append(d.encode_utf8(d.SESSION_ID, session.text()))
+            answer = d.encode_message(message.command, message.application_id, avps,
+                                      request=False, hop_by_hop=message.hop_by_hop,
+                                      end_to_end=message.end_to_end)
+            self.wfile.write(answer)
+            self.wfile.flush()
+
+
+class RxClientTests(unittest.TestCase):
+    def test_cer_aar_str_handshake(self):
+        server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _MockDiameterHandler)
+        server.daemon_threads = True
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            peer = server.server_address
+            outcome = RxClient(sample_rx_request(), peer, timeout=3).run()
+        finally:
+            server.shutdown()
+            server.server_close()
+        for step in ("cer", "aa", "st"):
+            self.assertTrue(outcome[step]["is_success"], step)
+        self.assertEqual(outcome["aa"]["session_id"], "uniransim-test-af;1001")
+
+
+class N5Tests(unittest.TestCase):
+    def request(self) -> n5.N5Request:
+        media = n5.MediaComponent(med_comp_n=1, med_type="DATA", qos_reference="standard-data",
+                                  flows=["permit out 17 to 10.45.0.1 42009"])
+        return n5.N5Request(af_app_id="uniransim-test-af", dnn="cmnet",
+                            notif_uri="http://127.0.0.1:9999/notify", ue_ipv4="10.45.0.33",
+                            sst=1, media=[media])
+
+    def test_create_body_shape(self):
+        body = json.loads(self.request().create_body())
+        asc = body["ascReqData"]
+        self.assertEqual(asc["afAppId"], "uniransim-test-af")
+        self.assertEqual(asc["dnn"], "cmnet")
+        self.assertEqual(asc["ueIpv4"], "10.45.0.33")
+        component = asc["medComponents"]["1"]
+        self.assertEqual(component["qosReference"], "standard-data")
+        self.assertEqual(component["fDescs"], ["permit out 17 to 10.45.0.1 42009"])
+
+    def test_lifecycle_with_fake_transport(self):
+        calls = []
+        responses = [
+            (201, {"location": "http://pcf/npcf-policyauthorization/v1/app-sessions/app-7"}, b""),
+            (200, {}, b'{"appSessionId":"app-7"}'),
+            (204, {}, b""),
+        ]
+
+        def transport(method, path, body, headers):
+            calls.append({"method": method, "path": path, "body": body})
+            return responses[len(calls) - 1]
+
+        client = n5.N5Client(self.request(), transport)
+        created = client.create()
+        self.assertTrue(created["ok"])
+        self.assertEqual(created["app_session_id"], "app-7")
+        updated = client.update("app-7", qos_reference="low-latency",
+                                flows=["permit out 17 to 10.45.0.1 42019"])
+        self.assertTrue(updated["ok"])
+        removed = client.delete("app-7")
+        self.assertTrue(removed["ok"])
+        self.assertEqual([c["method"] for c in calls], ["POST", "PATCH", "DELETE"])
+        self.assertTrue(calls[1]["path"].endswith("/app-7"))
+        self.assertEqual(json.loads(calls[1]["body"])["ascReqData"]["medComponents"]["1"]["qosReference"],
+                         "low-latency")
+
+    def test_notification_parse(self):
+        note = n5.parse_notification(json.dumps(
+            {"ascRespData": {"evsNotif": {"terminationNotif": True}}}).encode())
+        self.assertIn("events", note)
+
+    def test_rejects_malformed_response_body(self):
+        parsed = n5.parse_response(400, {}, b"not-json")
+        self.assertFalse(parsed["ok"])
+        self.assertIn("raw", parsed["body"])
+
+
+class SessionManagerTests(unittest.TestCase):
+    def test_lifecycle_and_duplicate(self):
+        manager = AfSessionManager()
+        manager.open(session_id="s1", rat="nr", subscriber="460020000000400", dnn="cmnet")
+        manager.install("s1", "app-1")
+        self.assertEqual([s.session_id for s in manager.active()], ["s1"])
+        manager.remove("s1")
+        self.assertEqual(manager.active(), [])
+        self.assertIn('"state": "removed"', manager.evidence())
+        with self.assertRaises(ValueError):
+            manager.open(session_id="s1", rat="nr", subscriber="x", dnn="cmnet")
+
+
+class CliTests(unittest.TestCase):
+    def test_encode_rx_is_decodable(self):
+        from tools.test_af import __main__ as cli
+        wire = cli.rx_encoder(cli.argparse.Namespace(
+            session_id="cli;1", imsi="460020000000007", ue_address="10.45.0.1",
+            af_app_id="uniransim-test-af", origin_host="af.example.org",
+            origin_realm="example.org", realm="example.org", destination="10.45.0.1",
+            direction="out", protocol="17", port=42009, qos_reference="standard-data"))
+        message = d.decode_message(wire)
+        self.assertEqual(message.find(d.SESSION_ID).text(), "cli;1")
+
+    def test_encode_n5_is_json(self):
+        from tools.test_af import __main__ as cli
+        wire = cli.n5_encoder(cli.argparse.Namespace(
+            direction="out", protocol="17", destination="10.45.0.1", port=42009,
+            qos_reference="standard-data", af_app_id="uniransim-test-af", dnn="cmnet",
+            notif_uri="http://127.0.0.1:9999/notify", ue_address="10.45.0.1"))
+        self.assertIn("ascReqData", json.loads(wire))
+
+
+class ProductionIsolationTests(unittest.TestCase):
+    def test_no_production_reference(self):
+        offenders = []
+        for root, _, files in os.walk(os.path.join(REPO_ROOT, "src")):
+            for name in files:
+                path = os.path.join(root, name)
+                try:
+                    with open(path, "r", errors="ignore") as handle:
+                        if "test_af" in handle.read():
+                            offenders.append(path)
+                except OSError:
+                    continue
+        self.assertEqual(offenders, [])
+
+    def test_not_a_build_target(self):
+        with open(os.path.join(REPO_ROOT, "CMakeLists.txt"), errors="ignore") as handle:
+            self.assertNotIn("test_af", handle.read())
+
+
+if __name__ == "__main__":
+    unittest.main()
