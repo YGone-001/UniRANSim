@@ -17,7 +17,7 @@ the rejection. Forwarding counters record the next socket or task boundary.
 | LTE GBR | Per-bearer guaranteed service parameters | E-UTRAN | E-UTRAN | S1AP and NAS validate GBR and MBR in their respective encodings. Admission reservation and minimum service are deferred. |
 | NR UE-AMBR | Aggregate ceiling across the UE's non-GBR flows | NG-RAN | NG-RAN | One directional pair per GTP UE context, shared across PSIs |
 | NR Session-AMBR | Aggregate ceiling across the PDU session's non-GBR flows | UE and UPF | UPF | NAS retains the authenticated UE policy. The gNB GTP task applies an additional simulator-local guard per PSI. |
-| NR MFBR | Individual GBR flow upper rate | UE, NG-RAN and UPF as applicable | NG-RAN and UPF as applicable | Deferred with GBR flow runtime |
+| NR MFBR | Individual GBR flow upper rate | NG-RAN. UE for non-3GPP access. | NG-RAN and UPF | Deferred with GBR flow runtime |
 | NR GFBR | Individual GBR flow minimum-service parameter | NG-RAN resources | NG-RAN resources | Deferred with admission reservation and scheduling |
 
 The supported rate range is 0 through 4,000,000,000,000 bit/s. An explicit
@@ -79,13 +79,13 @@ diagnostics and never count as rate rejection.
 |---|---|
 | [TS 23.203 V17.2.0 §6.1.7.2](https://www.etsi.org/deliver/etsi_ts/123200_123299/123203/17.02.00_60/ts_123203v170200p.pdf) | EPS standardized QCI resource types |
 | [TS 23.401 V17.8.0 §4.7.3 and §5.4](https://www.etsi.org/deliver/etsi_ts/123400_123499/123401/17.08.00_60/ts_123401v170800p.pdf) | EPS UE/APN aggregate ownership and bearer modification |
-| [TS 24.301 V18.6.0 §6.4.2, §6.4.3, §9.9.4.2–3, §9.9.4.29–30](https://www.etsi.org/deliver/etsi_ts/124300_124399/124301/18.06.00_60/ts_124301v180600p.pdf) | Activation, ESM modification, EPS QoS and APN-AMBR encodings |
+| [TS 24.301 V18.6.0 §6.4.1–3, §9.9.4.2–3, §9.9.4.29–30](https://www.etsi.org/deliver/etsi_ts/124300_124399/124301/18.06.00_60/ts_124301v180600p.pdf) | Activation, ESM modification, EPS QoS and APN-AMBR encodings |
 | [TS 24.008 V18.8.0 §10.5.6.5](https://www.etsi.org/deliver/etsi_ts/124000_124099/124008/18.08.00_60/ts_124008v180800p.pdf) | Legacy negotiated QoS. The selected EPS rate IEs use the TS 24.301 tables. |
 | [TS 36.413 V16.4.0 §8.2.2, §8.3.1 and §9.2.1](https://www.etsi.org/deliver/etsi_ts/136400_136499/136413/16.04.00_60/ts_136413v160400p.pdf) | E-RAB Modify, Initial Context Setup, GBR QoS and BitRate |
 | [TS 36.300 V18.8.0 §11.4](https://www.etsi.org/deliver/etsi_ts/136300_136399/136300/18.08.00_60/ts_136300v180800p.pdf) | E-UTRAN bearer-level rate control |
 | [TS 23.501 V18.6.0 §5.7.1.8](https://www.etsi.org/deliver/etsi_ts/123500_123599/123501/18.06.00_60/ts_123501v180600p.pdf) | UE-AMBR/Session-AMBR and GBR flow policy ownership |
-| [TS 23.502 V18.11.0 §4.3.3](https://www.etsi.org/deliver/etsi_ts/123500_123599/123502/18.11.00_60/ts_123502v181100p.pdf) | Network-requested session modification |
-| [TS 24.501 V18.8.0 §6.4.2–3 and §9.11.4.14](https://www.etsi.org/deliver/etsi_ts/124500_124599/124501/18.08.00_60/ts_124501v180800p.pdf) | Protected 5GSM Session-AMBR |
+| [TS 23.502 V18.11.0 §4.3.3.2](https://www.etsi.org/deliver/etsi_ts/123500_123599/123502/18.11.00_60/ts_123502v181100p.pdf) | Network-requested session modification |
+| [TS 24.501 V18.8.0 §6.3.2 and §9.11.4.14](https://www.etsi.org/deliver/etsi_ts/124500_124599/124501/18.08.00_60/ts_124501v180800p.pdf) | Protected 5GSM Session-AMBR |
 | [TS 38.413 V18.4.0 §8.2.3 and §8.3.4](https://www.etsi.org/deliver/etsi_ts/138400_138499/138413/18.04.00_60/ts_138413v180400p.pdf) | NGAP Resource Modify, UE Context Modification and aggregate BitRate |
 | [TS 38.300 V18.9.0 §12](https://www.etsi.org/deliver/etsi_ts/138300_138399/138300/18.09.00_60/ts_138300v180900p.pdf) | NG-RAN QoS architecture |
 | [TS 37.324 V18.0.0 §5](https://www.etsi.org/deliver/etsi_ts/137300_137399/137324/18.00.00_60/ts_137324v180000p.pdf) | SDAP QoS-flow marking and mapping |
