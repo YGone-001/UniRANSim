@@ -62,6 +62,38 @@ with a real `/dev/net/tun`, one invocation per case, each with its own log and
 execution/completion sentinels; absent sentinels mean failure whatever the exit
 code.
 
+## Mandatory Isolated and Real-Core Acceptance
+
+- Applicable protocol, bearer and user-plane changes require deterministic
+  isolated acceptance. Applicable production interoperability changes also
+  require bounded regression against the deployed EPC or 5GC using the actual
+  production simulator entrypoints. Synthetic peers satisfy the isolated
+  gate. Historical live evidence alone cannot qualify a changed implementation.
+- Scope the regression to the production diff. Shared infrastructure affecting
+  both RATs requires applicable live smoke tests in both. RAT-specific work
+  requires live testing of the affected RAT and a smoke test of the other RAT
+  when shared components or its interoperability may be affected. For docs,
+  comments or demonstrably non-runtime changes, record the reused runtime SHA
+  and why it applies. Historical scale and performance campaigns stay deferred.
+- Verify functional registration and security, assigned addresses and actual
+  bidirectional TUN traffic, affected feature behavior, protocol release and
+  owned-resource cleanup. Use simulated Uu with LTE PDCP/RLC and NR Profile 2
+  with required/performed UP protection for the primary runs. Retain correlated
+  core-interface evidence and record isolated and live outcomes independently.
+- The owner's standing scope covers routine bounded attach or registration,
+  available sessions, probes, release and cleanup using only verified,
+  designated test subscribers and existing profiles. Shared network function
+  changes, subscriber writes, dedicated policy or charging changes, real
+  phone actions, shared network changes and performance or scale campaigns
+  require separate explicit owner authorization. Check resource headroom and
+  co-tenant health before and during the run. Keep all live evidence private.
+- Check the result of every pushed implementation commit at its delivery gate
+  and require all existing hosted CI jobs on the final exact SHA. Keep hosted
+  CI independent of private cores and credentials. Record the live-tested
+  implementation SHA separately from any later docs-only SHA. A required
+  live gate that is incomplete or blocked keeps full acceptance open.
+  See `docs/operations/dual-rat-real-core-acceptance.md`.
+
 ## Testing rules
 
 - Never assert on a `LogCapture` while capturing; the failure prints into the
@@ -245,16 +277,17 @@ code.
   NR sibling state keeps its own address, mapping and COUNT on release.
 - Run LTE IPv6 and IPv4v6 through the privileged production DRB job and NR
   through Coverage and ASan+UBSan. Use the private fixture and exact
-  application and GTP-U packets. Real IPv6 qualification requires separate
-  authorization. See `docs/operations/dual-stack-integration-testing.md`.
+  application and GTP-U packets. Use existing approved profiles for bounded
+  real IPv6 qualification. Shared changes require separate authorization.
+  See `docs/operations/dual-stack-integration-testing.md`.
 
 ## Real NR Open5GS qualification
 
 - Real-core network and database mutations require separate explicit
   owner authorization. Prefer test-owned namespaces, a separate
   MongoDB instance and one synthetic subscriber. Access to a shared
-  service requires authorization for the designated subscriber and
-  traffic. Administrative database writes and network function changes
+  service follows the standing scope for verified designated subscribers and
+  bounded traffic. Administrative database writes and network function changes
   require separate approval. Distinguish source revisions from binary
   and process provenance.
 - Check resource headroom, swap and PSI and preserve the 512 MiB
@@ -1242,8 +1275,9 @@ Records: `docs/operations/lte-open5gs-epc-integration.md`,
   only; generated configs mode 600 outside Git, deleted after. K, OPc, OP and
   auth traces never enter Git, reports, logs or PCAP analysis. Never
   restart/reconfigure/modify the live EPC or create/change/delete a
-  subscriber. Test eNB/UE run in an isolated namespace with a temporary veth;
-  the endpoint is the host's own address, not an echo in the UE TUN.
+  subscriber. Run the eNB and UE in an isolated simulator namespace over a
+  verified test-owned veth. An existing dedicated, idle lab link can be reused
+  without modifying it. Bind the peer application to the core-side interface.
 - Uu is simulated loopback-only: the eNB binds `127.0.0.1` and uses configured
   `uu.address` as peer, so both share one namespace. Separating needs an
   unimplemented source-address change. Never call it RF.
@@ -1652,6 +1686,7 @@ measurement and bounded-drain invariants;
   committed: reports, manifests and small text results only, never packet
   captures, experiment binaries or subscriber material.
 - Credentials, packet captures or generated acceptance evidence.
+- The local `CLAUDE.md` adapter for these instructions.
 
 ## Commit style on `develop`
 

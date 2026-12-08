@@ -10,6 +10,12 @@ multi-process runs and live core-network evidence. Passing compilation,
 upstream documentation, or generated ASN.1 schemas do not establish runtime
 support.
 
+The [dual-RAT live acceptance record](../operations/dual-rat-real-core-acceptance.md)
+tracks profile-specific real-core verification on the newer runtime
+`12a431d5d58107eb78b5fd6551149e1af06509ce`. The primary IPv4 runs exercise
+production LTE simulated Uu and NR Profile 2. Each later runtime delivery
+records its own applicable isolated and real-core outcomes.
+
 ## 1. Capability evidence states
 
 | State | Meaning |
@@ -57,8 +63,8 @@ support.
 |---|---|---|---|---|
 | EPS Attach / Detach (over SRB1) | `REAL_CORE_VERIFIED` (`3ac2b88a`); `MULTIPROCESS_VERIFIED` (`afe5ba2b`) | `src/lte/ue/{app,nas,lifecycle,uu_transport}.cpp` | `test/lte/production_uu_attach.cpp`, `test/lte/lifecycle.cpp` | — |
 | EPS-AKA & NAS Security (EEA0/1/2/3, EIA1/2/3) | `REAL_CORE_VERIFIED` (`3ac2b88a`); `DETERMINISTICALLY_VERIFIED` (`afe5ba2b`) | `src/lte/ue/{nas,security}.cpp` -> `common-crypto` | `test/lte/security.cpp`, `test/lte/ue.cpp` | Auth failure & bad MAC rejection covered deterministically |
-| ESM Information & Default EPS Bearer | `REAL_CORE_VERIFIED` (historical IPv4); `MULTIPROCESS_VERIFIED` (IPv4, IPv6, IPv4v6) | `nas.cpp`, `app.cpp`, `lifecycle.cpp` | `test/lte/nas_esm.cpp`, production Uu and dual-stack fixtures | IPv6 and IPv4v6 require simulated Uu |
-| Dedicated EPS Bearer & Deactivation | `MULTIPROCESS_VERIFIED` (`afe5ba2b`) | `nas.cpp`, `app.cpp` (`dedicatedBearers`, max 7, non-empty TFT) | `test/lte/restoration.cpp`, `test/lte/ue_mobility_target.cpp` (privileged) | No live Open5GS dedicated-bearer PCC run recorded on `develop` |
+| ESM Information & Default EPS Bearer | `REAL_CORE_VERIFIED` (IPv4, IPv6 and IPv4v6 on the qualified EPC); `MULTIPROCESS_VERIFIED` (all three families) | `nas.cpp`, `app.cpp`, `lifecycle.cpp` | `test/lte/nas_esm.cpp`, production Uu and dual-stack fixtures | IPv6 and IPv4v6 require simulated Uu |
+| Dedicated EPS Bearer & Deactivation | `MULTIPROCESS_VERIFIED` (`afe5ba2b`) | `nas.cpp`, `app.cpp` (`dedicatedBearers`, max 7, non-empty TFT) | `test/lte/restoration.cpp`, `test/lte/ue_mobility_target.cpp` (privileged) | The deployed test profiles produced only a default bearer during bounded standalone data sessions |
 | Bearer Modification (`ModifyEpsBearerContextRequest`) | `MULTIPROCESS_VERIFIED` | Protected NAS dispatch in `app.cpp` and candidate policy in `nas.cpp` | TFT replacement/add/delete, bad TFT rejection and real TUN/DRB/S1-U traffic | Bounded default/dedicated policy |
 | GUTI, TAI List (types 0/1/2), Normal & Periodic TAU | `DETERMINISTICALLY_VERIFIED` (`afe5ba2b`) | `tai.cpp`, `lifecycle.cpp`, `trigger.cpp`, `app.cpp` | `test/lte/tai.cpp`, `test/lte/tau_accept.cpp`, `test/lte/ue_tau_wait.cpp` | Live EPC periodic/inter-TA TAU not verified in CI |
 | ECM-IDLE, Service Request & Paging Restoration | `MULTIPROCESS_VERIFIED` (`afe5ba2b`) | `paging.cpp`, `lifecycle.cpp`, `app.cpp` | `test/lte/production_uu_attach.cpp`, `test/lte/ue_mobility_target.cpp` | Live EPC idle-release not accepted in `3ac2b88a` |
@@ -71,7 +77,7 @@ support.
 | LTE RRC (SRB0/SRB1/DRB12, UPER containers) | `REAL_CORE_VERIFIED` (`5fe0334f` isolated); `DETERMINISTICALLY_VERIFIED` (`afe5ba2b`) | `src/lte/common/rrc-runtime/` (`rrc_initial_access`, `rrc_srb1_runtime`, `rrc_drb_config`, `rrc_paging`, `rrc_connection_release`), `src/lte/common/rrc/` | `test/lte/rrc_*.cpp`, `test/lte/srb1_runtime.cpp` | Bounded UPER subset; live AS SMC (`AS_SMC_RUNTIME_READY=false`) & live HO RRC (`UE_RADIO_EXECUTION_READY=false`) incomplete |
 | LTE RLC (TM on SRB0, AM on SRB1/DRB) | `REAL_CORE_VERIFIED` (`5fe0334f` isolated); `MULTIPROCESS_VERIFIED` (`afe5ba2b`) | `src/lte/common/rrc-runtime/{rlc_tm,lte_am,rlc_am,lte_am_bearer}.cpp` | `test/lte/lte_am.cpp`, `test/lte/lte_am_uu.cpp`, `test/lte/rlc_am.cpp` | UM mode not implemented |
 | LTE PDCP (SRB1 5-bit SN + EIA/EEA; DRB12 12-bit SN + EEA) | `REAL_CORE_VERIFIED` (`5fe0334f` isolated); `MULTIPROCESS_VERIFIED` (`afe5ba2b`) | `src/lte/common/rrc-runtime/srb1_pdcp.cpp`, `src/lte/common/security/pdcp_security.cpp` | `test/lte/srb1_runtime.cpp`, `test/lte/as_security.cpp`, `test/lte/drb_user_plane.cpp` | DRB UP integrity (`PDCP_UP_INTEGRITY_READY=false`), ROHC, 7/15/18-bit SN absent |
-| LTE User Plane (TUN, IP, S1-U GTP-U, TFT, End Marker, Retired TEID) | `REAL_CORE_VERIFIED` (historical IPv4); `MULTIPROCESS_VERIFIED` (IPv4, IPv6 and IPv4v6) | `ip-platform`, `tun-platform`, `lte-tft`, LTE Uu DRB and S1-U | GTP-U/retirement tests, IPv6 TFT vectors and production Uu fixtures | Dedicated IPv6 TFT subset has deterministic coverage. Real IPv6 and IPv6 mobility are open |
+| LTE User Plane (TUN, IP, S1-U GTP-U, TFT, End Marker, Retired TEID) | `REAL_CORE_VERIFIED` (IPv4, IPv6 and IPv4v6 on the qualified EPC); `MULTIPROCESS_VERIFIED` (all three families) | `ip-platform`, `tun-platform`, `lte-tft`, LTE Uu DRB and S1-U | GTP-U/retirement tests, IPv6 TFT vectors and production Uu fixtures | Dedicated IPv6 TFT subset has deterministic coverage. Live IPv6 mobility is open |
 | LTE QoS rate control | Bounded implementation | `src/lte/qos.hpp`, eNB S1-U and UE TUN uplink | UE-AMBR, single-PDN APN-AMBR uplink and dedicated GBR bearer MBR. See [acceptance](../operations/qos-rate-control-testing.md). | Admission reservation and GBR minimum service are deferred |
 
 ## 4. NR capability matrix (`nr-gnb`, `nr-ue`, `nr-cli`)
@@ -86,8 +92,8 @@ current UniRANSim verification evidence.
 |---|---|---|---|---|
 | SCTP & NG Setup / Error / Overload / AMF Config | `MULTIPROCESS_VERIFIED` (SCTP and NG Setup) | `src/nr/gnb/sctp/task.cpp`, `ngap/{interface,transport}.cpp` | NG Setup verified in both the deterministic profile and the authorized real core | Error/Overload/AMF Config outside the verified profile. AMF TNL and NG Reset recovery remain partial |
 | Initial UE Message & `extractSliceInfoAndModifyPdu` | `DETERMINISTICALLY_VERIFIED` & `MULTIPROCESS_VERIFIED` | `src/nr/gnb/ngap/nas.cpp` → `nr-nas` | `test/nr/gnb/nas.cpp`, registration over production RRC/N2 | Only removes Requested NSSAI in a plain Registration Request. Preserves other bytes and passes through protected NAS |
-| Initial Context Setup & UE Context Mod / Release | `MULTIPROCESS_VERIFIED` (setup and release) | `src/nr/gnb/ngap/context.cpp` | Production N2 setup with UE-AMBR and UE Context Release ending in RRC Release | UE-AMBR modification commits at the GTP owner |
-| PDU Session Resource Setup / Release | `MULTIPROCESS_VERIFIED` (IPv4) | `src/nr/gnb/ngap/session.cpp` | Two PSIs and independent release in the fixture. Real standalone setup and release on legacy, SRB-aware and full bearer-aware, including a same-DNN dual-session run in the full profile. | PDU Session Resource Modify is `NOT_IMPLEMENTED` |
+| Initial Context Setup & UE Context Mod / Release | `MULTIPROCESS_VERIFIED` (setup and release) | `src/nr/gnb/ngap/context.cpp` | Production N2 setup with UE-AMBR and UE Context Release ending in RRC Release | UE-AMBR from Initial Context Setup or standalone PDU Session Resource Setup is owned by GTP. Context Modification waits for its confirmation |
+| PDU Session Resource Setup / Release | `MULTIPROCESS_VERIFIED` (IPv4) | `src/nr/gnb/ngap/session.cpp` | Two PSIs and independent release in the fixture. Real standalone setup and release on legacy, SRB-aware and full bearer-aware, including a same-DNN dual-session run in the full profile. | Bounded Resource Modify has its own row below |
 | PDU Session Resource Modify | `MULTIPROCESS_VERIFIED` | `src/nr/gnb/ngap/modification.cpp` | Production NGAP, protected RRC and NAS with real N3/TUN IP | One added non-GBR flow or bounded rate-only Session-AMBR on the existing DRB and tunnels |
 | NGAP Paging | `DETERMINISTICALLY_VERIFIED` (dispatch and identity encoding) | `src/nr/gnb/ngap/radio.cpp`, `rrc/handler.cpp` | Actual SCTP Paging on stream zero and `test/nr/gnb/rrc.cpp` PCCH check | Paging-triggered UE service restoration is outside the scenario |
 | N2 Handover, Path Switch, Multi-gNB | `NOT_IMPLEMENTED` | None (procedure codes in `transport.cpp` dispatch table only) | None | No N2 handover or Xn/Path Switch state machine |

@@ -25,6 +25,15 @@ binaries and configuration were used as provisioned.
 | Full bearer-aware with required UP security | Three fresh single-UE IPv4 executions at `f29ff202d201176ffccb849708a755d9403cb306`. Actual N2 setup carried required integrity and confidentiality, and the response reported both as performed. Each run verified protected TUN/N3/N6 delivery, nonzero PTI release and deregistration. One run recreated the session on a fresh DRB in the same AS context. |
 | Two concurrent sessions on one authorized DNN | A separate execution at the same revision verified two independent IPv4 PSIs and DRBs on `cmnet`, separate TUNs and tunnel ownership, and sibling forwarding and PDCP sequence continuity through release and recreation. |
 
+The current protected IPv4 regression at
+`12a431d5d58107eb78b5fd6551149e1af06509ce` uses the deployed AMF, SMF and
+UPF. The deployed AMF sends UE-AMBR in standalone PDU Session Resource Setup
+when Initial Context Setup omits it. The gNB commits that value in the GTP
+rate owner before forwarding the resulting user plane. The
+[dual-RAT acceptance record](dual-rat-real-core-acceptance.md) tracks this
+result, the other applicable live gates and the standing scope for future
+production regressions.
+
 The observed NAS algorithms were NIA2 and NEA0. RRC AS protection used
 NEA2/NIA2. The negotiated default QFI was 1 in each tested session. The
 NAS and NGAP flow, RRC binding, clear SDAP octet and N3 container agreed.
@@ -42,7 +51,7 @@ Use the same authorization boundary for future changes. The tested
 single-DNN topology supports two independent PDU sessions. A second
 DNN needs its own verified SMF/UPF pool and N6 return path.
 
-For an owner-authorized existing lab, use the verified `nr-gnb` and
+Within the standing scope for a verified designated subscriber, use the `nr-gnb` and
 `nr-ue` with private configuration, a test UE TUN namespace and a
 source address that can reach the AMF over SCTP. Use the current
 supported `nr-cli` to establish a session with `ps-establish`, request
@@ -119,8 +128,11 @@ and session recreation. The live protected N2 transcript records one
 matching nonzero PTI and PSI across Release Request, Command and Complete.
 The CLI queues establishment to the NAS owner so RRC can answer the
 unmodified UAC check.
-Multi-flow QoS, mobility and reestablishment are outside the candidate
-profile.
+The protected IPv4 candidate uses one default QFI per session. Live multi-QFI,
+mobility and reestablishment have separate prerequisites. For the tested
+IPv6 and IPv4v6 DNN the UPF returned an IPv6 RA without a PDU Session
+Container/QFI on N3. Profile 2 rejected it, leaving the UE IPv6 prefix
+unconfigured.
 
 The procedure anchors are [TS 23.502 V18.11.0](https://www.etsi.org/deliver/etsi_ts/123500_123599/123502/18.11.00_60/ts_123502v181100p.pdf)
 §§4.2.2.2.2, 4.3.2.2.1 and 4.3.4.2, and [TS 29.244 V18.9.0](https://www.etsi.org/deliver/etsi_ts/129200_129299/129244/18.09.00_60/ts_129244v180900p.pdf)

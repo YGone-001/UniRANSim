@@ -76,11 +76,11 @@ session recreation and two sessions using one authorized DNN.
 | NR PDCP and AS security foundation | Deterministically verified in isolation | SRB12, DRB12 and DRB18 with initial key derivation and NEA2/NIA2 |
 | NR signaling bearers and initial RRC AS security | Multiprocess verified in the opt-in bearer-aware RLS profile | SRB0 with RLC TM; SRB1 with PDCP12 and RLC AM12; real SecurityModeCommand/Complete using NEA2/NIA2 |
 | NR PDCP/RLC composition | Deterministically verified in isolation | Bidirectional AM, UM loss and reordering, protected retransmission, backpressure and generation fencing |
-| LTE Attach/Detach/Service Request over SRB1 | Accepted | Real Open5GS Attach/Detach/user plane on historical SHA; multi-process verified on current baseline |
+| LTE Attach/Detach/Service Request over SRB1 | Real EPC IPv4 Attach and Detach verified | Current live regression covers the production simulated Uu path. Service Request has separate multiprocess evidence. |
 | LTE default and dedicated bearers | Multiprocess verified | Protected NAS and E-RAB Modify exercise TFT changes, S1-U replacement and continuity on IPv4 and IPv4v6. |
 | LTE and NR rate enforcement | Bounded profile | LTE non-GBR UE-AMBR, UE APN-AMBR uplink and dedicated GBR bearer MBR. NR Profile 2 uses atomic UE/PSI admission across both supported non-GBR QFIs. |
 | NR QoS flow modification | Multiprocess verified (Profile 2) | One added non-GBR QFI shares the established DRB. Protected NAS, RRC and NGAP cover add, update and release. |
-| LTE DRB user plane (PDCP/RLC AM/GTP-U/TUN) | Multiprocess verified | IPv4, IPv6 and IPv4v6 over simulated Uu, with IPv4 S1-U outer transport. |
+| LTE DRB user plane (PDCP/RLC AM/GTP-U/TUN) | Real EPC IPv4, IPv6 and IPv4v6 verified | Simulated Uu and IPv4 S1-U. The lab IPv6 prefix is acquired over the bearer and routed within the lab. |
 | LTE ECM-IDLE paging restoration | Accepted | Real PCCH paging and Service Request (multi-process verified) |
 | LTE 512-UE isolated scalability | Accepted (historical SHA) | Accepted on isolated EPC prior to library split; not re-run after refactorings |
 | LTE S1 handover (isolated simulator) | Implemented, bounded | Stops at the isolated core-path boundary |
@@ -90,8 +90,8 @@ session recreation and two sessions using one authorized DNN.
 | UE TUN scheduling runtime validation | Deferred | Blocked on host co-tenancy, not hardware capacity |
 | Physical layer | Not implemented | Radio is simulated, never RF |
 
-The [NR Open5GS interoperability procedure](docs/operations/nr-open5gs-interoperability.md)
-describes the separately authorized real IPv4 qualification. The
+The [dual-RAT real-core acceptance record](docs/operations/dual-rat-real-core-acceptance.md)
+records the current qualified profiles and open gates. The
 [dual-stack user-plane record](docs/user-plane/dual-rat-ipv6-user-plane.md)
 describes the production IPv6/IPv4v6 profile.
 
@@ -205,7 +205,10 @@ build, and separate jobs check the LTE-only and NR-only binaries and archives.
 The ASan+UBSan and coverage jobs run the isolated production NR profile with
 real SCTP and TUN. LTE retains its production EPS lifecycle, DRB user plane and
 privileged mobility gates. The Python job checks the harness and architecture
-rules.
+rules. Applicable production interoperability changes also require bounded
+regression against the deployed EPC or 5GC. Record that outcome independently
+from isolated testing and hosted exact-SHA CI. See the
+[acceptance procedure](docs/operations/dual-rat-real-core-acceptance.md).
 
 Privileged cases require root, a real `/dev/net/tun` and a private network
 namespace:
@@ -236,7 +239,7 @@ sudo unshare --net -- bash -c '
 | Bearer and QoS-flow modification | [LTE](docs/protocols/lte-bearer-modification.md), [NR session modification](docs/protocols/nr-pdu-session-modification.md), [NR QoS rules](docs/protocols/nr-qos-flow-management.md) |
 | Dual-stack runtime and tests | [User plane](docs/user-plane/dual-rat-ipv6-user-plane.md), [isolated acceptance](docs/operations/dual-stack-integration-testing.md) |
 | Performance records | `docs/performance/` |
-| Operations and live EPC | `docs/operations/` |
+| Operations and real-core acceptance | [Dual-RAT policy and procedure](docs/operations/dual-rat-real-core-acceptance.md), [NR Open5GS](docs/operations/nr-open5gs-interoperability.md) |
 | Historical engineering records | `docs/history/README.md` |
 | Agent and development rules | `AGENTS.md` |
 
@@ -246,8 +249,8 @@ sudo unshare --net -- bash -c '
 - Continue toward sustained single-UE 1 Gbps uplink and downlink.
 - Keep LTE and NR protocol implementations separate while making shared
   ownership explicit.
-- Extend live EPC interoperability only behind a fresh, separately scoped
-  authorization.
+- Close the applicable live qualification gaps using existing authorized
+  profiles and obtain separate approval for shared policy changes.
 - Add RAT-specific modules under `src/nr/` or `src/lte/`; add a component to
   `src/lte/common/` only when both LTE eNB and LTE UE use it.
 

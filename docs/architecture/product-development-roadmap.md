@@ -16,7 +16,7 @@ identifiers:
 | Priority | Gap | Classification | Cause / Ownership |
 |---|---|---|---|
 | **P1** | NR RLC, NR PDCP and NR AS security foundations are `DETERMINISTICALLY_VERIFIED`. SRB integration, initial RRC AS activation and the full bearer-aware single-default-flow DRB are `MULTIPROCESS_VERIFIED`. Bounded same-DRB QoS modification is multiprocess verified. Cross-DRB migration and mobility remain open | Bounded profile | UniRANSim NR |
-| **P1** | IPv6 and IPv4v6 are multiprocess verified on LTE Uu and NR profile 2. Real-core IPv6, IPv6 mobility and IPv6 outer transport remain open | Bounded implementation | UniRANSim LTE + NR |
+| **P1** | LTE IPv6 and IPv4v6 are verified on the deployed EPC. NR IPv6 and IPv4v6 are multiprocess verified and blocked on deployed-core N3 RA compatibility. IPv6 mobility and IPv6 outer transport remain open | Bounded implementation | UniRANSim LTE + NR |
 | **P1** | LTE bearer modification uses production NAS and S1AP dispatch. Private IPv4/IPv4v6 modification is multiprocess verified. Live modification, S1 handover and AS Security Mode remain open | Incomplete procedure / runtime gap | UniRANSim LTE / Missing auth |
 | **P1** | NR NGAP supports bounded Resource Modify. N2 handover, Path Switch and advanced DRB reconfiguration remain open | Incomplete protocol procedure | UniRANSim NR |
 | **P1** | Real full bearer-aware single-session and same-DNN dual-session IPv4 are verified with required UP policy. Broader core policy and distinct-DNN coverage remain open. | Bounded interoperability | UniRANSim NR / External core |
@@ -24,6 +24,15 @@ identifiers:
 | **P2** | LTE runtime CLI parity with `nr-cli` absent | Operational usability issue | UniRANSim LTE |
 | **P2** | NR multi-UE scale (`nr-ue -n`) & failure isolation unverified; post-refactor LTE 512-UE revalidation | Missing regression evidence | UniRANSim NR / Missing auth |
 | **P3** | `PERF-P1` (1 Gbps, PGW-U 1-core ceiling), `PERF-P2` live revalidation, UE TUN scheduling candidate (`BLOCKED_HOST_CO_TENANCY`) | Performance / Host & Auth blocked | External core / Host |
+
+## Live acceptance gate
+
+The [dual-RAT real-core acceptance record](../operations/dual-rat-real-core-acceptance.md)
+tracks applicable real EPC and 5GC gaps independently of the isolated suites.
+Use existing authorized profiles for bounded regressions. Close the open
+qualification items or record their precise blockers before advancing GBR
+scheduling, mobility or performance work. The performance roadmap remains
+deferred.
 
 ## 2. Candidate work packages
 
@@ -52,7 +61,7 @@ SDAP/PDCP/AM12 data bearers. Profiles 0 and 1 retain raw IPv4 user data.
 
 - The production UE processes `ModifyEpsBearerContextRequest` and the production eNB handles E-RAB Modify. The deterministic suite covers the bounded profile. Real-core AS Security Mode and S1 handover have separate prerequisites.
 - **Dependencies**: Deterministic bearer-modify work needs no live EPC; live AS SMC and live S1 handover require separate Open5GS authorization.
-- **Evidence available**: LTE has historical real-EPC attach and user-plane acceptance plus deterministic regression coverage.
+- **Evidence available**: The current LTE real EPC IPv4 regression covers simulated Uu, exact bidirectional delivery and Detach. Live bearer modification requires a compatible policy trigger.
 
 ### NR PDCP, AS security and bearer integration
 
@@ -74,8 +83,9 @@ profile. The full bearer-aware profile adds [protected IPv4, IPv6 and IPv4v6 wit
 
 [Production runtime](../user-plane/dual-rat-ipv6-user-plane.md) exercises
 IPv6 and IPv4v6 over IPv4 GTP-U in private namespaces with real TUNs and
-protected radio bearers. Real-core IPv6 and additional protocol profiles
-remain separate qualification work.
+protected radio bearers. The deployed EPC also verified both LTE IPv6
+profiles. The deployed 5GC IPv6 cases require an N3 RA carrying the
+negotiated QFI before live NR dual-stack qualification can close.
 
 ### Operational observability, QoS enforcement and multi-RAT control
 
