@@ -761,7 +761,7 @@ void EnbMultiplexer::onInitialContextSetupRequest(const uint8_t *data, size_t si
             failedAt[index] = s1ap::ErabFailedItem{erab.erabId, "radioNetwork", 25};
             continue;
         }
-        if (!qos.valid() || (erab.erabId == defaultEbi && erab.qci <= 4))
+        if (!qos.valid() || (erab.erabId == defaultEbi && QciResourceType(erab.qci) != ResourceType::NonGbr))
         {
             failedAt[index] = s1ap::ErabFailedItem{erab.erabId, "radioNetwork", 27};
             continue;
@@ -802,7 +802,7 @@ void EnbMultiplexer::onInitialContextSetupRequest(const uint8_t *data, size_t si
                                                        TeidToBytes(localTeid)};
             ++establishedCount;
             defaultEstablished |= erab.erabId == defaultEbi;
-            nonGbrEstablished |= erab.qci > 4;
+            nonGbrEstablished |= QciResourceType(erab.qci) == ResourceType::NonGbr;
         }
         catch (const std::exception &)
         {
@@ -930,6 +930,7 @@ void EnbMultiplexer::onInitialContextSetupRequest(const uint8_t *data, size_t si
             throw BearerError("Initial Context Setup Response could not be transmitted; context rolled back");
         candidate.mmeUeS1apId = request.mmeUeS1apId;
         *entry = std::move(candidate);
+        entry->updateAggregateRate(qos::Now());
     }
     catch (...)
     {
@@ -1208,6 +1209,7 @@ void EnbMultiplexer::onErabModifyRequest(const uint8_t *data, size_t size)
                 sendRadio(*entry, lte::ue::link::MessageType::NAS_DOWNLINK, entry2.item->nasPdu);
         }
         *entry2.target = std::move(entry2.candidate);
+        entry2.target->updateMbr(qos::Now());
         Log("INFO", "E-RAB Modify applied EBI=" + std::to_string(entry2.item->erabId) + " QCI=" +
                         std::to_string(entry2.target->parameters().qci) +
                         " SGW-TEID=" + Hex(entry2.target->parameters().sgwTeid, 8) +
@@ -1215,7 +1217,10 @@ void EnbMultiplexer::onErabModifyRequest(const uint8_t *data, size_t size)
                         (entry2.item->transport ? " transport replacement (QoS/NAS ignored)" : " QoS metadata; NAS relayed"));
     }
     if (request.ueAmbr && !modified.empty())
+    {
         entry->ueAmbr = request.ueAmbr;
+        entry->updateAggregateRate(qos::Now());
+    }
 }
 
 void EnbMultiplexer::onErabReleaseCommand(const uint8_t *data, size_t size)
@@ -1245,6 +1250,17 @@ void EnbMultiplexer::onErabReleaseCommand(const uint8_t *data, size_t size)
             const auto runtime = m_drbs.find(entry->radioUeId);
             if (runtime != m_drbs.end())
                 runtime->second->ReleaseBearer(erabId);
+        }
+        auto *target = m_registry.findBearer(*entry, erabId);
+        if (target && QciResourceType(target->parameters().qci) == ResourceType::Gbr)
+        {
+            for (const bool uplink : {true, false})
+            {
+                const auto &bucket = target->mbr(uplink);
+                if (bucket.counters().offered.packets)
+                    Log("INFO", "LTE rate owner=mbr ue=" + std::to_string(entry->radioUeId) +
+                                " ebi=" + std::to_string(erabId) + (uplink ? " ul" : " dl") + bucket.summary());
+            }
         }
         m_registry.releaseBearer(*entry, erabId);
         Log("INFO", "Released dedicated E-RAB " + std::to_string(erabId) + " for " + Describe(*entry));
@@ -2277,6 +2293,7 @@ void EnbMultiplexer::commitPendingIcs()
                 throw BearerError("Initial Context Setup Response could not be transmitted");
             pending.candidate.mmeUeS1apId = pending.mmeUeS1apId;
             *entry = std::move(pending.candidate);
+            entry->updateAggregateRate(qos::Now());
             if (pending.deliverNas && !pending.nasPdu.empty())
                 m_bridge->SendDownlinkNas(entry->radioUeId, pending.nasPdu);
             committed = true;
@@ -2587,6 +2604,21 @@ void EnbMultiplexer::shutdown()
                         std::to_string(entry->counters.unexpectedPeerDrops) + "/" +
                         std::to_string(entry->counters.bearerInactiveDrops) +
                         " send-drops=" + std::to_string(entry->counters.s1uSendDrops));
+        for (const bool uplink : {true, false})
+        {
+            const auto direction = uplink ? " ul" : " dl";
+            const auto &aggregate = uplink ? entry->aggregateRate.uplink : entry->aggregateRate.downlink;
+            if (aggregate.counters().offered.packets)
+                Log("INFO", "LTE rate owner=ue ue=" + std::to_string(entry->radioUeId) + direction +
+                            aggregate.summary());
+            for (auto &bearer : entry->dedicatedBearers)
+            {
+                const auto &bucket = bearer.mbr(uplink);
+                if (bucket.counters().offered.packets)
+                    Log("INFO", "LTE rate owner=mbr ue=" + std::to_string(entry->radioUeId) +
+                                " ebi=" + std::to_string(bearer.parameters().erabId) + direction + bucket.summary());
+            }
+        }
         m_registry.releaseS1(*entry);
     }
     if (m_uuSocket != nullptr)

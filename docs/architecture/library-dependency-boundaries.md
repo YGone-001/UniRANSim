@@ -12,6 +12,7 @@ monolithic `common-lib`.
 |---|---|---|---|
 | `utils` | `src/utils/` | `ext` | all first-party targets |
 | `ip-platform` | `src/platform/ip/` | No library dependencies | `tun-platform`, `gnb`, `nr-bearer`, `lte-user-plane-common` |
+| `qos-platform` | `src/platform/qos/` | No library dependencies | `gnb`, `lte-user-plane-common` |
 | `tun-platform` | `src/platform/tun/` | `PUBLIC ip-platform`, `PRIVATE utils pthread` | `ue`, `lte-ue-lib` |
 | `common-crypto` | `src/lib/crypt/*.{hpp,cpp}` | `PUBLIC utils`, `PRIVATE ext` | `lte-security`, `lte-ue-lib`, `ue`, `nr-security`, `nr-tests`, peer tools |
 | `common-udp` | `src/lib/udp/*.{hpp,cpp}` | `PUBLIC utils` | `common-app`, `lte-enb-lib`, `lte-ue-lib`, `gnb`, `ue`, `nr-tests`, SGW peer, offline measurement tools |
@@ -33,7 +34,7 @@ monolithic `common-lib`.
 | `nr-pdcp` | `src/nr/common/pdcp/*.{hpp,cpp}` | `PUBLIC nr-security` |
 | `nr-sdap` | `src/nr/common/sdap/*.{hpp,cpp}` | `PUBLIC utils ip-platform` |
 | `nr-bearer` | `src/nr/common/bearer/*.{hpp,cpp}` | `PUBLIC nr-pdcp nr-rlc nr-rls nr-rrc nr-sdap`, `PRIVATE common-crypto` |
-| `gnb` | `src/nr/gnb/` | `utils`, `common-app`, `common-asn-utils`, `common-sctp`, `common-udp`, `nr-app`, `nr-nas`, `nr-ngap`, `nr-rrc`, `nr-rls`, `asn-ngap`, `asn-rrc` |
+| `gnb` | `src/nr/gnb/` | `qos-platform`, `utils`, `common-app`, `common-asn-utils`, `common-sctp`, `common-udp`, `nr-app`, `nr-nas`, `nr-ngap`, `nr-rrc`, `nr-rls`, `asn-ngap`, `asn-rrc` |
 | `ue` | `src/nr/ue/` | `utils`, `common-app`, `common-asn-utils`, `common-crypto`, `common-udp`, `nr-app`, `nr-nas`, `nr-rrc`, `nr-rls`, `asn-rrc`, `tun-platform` |
 
 Note: `gnb` links `nr-nas` because `nr::gnb::extractSliceInfoAndModifyPdu` reads and modifies plain Initial NAS Registration PDUs; it does not link the NR `ue` node implementation.
@@ -43,7 +44,7 @@ Note: `gnb` links `nr-nas` because `nr::gnb::extractSliceInfoAndModifyPdu` reads
 | Target | Sources | Public dependencies |
 |---|---|---|
 | `lte-identity` | `src/lte/common/identity/` | none |
-| `lte-user-plane-common` | `src/lte/common/user-plane/` | none |
+| `lte-user-plane-common` | `src/lte/common/user-plane/` | `ip-platform`, `qos-platform` |
 | `lte-tft` | `src/lte/common/tft/` | `lte-user-plane-common` |
 | `lte-radio-link` | `src/lte/common/radio-link/` | none |
 | `lte-rrc` | `src/lte/common/rrc/` | `asn-lte-rrc`, `asn-asn1c` |
@@ -84,7 +85,7 @@ The combined `nr-tests` executable exercises both RATs and is built only when bo
 `cmake/ArchitectureGate.cmake` (`uniransim_require_no_target_dependency`) runs on every CMake configure, resolving `ALIASED_TARGET`, handling `INTERFACE_LIBRARY` and imported targets, unwrapping generator expressions (including `$<LINK_ONLY:...>`), and skipping disabled RAT roots safely:
 
 - Monolithic `common-lib` must not exist.
-- Shared infrastructure (`utils`, `ip-platform`, `tun-platform`, `common-crypto`, `common-udp`, `common-sctp`, `common-asn-utils`, `common-app`) must not depend on any NR or LTE target.
+- Shared infrastructure (`utils`, `ip-platform`, `qos-platform`, `tun-platform`, `common-crypto`, `common-udp`, `common-sctp`, `common-asn-utils`, `common-app`) must not depend on any NR or LTE target.
 - LTE targets must not depend on NR node or NR protocol/codec targets (`gnb`, `ue`, `asn-ngap`, `asn-rrc`, `nr-*`).
 - NR targets must not depend on LTE node or LTE protocol/codec targets (`lte-*`, `asn-lte-rrc`).
 - `nr-cli` must not depend on `gnb`, `ue`, `asn-ngap`, `asn-rrc`, `nr-ngap`, `nr-rrc`, `nr-nas`, `nr-rls`, `nr-rlc`, `nr-pdcp`, `nr-security`, `nr-sdap`, or `nr-bearer`.

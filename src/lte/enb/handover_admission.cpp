@@ -217,7 +217,7 @@ HandoverAdmission EvaluateHandoverAdmission(const HandoverRequest &request, cons
                             "The Handover Request disagrees with the negotiated QoS of E-RAB " +
                                 std::to_string(erab.erabId),
                             CauseInvalidQosCombination);
-            if (erab.qos.gbr.has_value() && erab.qos.qci > 4)
+            if (erab.qos.gbr.has_value() && QciResourceType(erab.qos.qci) != ResourceType::Gbr)
                 return fail(AdmissionRefusal::BEARER_QOS_MISMATCH,
                             "A non-GBR QCI must not carry GBR QoS Information for E-RAB " +
                                 std::to_string(erab.erabId),

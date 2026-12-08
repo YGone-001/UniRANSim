@@ -129,9 +129,11 @@ class N2
         require(pdu != nullptr, "production NGAP decode failed");
         if (data[0] != category || data[1] != procedure)
         {
-            require(modifying && !deferred && ((data[0] == 0x20 && data[1] == 26) ||
-                                               (data[0] == 0x00 && data[1] == 46)),
-                    "unexpected NGAP PDU category or procedure");
+            if (!modifying || deferred || !((data[0] == 0x20 && data[1] == 26) ||
+                                              (data[0] == 0x00 && data[1] == 46)))
+                throw std::runtime_error("unexpected NGAP envelope category=" + std::to_string(data[0]) +
+                    " procedure=" + std::to_string(data[1]) + " expected=" + std::to_string(category) +
+                    "/" + std::to_string(procedure));
             deferred.emplace(Deferred{data[0], data[1], stream, std::move(pdu)});
             return receive(category, procedure, stream);
         }
@@ -264,8 +266,9 @@ class N2
     uint32_t sessionSetup(int psi, const OctetString &nas, bool reject = false, bool full = false,
                           bool requireProtection = true, bool releaseWhilePending = false, int ipType = 1) const;
     void sendSessionModify(int psi, int qfi, bool release, int fiveQi, const OctetString &nas,
-                           bool duplicate = false) const;
+                           bool duplicate = false, uint64_t rate = 0) const;
     void receiveSessionModify(int psi, int qfi, bool failure) const;
+    void modifyUeRate(uint64_t rate) const;
     void sendSessionRelease(int psi, const OctetString &nas = {}) const;
     void receiveSessionRelease(int psi) const;
     void paging() const;

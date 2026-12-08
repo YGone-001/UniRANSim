@@ -157,6 +157,7 @@ void DefaultBearerContext::activateSession(uint32_t ueId, uint8_t epsBearerIdent
     m_ueReady = true;
     m_logicalConfirmed = true;
     m_restoringAccess = false;
+    updateMbr(qos::Now());
 }
 
 void DefaultBearerContext::rebindAccessIdentity(uint32_t from, uint32_t to)
@@ -199,7 +200,8 @@ void DefaultBearerContext::validateUplink(uint32_t ueId, const uint8_t *packet, 
 }
 
 void DefaultBearerContext::validateDownlink(uint32_t incomingTeid, const uint8_t *packet, size_t size,
-                                           const DefaultBearerContext *linkedDefault)
+                                           const DefaultBearerContext *linkedDefault,
+                                           platform::ip::SessionAddress *candidateAddress)
 {
     if (!active())
         throw BearerError("EPS bearer is inactive");
@@ -208,8 +210,11 @@ void DefaultBearerContext::validateDownlink(uint32_t incomingTeid, const uint8_t
     const auto info = platform::ip::Parse(packet, size, ip::MaximumPacketSize);
     if (!info)
         throw ip::ValidationError("Malformed downlink IP packet");
+    if (candidateAddress)
+        *candidateAddress = m_address;
+    auto &address = candidateAddress ? *candidateAddress : m_address;
     const bool accepted = m_kind == BearerKind::DEFAULT
-                              ? platform::ip::AcceptDownlink(m_address, *info, packet, size)
+                              ? platform::ip::AcceptDownlink(address, *info, packet, size)
                               : info->icmpType != 134 &&
                                     platform::ip::MatchesSessionEndpoint(packetAddress(linkedDefault), *info, false);
     if (!accepted)
@@ -221,6 +226,8 @@ void DefaultBearerContext::release()
     m_parameters = {};
     m_logicalConfirmed = false;
     m_counters = {};
+    m_mbr = {};
+    m_mbrRates.reset();
     m_ueIpv4 = {};
     m_address = {};
     m_ueReady = false;
@@ -238,9 +245,18 @@ void DefaultBearerContext::releaseAccessTransport()
     m_restoringAccess = false;
 }
 
+void DefaultBearerContext::updateMbr(qos::Tick now)
+{
+    const auto &gbr = m_parameters.qos.gbr;
+    const auto rates = gbr ? std::optional{qos::RatePair{gbr->maximumUl, gbr->maximumDl}} : std::nullopt;
+    if (rates != m_mbrRates && m_mbr.replace(rates, m_mbr.uplink.generation() + 1, now, ip::MaximumPacketSize))
+        m_mbrRates = rates;
+}
+
 void DefaultBearerContext::modifyQos(const ErabQos &qos)
 {
-    if (!m_established || !qos.valid())
+    if (!m_established || !qos.valid() ||
+        QciResourceType(m_parameters.qci) != QciResourceType(qos.qci))
         throw BearerError("Inactive bearer or invalid/unsupported E-RAB QoS");
     m_parameters.qos = qos;
     m_parameters.qci = qos.qci;

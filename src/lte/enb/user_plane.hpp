@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <platform/qos/rate.hpp>
+
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -199,7 +201,11 @@ class DefaultBearerContext
     void validateUplink(uint32_t ueId, const uint8_t *packet, size_t size,
                         const DefaultBearerContext *linkedDefault = nullptr) const;
     void validateDownlink(uint32_t incomingTeid, const uint8_t *packet, size_t size,
-                          const DefaultBearerContext *linkedDefault = nullptr);
+                          const DefaultBearerContext *linkedDefault = nullptr,
+                          platform::ip::SessionAddress *candidateAddress = nullptr);
+    void commitDownlinkAddress(const platform::ip::SessionAddress &address) { m_address = address; }
+    void updateMbr(qos::Tick now);
+    qos::Bucket &mbr(bool uplink) { return uplink ? m_mbr.uplink : m_mbr.downlink; }
     void release();
     // Access release retains logical EPS identity, negotiated QoS and PDN address.
     void releaseAccessTransport();
@@ -234,6 +240,8 @@ class DefaultBearerContext
 
     BearerParameters m_parameters{};
     BearerPacketCounters m_counters{};
+    qos::Directions m_mbr;
+    std::optional<qos::RatePair> m_mbrRates;
     std::array<uint8_t, 4> m_ueIpv4{};
     platform::ip::SessionAddress m_address{};
     bool m_established{};

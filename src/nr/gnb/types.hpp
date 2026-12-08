@@ -15,6 +15,7 @@
 #include <lib/app/monitor.hpp>
 #include <lib/asn/utils.hpp>
 #include <nr/common/bearer/drb.hpp>
+#include <platform/qos/rate.hpp>
 #include <utils/common_types.hpp>
 #include <utils/logger.hpp>
 #include <utils/network.hpp>
@@ -121,11 +122,7 @@ struct RlsUeContext
     }
 };
 
-struct AggregateMaximumBitRate
-{
-    uint64_t dlAmbr{};
-    uint64_t ulAmbr{};
-};
+using AggregateMaximumBitRate = std::optional<qos::RatePair>;
 
 struct QosFlowAttributes
 {
@@ -277,6 +274,7 @@ struct PduSessionResource
     const int psi;
 
     AggregateMaximumBitRate sessionAmbr{};
+    uint64_t rateTransaction{};
     bool dataForwardingNotPossible{};
     PduSessionType sessionType = PduSessionType::UNSTRUCTURED;
     GtpTunnel upTunnel{};
@@ -297,7 +295,10 @@ struct GnbStatusInfo
 struct GtpUeContext
 {
     const int ueId;
-    AggregateMaximumBitRate ueAmbr{};
+    uint64_t radioEpoch{};
+    uint64_t rateEpoch{};
+    uint64_t rateTransaction{};
+    AggregateMaximumBitRate ambr;
 
     explicit GtpUeContext(const int ueId) : ueId(ueId)
     {
@@ -308,10 +309,12 @@ struct GtpUeContextUpdate
 {
     bool isCreate{};
     int ueId{};
+    uint64_t radioEpoch{};
     AggregateMaximumBitRate ueAmbr{};
 
-    GtpUeContextUpdate(bool isCreate, int ueId, const AggregateMaximumBitRate &ueAmbr)
-        : isCreate(isCreate), ueId(ueId), ueAmbr(ueAmbr)
+    GtpUeContextUpdate(bool isCreate, int ueId, const AggregateMaximumBitRate &ueAmbr,
+                       uint64_t radioEpoch = 0)
+        : isCreate(isCreate), ueId(ueId), radioEpoch(radioEpoch), ueAmbr(ueAmbr)
     {
     }
 };

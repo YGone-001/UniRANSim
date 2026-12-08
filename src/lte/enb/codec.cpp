@@ -2620,7 +2620,7 @@ void WriteErabToBeSetupItemHoReq(BitWriter &writer, const ErabToBeSetupItemHoReq
                               "E-RABToBeSetupItemHOReq carries invalid QoS");
     // A non-GBR QCI carries no GBR QoS Information. Fabricating one here would
     // advertise a guaranteed bitrate that the bearer was never given.
-    if (item.qos.qci > 4 && item.qos.gbr.has_value())
+    if (QciResourceType(item.qos.qci) != ResourceType::Gbr && item.qos.gbr.has_value())
         throw HandoverRefused(HandoverRefusal::UNSUPPORTED_ERAB_LIST,
                               "A non-GBR QCI must not carry GBR QoS Information");
     writer.writeBit(false); // SEQUENCE extension marker
@@ -2666,7 +2666,7 @@ ErabToBeSetupItemHoReq ReadErabToBeSetupItemHoReq(BitReader &reader)
     if (!item.qos.valid())
         throw HandoverRefused(HandoverRefusal::UNSUPPORTED_ERAB_LIST,
                               "E-RABToBeSetupItemHOReq carries invalid QoS");
-    if (item.qos.qci > 4 && item.qos.gbr.has_value())
+    if (QciResourceType(item.qos.qci) != ResourceType::Gbr && item.qos.gbr.has_value())
         throw HandoverRefused(HandoverRefusal::UNSUPPORTED_ERAB_LIST,
                               "A non-GBR QCI must not carry GBR QoS Information");
     return item;

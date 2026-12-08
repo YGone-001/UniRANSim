@@ -74,168 +74,40 @@ void PduSessionTree::enumerateByUe(int ue, std::vector<uint64_t> &output)
         output.push_back(item.second);
 }
 
-TokenBucket::TokenBucket(int64_t byteCapacity) : byteCapacity(byteCapacity)
+namespace
 {
-    if (byteCapacity > 0)
-    {
-        this->refillTokensPerOneMillis = (double)byteCapacity / (double)REFILL_PERIOD;
-        this->availableTokens = static_cast<double>(byteCapacity);
-        this->lastRefillTimestamp = utils::CurrentTimeMillis();
-    }
+template <typename Map, typename Id>
+qos::Bucket *FindBucket(Map &map, Id id, bool uplink)
+{
+    const auto it = map.find(id);
+    if (it == map.end())
+        return nullptr;
+    return uplink ? &it->second.uplink : &it->second.downlink;
+}
+} // namespace
+
+qos::Bucket *RateLimiter::ue(int id, bool uplink)
+{
+    return FindBucket(byUe, id, uplink);
 }
 
-bool TokenBucket::tryConsume(uint64_t numberOfTokens)
+qos::Bucket *RateLimiter::session(uint64_t id, bool uplink)
 {
-    if (byteCapacity > 0)
-    {
-        refill();
-        if (availableTokens < static_cast<double>(numberOfTokens))
-            return false;
-        else
-        {
-            availableTokens -= static_cast<double>(numberOfTokens);
-            return true;
-        }
-    }
-    else
-        return true;
+    return FindBucket(bySession, id, uplink);
 }
 
-void TokenBucket::updateCapacity(uint64_t newByteCapacity)
+bool RateLimiter::updateUe(int id, AggregateMaximumBitRate rates, uint64_t generation, qos::Tick now)
 {
-    byteCapacity = newByteCapacity;
-    if (newByteCapacity > 0)
-        refillTokensPerOneMillis = (double)byteCapacity / (double)REFILL_PERIOD;
+    if (rates && !rates->valid())
+        return false;
+    return byUe[id].replace(rates, generation, now, maxPacketBytes);
 }
 
-void TokenBucket::refill()
+bool RateLimiter::updateSession(uint64_t id, AggregateMaximumBitRate rates, uint64_t generation, qos::Tick now)
 {
-    int64_t currentTimeMillis = utils::CurrentTimeMillis();
-    if (currentTimeMillis > lastRefillTimestamp)
-    {
-        int64_t millisSinceLastRefill = currentTimeMillis - lastRefillTimestamp;
-        double refill = static_cast<double>(millisSinceLastRefill) * refillTokensPerOneMillis;
-        availableTokens = std::min(static_cast<double>(byteCapacity), availableTokens + refill);
-        lastRefillTimestamp = currentTimeMillis;
-    }
-}
-
-bool RateLimiter::allowDownlinkPacket(uint64_t pduSession, uint64_t packetSize)
-{
-    int ueId = GetUeId(pduSession);
-
-    if (downlinkByUe.count(ueId))
-    {
-        auto &bucket = downlinkByUe[ueId];
-        if (!bucket->tryConsume(packetSize))
-            return false;
-    }
-
-    if (downlinkBySession.count(pduSession))
-    {
-        auto &bucket = downlinkBySession[pduSession];
-        if (!bucket->tryConsume(packetSize))
-            return false;
-    }
-
-    return true;
-}
-
-bool RateLimiter::allowUplinkPacket(uint64_t pduSession, uint64_t packetSize)
-{
-    int ueId = GetUeId(pduSession);
-
-    if (uplinkByUe.count(ueId))
-    {
-        auto &bucket = uplinkByUe[ueId];
-        if (!bucket->tryConsume(packetSize))
-            return false;
-    }
-
-    if (uplinkBySession.count(pduSession))
-    {
-        auto &bucket = uplinkBySession[pduSession];
-        if (!bucket->tryConsume(packetSize))
-            return false;
-    }
-
-    return true;
-}
-
-void RateLimiter::updateUeUplinkLimit(int ueId, uint64_t limit)
-{
-    if (limit <= 0)
-    {
-        uplinkByUe.erase(ueId);
-        return;
-    }
-
-    if (uplinkByUe.count(ueId))
-    {
-        auto &bucket = uplinkByUe[ueId];
-        bucket->updateCapacity(limit);
-    }
-    else
-    {
-        uplinkByUe[ueId] = std::make_unique<TokenBucket>(limit);
-    }
-}
-
-void RateLimiter::updateUeDownlinkLimit(int ueId, uint64_t limit)
-{
-    if (limit <= 0)
-    {
-        downlinkByUe.erase(ueId);
-        return;
-    }
-
-    if (downlinkByUe.count(ueId))
-    {
-        auto &bucket = downlinkByUe[ueId];
-        bucket->updateCapacity(limit);
-    }
-    else
-    {
-        downlinkByUe[ueId] = std::make_unique<TokenBucket>(limit);
-    }
-}
-
-void RateLimiter::updateSessionUplinkLimit(uint64_t pduSession, uint64_t limit)
-{
-    if (limit <= 0)
-    {
-        uplinkBySession.erase(pduSession);
-        return;
-    }
-
-    if (uplinkBySession.count(pduSession))
-    {
-        auto &bucket = uplinkBySession[pduSession];
-        bucket->updateCapacity(limit);
-    }
-    else
-    {
-        uplinkBySession[pduSession] = std::make_unique<TokenBucket>(limit);
-    }
-}
-
-void RateLimiter::updateSessionDownlinkLimit(uint64_t pduSession, uint64_t limit)
-{
-    if (limit <= 0)
-    {
-        downlinkBySession.erase(pduSession);
-        return;
-    }
-
-    if (downlinkBySession.count(pduSession))
-    {
-        auto &bucket = downlinkBySession[pduSession];
-        bucket->updateCapacity(limit);
-    }
-    else
-    {
-        downlinkBySession[pduSession] = std::make_unique<TokenBucket>(limit);
-    }
+    if (rates && !rates->valid())
+        return false;
+    return bySession[id].replace(rates, generation, now, maxPacketBytes);
 }
 
 } // namespace nr::gnb

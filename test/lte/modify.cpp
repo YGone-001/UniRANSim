@@ -388,9 +388,10 @@ TEST_CASE("lte/modify: TFT ranges use 41 and 51 component types and full octet p
 TEST_CASE("lte/modify: QoS metadata keeps bearer identity address transport readiness and kind")
 {
     BearerContext b(BearerKind::DEDICATED);
-    b.establish({6, 7, 1, {192, 0, 2, 1}, 11, 22, 5});
+    b.establish({6, 1, 1, {192, 0, 2, 1}, 11, 22, 5,
+                 {1, 8, true, false, GbrQos{8000, 16000, 4000, 8000}}});
     b.activateUe(1, 6, {10, 45, 0, 1});
-    b.modifyQos({9, 8, true, false, GbrQos{1000, 2000, 500, 1000}});
+    b.modifyQos({2, 8, true, false, GbrQos{1000, 2000, 500, 1000}});
     CHECK(b.active());
     CHECK(b.kind() == BearerKind::DEDICATED);
     CHECK(b.parameters().erabId == 6);
@@ -400,9 +401,9 @@ TEST_CASE("lte/modify: QoS metadata keeps bearer identity address transport read
     CHECK(b.ueIpv4() == std::array<uint8_t, 4>{10, 45, 0, 1});
     CHECK(b.parameters().qos.gbr->maximumUl == 2000);
     CHECK_THROWS_AS(b.modifyQos({0, 8, false, false, {}}), BearerError);
-    CHECK(b.parameters().qci == 9);
+    CHECK(b.parameters().qci == 2);
     CHECK_THROWS_AS(b.modifyQos({1, 8, false, false, GbrQos{100, 100, 200, 100}}), BearerError);
-    CHECK(b.parameters().qci == 9);
+    CHECK(b.parameters().qci == 2);
 }
 
 TEST_CASE("lte/modify: transport validation preserves complete old endpoint on failure")
@@ -687,4 +688,34 @@ TEST_CASE("lte/modify: independent IPv6 transport fixture returns per E-RAB fail
     CHECK(mux.registry().findBearer(a, 6)->parameters().sgwTeid == 21);
     CHECK(mux.registry().findBearer(a, 6)->parameters().qci == 7);
     CHECK(a.bearer.active());
+}
+
+TEST_CASE("lte/modify: APN AMBR and GBR wire values use independent decimal directions")
+{
+    const auto apn = Hex("5200c95e024048");
+    auto request = nas::DecodeModifyEpsBearerContextRequest(apn.data(), apn.size());
+    REQUIRE(request.apnAmbr);
+    CHECK(request.apnAmbr->uplink == 128000);
+    CHECK(request.apnAmbr->downlink == 64000);
+
+    const auto extended = Hex("5200c95e06fefe00fa01fe5f06070042030000");
+    request = nas::DecodeModifyEpsBearerContextRequest(extended.data(), extended.size());
+    REQUIRE(request.apnAmbr);
+    CHECK(request.apnAmbr->downlink == 66000000000ULL);
+    CHECK(request.apnAmbr->uplink == 65280000000ULL);
+    nas::EpsBearerConfiguration bearer;
+    bearer.ebi = 5;
+    bearer.qci = 9;
+    nas::ApplyBearerModification(bearer, request);
+    CHECK(bearer.apnAmbr == request.apnAmbr);
+    bearer.linkedEbi = 7;
+    CHECK_THROWS_AS(nas::ApplyBearerModification(bearer, request), nas::EsmError);
+
+    const auto gbr = nas::DecodeEpsQosRates(Hex("41fefe2020fa4a000001000000"));
+    REQUIRE(gbr);
+    CHECK(gbr->maximumUl == 260000000);
+    CHECK(gbr->maximumDl == 16000000);
+    CHECK(gbr->guaranteedUl == 32000);
+    CHECK_THROWS_AS(nas::DecodeEpsQosRates(Hex("0100012020")), nas::EsmError);
+    CHECK_FALSE(nas::DecodeEpsQosRates(Hex("0901020304")));
 }

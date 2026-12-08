@@ -46,51 +46,21 @@ class PduSessionTree
     void enumerateByUe(int ue, std::vector<uint64_t> &output);
 };
 
-class TokenBucket
+// Both maps are owned by the GTP task and settle at its decision timestamp.
+class RateLimiter
 {
-    static constexpr const int64_t REFILL_PERIOD = 1000L;
-
-    uint64_t byteCapacity;
-    double refillTokensPerOneMillis;
-    double availableTokens;
-    int64_t lastRefillTimestamp;
+    const uint64_t maxPacketBytes;
+    std::unordered_map<int, qos::Directions> byUe;
+    std::unordered_map<uint64_t, qos::Directions> bySession;
 
   public:
-    explicit TokenBucket(int64_t byteCapacity);
-
-    bool tryConsume(uint64_t numberOfTokens);
-    void updateCapacity(uint64_t newByteCapacity);
-
-  private:
-    void refill();
-};
-
-class IRateLimiter
-{
-  public:
-    virtual ~IRateLimiter() = default;
-    virtual bool allowDownlinkPacket(uint64_t pduSession, uint64_t packetSize) = 0;
-    virtual bool allowUplinkPacket(uint64_t pduSession, uint64_t packetSize) = 0;
-    virtual void updateUeUplinkLimit(int ueId, uint64_t limit) = 0;
-    virtual void updateUeDownlinkLimit(int ueId, uint64_t limit) = 0;
-    virtual void updateSessionUplinkLimit(uint64_t pduSession, uint64_t limit) = 0;
-    virtual void updateSessionDownlinkLimit(uint64_t pduSession, uint64_t limit) = 0;
-};
-
-class RateLimiter : public IRateLimiter
-{
-    std::unordered_map<int, std::unique_ptr<TokenBucket>> downlinkByUe;
-    std::unordered_map<int, std::unique_ptr<TokenBucket>> uplinkByUe;
-    std::unordered_map<uint64_t, std::unique_ptr<TokenBucket>> downlinkBySession;
-    std::unordered_map<uint64_t, std::unique_ptr<TokenBucket>> uplinkBySession;
-
-  public:
-    bool allowDownlinkPacket(uint64_t pduSession, uint64_t packetSize) override;
-    bool allowUplinkPacket(uint64_t pduSession, uint64_t packetSize) override;
-    void updateUeUplinkLimit(int ueId, uint64_t limit) override;
-    void updateUeDownlinkLimit(int ueId, uint64_t limit) override;
-    void updateSessionUplinkLimit(uint64_t pduSession, uint64_t limit) override;
-    void updateSessionDownlinkLimit(uint64_t pduSession, uint64_t limit) override;
+    explicit RateLimiter(uint64_t maxPacketBytes = 65535) : maxPacketBytes{maxPacketBytes} {}
+    qos::Bucket *ue(int id, bool uplink);
+    qos::Bucket *session(uint64_t id, bool uplink);
+    bool updateUe(int id, AggregateMaximumBitRate rates, uint64_t generation, qos::Tick now);
+    bool updateSession(uint64_t id, AggregateMaximumBitRate rates, uint64_t generation, qos::Tick now);
+    void removeUe(int id) { byUe.erase(id); }
+    void removeSession(uint64_t id) { bySession.erase(id); }
 };
 
 } // namespace nr::gnb

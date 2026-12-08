@@ -5,6 +5,7 @@
 
 #include <nr/gnb/gtp/proto.hpp>
 #include <nr/gnb/gtp/task.hpp>
+#include <nr/gnb/ngap/task.hpp>
 #include <nr/gnb/rls/task.hpp>
 #include <test/support/nts_driver.hpp>
 
@@ -27,7 +28,9 @@ class GtpFixture
     LogBase log{""};
     TaskBase base{&config, &log};
     GnbRlsTask rls{&base};
-    GtpTask gtp{&base};
+    NgapTask ngap{&base};
+    static qos::Tick clock() { return 1000; }
+    GtpTask gtp{&base, clock};
 
     void dispatch(std::unique_ptr<NtsMessage> message)
     {
@@ -39,6 +42,7 @@ class GtpFixture
     GtpFixture()
     {
         base.rlsTask = &rls;
+        base.ngapTask = &ngap;
     }
 
     ~GtpFixture()
@@ -46,26 +50,44 @@ class GtpFixture
         NtsTaskDriver::quit(rls);
     }
 
-    void context(int ue, uint64_t ul = 0, uint64_t dl = 0)
+    void context(int ue, uint64_t ul = 0, uint64_t dl = 0, uint64_t epoch = 0)
     {
-        AggregateMaximumBitRate limit{};
-        limit.ulAmbr = ul;
-        limit.dlAmbr = dl;
+        AggregateMaximumBitRate limit;
+        if (ul || dl)
+            limit = qos::RatePair{ul * 8, dl * 8};
         auto message = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::UE_CONTEXT_UPDATE);
-        message->update = std::make_unique<GtpUeContextUpdate>(true, ue, limit);
+        message->update = std::make_unique<GtpUeContextUpdate>(true, ue, limit, epoch);
         dispatch(std::move(message));
     }
 
-    void session(int ue, int psi, uint32_t teid, uint64_t ul = 0, uint64_t dl = 0)
+    void session(int ue, int psi, uint32_t teid, uint64_t ul = 0, uint64_t dl = 0,
+                 nr::bearer::Binding binding = {})
     {
         auto resource = std::make_unique<PduSessionResource>(ue, psi);
         resource->sessionType = PduSessionType::IPv4;
         resource->downTunnel.teid = teid;
-        resource->sessionAmbr.ulAmbr = ul;
-        resource->sessionAmbr.dlAmbr = dl;
+        resource->radioBinding = binding;
+        resource->upTunnel.address = OctetString::FromHex("7f000001");
+        if (ul || dl)
+            resource->sessionAmbr = qos::RatePair{ul * 8, dl * 8};
         auto message = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::SESSION_CREATE);
         message->resource = std::move(resource);
         dispatch(std::move(message));
+    }
+
+    bool updateSessionRate(int ue, const nr::bearer::Binding &binding, uint64_t transaction, qos::RatePair rate)
+    {
+        auto message = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::DATA_TRANSACTION);
+        message->ueId = ue;
+        message->epoch = binding.epoch;
+        message->transaction = transaction;
+        message->sessionRate.emplace(binding, rate);
+        dispatch(std::move(message));
+        auto reply = NtsTaskDriver::take(ngap);
+        REQUIRE(reply);
+        const auto &outcome = dynamic_cast<const NmGnbGtpToNgap &>(*reply);
+        CHECK(outcome.transaction == transaction);
+        return outcome.accepted;
     }
 
     void release(int ue, int psi)
@@ -83,9 +105,9 @@ class GtpFixture
         dispatch(std::move(message));
     }
 
-    void receive(OctetString packet)
+    void receive(OctetString packet, const InetAddress &peer = InetAddress("127.0.0.1", 2152))
     {
-        dispatch(std::make_unique<udp::NwUdpServerReceive>(std::move(packet), InetAddress("127.0.0.1", 2152)));
+        dispatch(std::make_unique<udp::NwUdpServerReceive>(std::move(packet), peer));
     }
 
     void uplink(int ue, int psi, OctetString packet)
@@ -97,7 +119,7 @@ class GtpFixture
         dispatch(std::move(message));
     }
 
-    std::unique_ptr<NtsMessage> downlink(uint32_t teid, uint16_t size)
+    std::unique_ptr<NtsMessage> downlink(uint32_t teid, uint16_t size, uint16_t peerPort = 2152)
     {
         REQUIRE(size >= 20);
         auto ip = OctetString::FromHex("450000000001000040110000c0000201c0000202");
@@ -110,7 +132,7 @@ class GtpFixture
         gpdu.payload = std::move(ip);
         OctetString bytes;
         REQUIRE(gtp::EncodeGtpMessage(gpdu, bytes));
-        receive(std::move(bytes));
+        receive(std::move(bytes), InetAddress("127.0.0.1", peerPort));
         return NtsTaskDriver::take(rls);
     }
 
@@ -217,45 +239,54 @@ TEST_CASE("nr/gnb/gtp: duplicate PSI and TEID do not replace live mappings or li
     CHECK(f.downlink(103, 300) != nullptr);
 }
 
+TEST_CASE("nr/gnb/gtp: admission of a sibling survives a session refusal in both directions")
+{
+    RateLimiter limiter;
+    const auto a = MakeSessionResInd(1, 1);
+    const auto b = MakeSessionResInd(1, 2);
+    REQUIRE(limiter.updateUe(1, qos::RatePair{800, 800}, 1, 1000));
+    REQUIRE(limiter.updateSession(a, qos::RatePair{80, 80}, 1, 1000));
+    for (const bool uplink : {true, false})
+    {
+        CHECK(qos::Admit(80, 1000, limiter.ue(1, uplink), limiter.session(a, uplink)) ==
+              qos::Admission::SecondLimit);
+        CHECK(qos::Admit(100, 1000, limiter.ue(1, uplink), limiter.session(b, uplink)) ==
+              qos::Admission::Accepted);
+    }
+}
+
 TEST_CASE("nr/gnb/gtp: limiter isolates both directions, scopes and cleanup")
 {
     RateLimiter limits;
     const auto a = MakeSessionResInd(11, 1);
     const auto b = MakeSessionResInd(11, 2);
     const auto c = MakeSessionResInd(12, 1);
+    const auto allow = [&](uint64_t id, bool uplink, uint64_t size) {
+        return qos::Admit(size, 1000, limits.ue(GetUeId(id), uplink), limits.session(id, uplink)) ==
+               qos::Admission::Accepted;
+    };
+    REQUIRE(limits.updateUe(11, qos::RatePair{800, 1600}, 1, 1000));
+    CHECK_FALSE(allow(b, true, 101));
+    CHECK(allow(b, false, 101));
+    CHECK_FALSE(allow(b, false, 201));
+    CHECK(allow(c, true, 200));
+    CHECK(allow(c, false, 201));
+    REQUIRE(limits.updateSession(a, qos::RatePair{80, 160}, 1, 1000));
+    CHECK_FALSE(allow(a, true, 11));
+    CHECK_FALSE(allow(a, false, 21));
+    CHECK(allow(b, true, 11));
+    CHECK(allow(b, false, 21));
 
-    // A packet larger than capacity cannot pass regardless of wall-clock refill.
-    limits.updateUeUplinkLimit(11, 100);
-    limits.updateUeDownlinkLimit(11, 200);
-    CHECK_FALSE(limits.allowUplinkPacket(b, 101));
-    CHECK(limits.allowDownlinkPacket(b, 101));
-    CHECK_FALSE(limits.allowDownlinkPacket(b, 201));
-    CHECK(limits.allowUplinkPacket(c, 200));
-    CHECK(limits.allowDownlinkPacket(c, 201));
-
-    limits.updateSessionUplinkLimit(a, 10);
-    limits.updateSessionDownlinkLimit(a, 20);
-    CHECK_FALSE(limits.allowUplinkPacket(a, 11));
-    CHECK_FALSE(limits.allowDownlinkPacket(a, 21));
-    CHECK(limits.allowUplinkPacket(b, 11));
-    CHECK(limits.allowDownlinkPacket(b, 21));
-
-    for (int i = 0; i < 2; ++i)
-    {
-        limits.updateSessionUplinkLimit(a, 0);
-        limits.updateSessionDownlinkLimit(a, 0);
-    }
-    CHECK(limits.allowUplinkPacket(a, 11));
-    CHECK(limits.allowDownlinkPacket(a, 21));
-    CHECK_FALSE(limits.allowUplinkPacket(b, 101));
-    CHECK_FALSE(limits.allowDownlinkPacket(b, 201));
-    for (int i = 0; i < 2; ++i)
-    {
-        limits.updateUeUplinkLimit(11, 0);
-        limits.updateUeDownlinkLimit(11, 0);
-    }
-    CHECK(limits.allowUplinkPacket(a, 101));
-    CHECK(limits.allowDownlinkPacket(b, 201));
+    limits.removeSession(a);
+    limits.removeSession(a);
+    CHECK(allow(a, true, 11));
+    CHECK(allow(a, false, 21));
+    CHECK_FALSE(allow(b, true, 101));
+    CHECK_FALSE(allow(b, false, 201));
+    limits.removeUe(11);
+    limits.removeUe(11);
+    CHECK(allow(a, true, 101));
+    CHECK(allow(b, false, 201));
 }
 
 TEST_CASE("nr/gnb/gtp: production decoder and task drop incomplete IPv4 or GTP-U")
@@ -291,4 +322,24 @@ TEST_CASE("nr/gnb/gtp: fixed UL session-container vector round trips through the
     OctetString encoded;
     REQUIRE(gtp::EncodeGtpMessage(*decoded, encoded));
     CHECK(encoded.toHexString() == wire.toHexString());
+}
+
+TEST_CASE("nr/gnb/gtp: wrong peer and stale session rate changes leave valid credit intact")
+{
+    GtpFixture f;
+    const nr::bearer::Binding first{{1, 9, 1, 4, 0}, 35, 1};
+    const nr::bearer::Binding second{{1, 9, 2, 5, 0}, 35, 2};
+    f.context(11, 200, 200, 35);
+    f.session(11, 1, 101, 100, 100, first);
+    CHECK_FALSE(f.downlink(101, 100, 2153));
+    CHECK(f.downlink(101, 100));
+    CHECK(f.updateSessionRate(11, first, 2, {1600, 1600}));
+    CHECK(f.updateSessionRate(11, first, 3, {1600, 1600}));
+    CHECK_FALSE(f.updateSessionRate(11, first, 2, {0, 0}));
+    CHECK_FALSE(f.downlink(101, 20));
+    f.release(11, 1);
+    f.session(11, 1, 102, 100, 100, second);
+    CHECK_FALSE(f.updateSessionRate(11, first, 4, {0, 0}));
+    CHECK_FALSE(f.downlink(101, 20));
+    CHECK(f.downlink(102, 100));
 }

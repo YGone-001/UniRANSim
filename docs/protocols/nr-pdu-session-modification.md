@@ -54,3 +54,9 @@ A real SMF policy qualification requires separately authorized scope, named
 test subscriber and DNN, explicit non-GBR rule operations and recovery plan,
 and correlated independent NAS, N2, N3, N4 and N6 evidence. The deterministic
 profile exercises the production executables with isolated synthetic peers.
+
+## Rate control
+
+A bounded rate-only NGAP Resource Modify commits Session-AMBR through the owning GTP task. NAS Session-AMBR is processed separately as an authenticated rate-only command. The DRB binding, PDCP/RLC state and TUN remain in place.
+
+Details are in [LTE and NR rate enforcement](../user-plane/dual-rat-qos-enforcement.md).

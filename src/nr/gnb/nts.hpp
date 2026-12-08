@@ -265,6 +265,8 @@ struct NmGnbNgapToGtp : NtsMessage
     std::vector<std::unique_ptr<PduSessionResource>> additions;
     std::set<int> releases;
     std::optional<std::pair<bearer::Binding, bearer::Binding>> flowChange;
+    std::optional<std::pair<bearer::Binding, qos::RatePair>> sessionRate;
+    AggregateMaximumBitRate ueRate;
 
     explicit NmGnbNgapToGtp(PR present) : NtsMessage(NtsMessageType::GNB_NGAP_TO_GTP), present(present)
     {

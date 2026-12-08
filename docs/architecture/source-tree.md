@@ -40,6 +40,7 @@ src/
 │   ├── rrc/                 generated NR RRC codec
 │   └── lte-rrc/             generated LTE RRC codec
 ├── platform/ip/             RAT-neutral bounded IP and address handling
+├── platform/qos/            RAT-neutral rate policies and atomic token accounting
 ├── platform/tun/            RAT-neutral Linux TUN services
 ├── lib/                     shared protocol and platform libraries
 ├── utils/                   configuration, logging, utility code
@@ -76,6 +77,8 @@ src/
 - `src/platform/ip/` owns bounded packet validation, session address
   decoding and IPv6 Router Advertisement checks. `ip-platform` has no
   LTE, NR or OS dependency.
+- `src/platform/qos/` builds `qos-platform` and owns the rate/burst representation,
+  directional buckets, and atomic admission; RAT owners select and install policies.
 - `src/platform/tun/` owns Linux TUN device creation and configuration,
   interface and namespace naming, the injectable system environment, and
   namespace ownership and cleanup.
@@ -90,7 +93,7 @@ lives in `lte/common/radio-link/` and keeps the same target and behaviour.
 
 | Target | Sources | Public dependencies |
 |---|---|---|
-| `gnb` | `src/nr/gnb` | `utils`, `common-app`, `common-asn-utils`, `common-sctp`, `common-udp`, `nr-app`, `nr-nas`, `nr-ngap`, `nr-rrc`, `nr-rls`, `asn-ngap`, `asn-rrc` |
+| `gnb` | `src/nr/gnb` | `qos-platform`, `utils`, `common-app`, `common-asn-utils`, `common-sctp`, `common-udp`, `nr-app`, `nr-nas`, `nr-ngap`, `nr-rrc`, `nr-rls`, `asn-ngap`, `asn-rrc` |
 | `ue` | `src/nr/ue` | `utils`, `common-app`, `common-asn-utils`, `common-crypto`, `common-udp`, `nr-app`, `nr-nas`, `nr-rrc`, `nr-rls`, `asn-rrc`, `tun-platform` |
 | `nr-app` | `src/lib/app/{cli_cmd,monitor,ue_ctl}` | `utils` |
 | `nr-ngap` | `src/lib/asn/{ngap,ngap_msg}` | `common-asn-utils`, `asn-ngap`, `utils` |
@@ -107,7 +110,7 @@ lives in `lte/common/radio-link/` and keeps the same target and behaviour.
 | `lte-security` | `src/lte/common/security` | `common-crypto`, `utils`, `asn-lte-rrc` |
 | `lte-rrc-runtime` | `src/lte/common/rrc-runtime` | `asn-lte-rrc`, `lte-security` |
 | `lte-radio-link` | `src/lte/common/radio-link` | none |
-| `lte-user-plane-common` | `src/lte/common/user-plane` | none |
+| `lte-user-plane-common` | `src/lte/common/user-plane` | `ip-platform`, `qos-platform` |
 | `lte-tft` | `src/lte/common/tft` | `lte-user-plane-common` |
 | `lte-enb-lib` | `src/lte/enb` | `utils`, `common-sctp`, `common-udp`, `lte-identity`, `lte-security`, `lte-rrc-runtime`, `lte-radio-link`, `lte-user-plane-common`, `lte-tft` |
 | `lte-ue-lib` | `src/lte/ue` | `utils`, `common-crypto`, `common-udp`, `lte-identity`, `lte-security`, `lte-rrc-runtime`, `lte-radio-link`, `lte-user-plane-common`, `tun-platform`, `lte-tft` |

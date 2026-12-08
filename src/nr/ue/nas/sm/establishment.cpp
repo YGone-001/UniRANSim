@@ -169,6 +169,11 @@ void NasSm::receiveEstablishmentAccept(const nas::PduSessionEstablishmentAccept 
 
     if (m_base->config->rlsFullBearer)
     {
+        if (!supportedSessionAmbr(msg.sessionAmbr))
+        {
+            m_logger->warn("NR NAS refused unsupported Session-AMBR PSI=%d", msg.pduSessionId);
+            return;
+        }
         const auto proposal = m_drbProposals.find(msg.pduSessionId);
         const auto flow = sdap::DefaultQfi(msg.authorizedQoSRules.data);
         if (proposal == m_drbProposals.end() || !flow || *flow != proposal->second.map.flow ||

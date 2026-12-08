@@ -9,6 +9,7 @@
 #include "task.hpp"
 
 #include <nr/gnb/gtp/proto.hpp>
+#include <nr/common/pdcp/codec.hpp>
 #include <nr/gnb/rls/task.hpp>
 #include <nr/gnb/ngap/task.hpp>
 #include <platform/ip/packet.hpp>
@@ -22,9 +23,13 @@ namespace nr::gnb
 {
 namespace
 {
-bool AcceptsPacket(PduSessionType sessionType, const OctetString &pdu)
+constexpr uint64_t FullProfileIpExtent = pdcp::MaxSduSize - 1;
+constexpr uint64_t RawProfileIpExtent = 65535;
+
+bool AcceptsPacket(PduSessionType sessionType, const OctetString &pdu, bool fullProfile)
 {
-    const auto packet = platform::ip::Parse(pdu.data(), pdu.length());
+    const auto packet = platform::ip::Parse(pdu.data(), pdu.length(),
+        fullProfile ? FullProfileIpExtent : RawProfileIpExtent);
     if (!packet)
         return false;
     return sessionType == PduSessionType::IPv4v6 ||
@@ -33,8 +38,9 @@ bool AcceptsPacket(PduSessionType sessionType, const OctetString &pdu)
 }
 } // namespace
 
-GtpTask::GtpTask(TaskBase *base)
-    : m_base{base}, m_udpServer{}, m_ueContexts{}, m_rateLimiter(std::make_unique<RateLimiter>()), m_pduSessions{},
+GtpTask::GtpTask(TaskBase *base, qos::Tick (*clock)())
+    : m_base{base}, m_now{clock}, m_udpServer{}, m_ueContexts{},
+      m_rateLimiter{base->config->rlsFullBearer ? FullProfileIpExtent : RawProfileIpExtent}, m_pduSessions{},
       m_sessionTree{}
 {
     m_logger = m_base->logBase->makeUniqueLogger("gtp");
@@ -61,7 +67,8 @@ void GtpTask::onQuit()
         delete m_udpServer;
     }
 
-    m_ueContexts.clear();
+    while (!m_ueContexts.empty())
+        handleUeContextDelete(m_ueContexts.begin()->first);
 }
 
 void GtpTask::onLoop()
@@ -120,13 +127,23 @@ void GtpTask::onLoop()
 
 void GtpTask::handleUeContextUpdate(const GtpUeContextUpdate &msg)
 {
-    if (!m_ueContexts.count(msg.ueId))
-        m_ueContexts[msg.ueId] = std::make_unique<GtpUeContext>(msg.ueId);
+    auto it = m_ueContexts.find(msg.ueId);
+    if (it == m_ueContexts.end())
+    {
+        if (!msg.isCreate || (msg.ueAmbr && !msg.ueAmbr->valid()))
+            return;
+        it = m_ueContexts.emplace(msg.ueId, std::make_unique<GtpUeContext>(msg.ueId)).first;
+    }
+    else if (msg.isCreate)
+        return;
 
-    auto &ue = m_ueContexts[msg.ueId];
-    ue->ueAmbr = msg.ueAmbr;
-
-    updateAmbrForUe(ue->ueId);
+    auto &owner = *it->second;
+    owner.radioEpoch = msg.radioEpoch;
+    if (m_rateLimiter.updateUe(msg.ueId, msg.ueAmbr, 1, m_now()))
+    {
+        owner.rateEpoch = 1;
+        owner.ambr = msg.ueAmbr;
+    }
 }
 
 void GtpTask::handleDataTransaction(NmGnbNgapToGtp &message)
@@ -135,6 +152,59 @@ void GtpTask::handleDataTransaction(NmGnbNgapToGtp &message)
     result->ueId = message.ueId;
     result->epoch = message.epoch;
     result->transaction = message.transaction;
+    if (message.ueRate || message.sessionRate)
+    {
+        const auto owner = m_ueContexts.find(message.ueId);
+        if (owner != m_ueContexts.end() && owner->second->radioEpoch == message.epoch &&
+            message.additions.empty() && message.releases.empty() && !message.flowChange)
+        {
+            if (message.ueRate && !message.sessionRate)
+            {
+                auto &context = *owner->second;
+                if (message.transaction > context.rateTransaction)
+                {
+                    const bool changed = context.ambr != message.ueRate;
+                    if (changed)
+                        reportAmbr(message.ueId, false);
+                    result->accepted = !changed ||
+                        m_rateLimiter.updateUe(message.ueId, message.ueRate, context.rateEpoch + 1, m_now());
+                    if (result->accepted)
+                    {
+                        context.rateEpoch += changed;
+                        context.ambr = message.ueRate;
+                        context.rateTransaction = message.transaction;
+                    }
+                }
+            }
+            else if (message.sessionRate && !message.ueRate)
+            {
+                const auto &[binding, rate] = *message.sessionRate;
+                const auto id = MakeSessionResInd(message.ueId, binding.map.session);
+                const auto active = m_pduSessions.find(id);
+                if (active != m_pduSessions.end() && binding.epoch == message.epoch &&
+                    binding.sameBearer(active->second->radioBinding) && binding.map.additionalFlow == active->second->radioBinding.map.additionalFlow)
+                {
+                    auto &session = *active->second;
+                    if (message.transaction > session.rateTransaction)
+                    {
+                        const bool changed = session.sessionAmbr != rate;
+                        if (changed)
+                            reportAmbr(id, true);
+                        result->accepted = !changed ||
+                            m_rateLimiter.updateSession(id, rate,
+                                                       m_rateLimiter.session(id, true)->generation() + 1, m_now());
+                        if (result->accepted)
+                        {
+                            session.sessionAmbr = rate;
+                            session.rateTransaction = message.transaction;
+                        }
+                    }
+                }
+            }
+        }
+        m_base->ngapTask->push(std::move(result));
+        return;
+    }
     if (message.flowChange)
     {
         const auto &[old, candidate] = *message.flowChange;
@@ -156,6 +226,7 @@ void GtpTask::handleDataTransaction(NmGnbNgapToGtp &message)
     std::set<int> sessions;
     for (const auto &resource : message.additions)
         valid = valid && resource && resource->ueId == message.ueId && resource->downTunnel.teid &&
+                (!resource->sessionAmbr || resource->sessionAmbr->valid()) &&
                 resource->radioBinding.epoch == message.epoch && resource->radioBinding.map.valid() &&
                 resource->radioBinding.map.session == resource->psi &&
                 sessions.insert(resource->psi).second && teids.insert(resource->downTunnel.teid).second &&
@@ -179,7 +250,7 @@ void GtpTask::handleDataTransaction(NmGnbNgapToGtp &message)
 
 void GtpTask::handleSessionCreate(std::unique_ptr<PduSessionResource> session)
 {
-    if (!session)
+    if (!session || (session->sessionAmbr && !session->sessionAmbr->valid()))
         return;
 
     if (!m_ueContexts.count(session->ueId))
@@ -196,8 +267,8 @@ void GtpTask::handleSessionCreate(std::unique_ptr<PduSessionResource> session)
         return;
     }
 
+    m_rateLimiter.updateSession(sessionInd, session->sessionAmbr, 1, m_now());
     m_pduSessions.emplace(sessionInd, std::move(session));
-    updateAmbrForSession(sessionInd);
 }
 
 void GtpTask::handleSessionRelease(int ueId, int psi)
@@ -213,8 +284,8 @@ void GtpTask::handleSessionRelease(int ueId, int psi)
     if (session == m_pduSessions.end())
         return;
 
-    m_rateLimiter->updateSessionUplinkLimit(sessionInd, 0);
-    m_rateLimiter->updateSessionDownlinkLimit(sessionInd, 0);
+    reportAmbr(sessionInd, true);
+    m_rateLimiter.removeSession(sessionInd);
     m_sessionTree.remove(sessionInd, session->second->downTunnel.teid);
     m_pduSessions.erase(session);
 }
@@ -227,8 +298,8 @@ void GtpTask::handleUeContextDelete(int ueId)
         handleSessionRelease(ueId, GetPsi(session));
 
     // Remove all user information from rate limiter
-    m_rateLimiter->updateUeUplinkLimit(ueId, 0);
-    m_rateLimiter->updateUeDownlinkLimit(ueId, 0);
+    reportAmbr(ueId, false);
+    m_rateLimiter.removeUe(ueId);
 
     // Remove UE context
     m_ueContexts.erase(ueId);
@@ -248,7 +319,9 @@ void GtpTask::handleUplinkData(int ueId, int psi, OctetString &&pdu, const beare
     }
 
     auto &pduSession = m_pduSessions[sessionInd];
-    if (!AcceptsPacket(pduSession->sessionType, pdu))
+    const bool fullProfile = m_base->config->rlsFullBearer;
+    if (!AcceptsPacket(pduSession->sessionType, pdu, fullProfile) || !pduSession->upTunnel.teid ||
+        (pduSession->upTunnel.address.length() != 4 && pduSession->upTunnel.address.length() != 16))
         return;
     int qfi = 0;
     if (m_base->config->rlsFullBearer)
@@ -269,7 +342,10 @@ void GtpTask::handleUplinkData(int ueId, int psi, OctetString &&pdu, const beare
         qfi = static_cast<int>(flows->list.array[0]->qosFlowIdentifier);
     }
 
-    if (m_rateLimiter->allowUplinkPacket(sessionInd, static_cast<int64_t>(pdu.length())))
+    const auto size = static_cast<uint64_t>(pdu.length());
+    auto *ueRate = m_rateLimiter.ue(ueId, true);
+    auto *sessionRate = m_rateLimiter.session(sessionInd, true);
+    if (qos::Admit(size, m_now(), ueRate, sessionRate) == qos::Admission::Accepted)
     {
         gtp::GtpMessage gtp{};
         gtp.payload = std::move(pdu);
@@ -284,10 +360,14 @@ void GtpTask::handleUplinkData(int ueId, int psi, OctetString &&pdu, const beare
         gtp.extHeaders.push_back(std::move(cont));
 
         OctetString gtpPdu;
-        if (!gtp::EncodeGtpMessage(gtp, gtpPdu))
+        const bool encoded = gtp::EncodeGtpMessage(gtp, gtpPdu);
+        const bool forwarded = encoded &&
+            m_udpServer->trySend(InetAddress(pduSession->upTunnel.address, cons::GtpPort), gtpPdu);
+        if (!encoded)
             m_logger->err("Uplink data failure, GTP encoding failed");
-        else
-            m_udpServer->send(InetAddress(pduSession->upTunnel.address, cons::GtpPort), gtpPdu);
+        for (auto *bucket : {ueRate, sessionRate})
+            if (bucket)
+                bucket->forwarding(size, forwarded);
     }
 }
 
@@ -313,7 +393,12 @@ void GtpTask::handleUdpReceive(const udp::NwUdpServerReceive &msg)
         }
 
         const auto session = m_pduSessions.find(sessionInd);
-        if (session == m_pduSessions.end() || !AcceptsPacket(session->second->sessionType, gtp->payload))
+        const bool fullProfile = m_base->config->rlsFullBearer;
+        if (session == m_pduSessions.end() || !AcceptsPacket(session->second->sessionType, gtp->payload, fullProfile))
+            return;
+
+        const auto &peer = session->second->upTunnel.address;
+        if ((peer.length() != 4 && peer.length() != 16) || msg.fromAddress != InetAddress(peer, cons::GtpPort))
             return;
 
         bearer::Binding binding{};
@@ -321,7 +406,7 @@ void GtpTask::handleUdpReceive(const udp::NwUdpServerReceive &msg)
         if (m_base->config->rlsFullBearer)
         {
             binding = session->second->radioBinding;
-            if (!binding.map.valid() || msg.fromAddress != InetAddress(session->second->upTunnel.address, cons::GtpPort) ||
+            if (!binding.map.valid() ||
                 gtp->extHeaders.size() != 1 ||
                 gtp->extHeaders.front()->type != gtp::ExtHeaderType::PduSessionContainerExtHeader)
             {
@@ -337,7 +422,10 @@ void GtpTask::handleUdpReceive(const udp::NwUdpServerReceive &msg)
             }
             qfi = dl->qfi;
         }
-        if (m_rateLimiter->allowDownlinkPacket(sessionInd, gtp->payload.length()))
+        const auto size = static_cast<uint64_t>(gtp->payload.length());
+        auto *ueRate = m_rateLimiter.ue(GetUeId(sessionInd), false);
+        auto *sessionRate = m_rateLimiter.session(sessionInd, false);
+        if (qos::Admit(size, m_now(), ueRate, sessionRate) == qos::Admission::Accepted)
         {
             auto w = std::make_unique<NmGnbGtpToRls>(NmGnbGtpToRls::DATA_PDU_DELIVERY);
             w->ueId = GetUeId(sessionInd);
@@ -345,7 +433,10 @@ void GtpTask::handleUdpReceive(const udp::NwUdpServerReceive &msg)
             w->drb = binding;
             w->qfi = qfi;
             w->pdu = std::move(gtp->payload);
-            m_base->rlsTask->push(std::move(w));
+            const bool queued = m_base->rlsTask->push(std::move(w));
+            for (auto *bucket : {ueRate, sessionRate})
+                if (bucket)
+                    bucket->forwarding(size, queued);
         }
         return;
     }
@@ -372,24 +463,25 @@ void GtpTask::handleUdpReceive(const udp::NwUdpServerReceive &msg)
     }
 }
 
-void GtpTask::updateAmbrForUe(int ueId)
+void GtpTask::reportAmbr(uint64_t id, bool session)
 {
-    if (!m_ueContexts.count(ueId))
-        return;
-
-    auto &ue = m_ueContexts[ueId];
-    m_rateLimiter->updateUeUplinkLimit(ueId, ue->ueAmbr.ulAmbr);
-    m_rateLimiter->updateUeDownlinkLimit(ueId, ue->ueAmbr.dlAmbr);
-}
-
-void GtpTask::updateAmbrForSession(uint64_t pduSession)
-{
-    if (!m_pduSessions.count(pduSession))
-        return;
-
-    auto &sess = m_pduSessions[pduSession];
-    m_rateLimiter->updateSessionUplinkLimit(pduSession, sess->sessionAmbr.ulAmbr);
-    m_rateLimiter->updateSessionDownlinkLimit(pduSession, sess->sessionAmbr.dlAmbr);
+    for (const bool uplink : {true, false})
+    {
+        const auto *bucket = session ? m_rateLimiter.session(id, uplink) : m_rateLimiter.ue(static_cast<int>(id), uplink);
+        if (!bucket || !bucket->counters().offered.packets)
+            continue;
+        const auto &c = bucket->counters();
+        const auto n = [](uint64_t value) { return static_cast<unsigned long long>(value); };
+        m_logger->debug("NR AMBR owner=%s ue=%d psi=%d direction=%s rate=%llu burst=%llu generation=%llu "
+                        "offered=%llu/%llu admitted=%llu/%llu rate-rejected=%llu/%llu "
+                        "forwarded=%llu/%llu forwarding-failed=%llu/%llu",
+                        session ? "session" : "ue", session ? GetUeId(id) : static_cast<int>(id),
+                        session ? GetPsi(id) : 0, uplink ? "ul" : "dl", n(bucket->policy().rate()),
+                        n(bucket->policy().burst()), n(bucket->generation()), n(c.offered.packets), n(c.offered.bytes),
+                        n(c.admitted.packets), n(c.admitted.bytes), n(c.rejected.packets), n(c.rejected.bytes),
+                        n(c.forwarded.packets), n(c.forwarded.bytes), n(c.forwardingFailed.packets),
+                        n(c.forwardingFailed.bytes));
+    }
 }
 
 } // namespace nr::gnb

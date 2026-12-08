@@ -128,8 +128,8 @@ s1ap::InitialContextSetupRequest ContextSetupRequest(uint32_t mmeId, uint32_t en
     s1ap::InitialContextSetupRequest request{};
     request.mmeUeS1apId = mmeId;
     request.enbUeS1apId = enbId;
-    request.ueAmbrDl = 1;
-    request.ueAmbrUl = 1;
+    request.ueAmbrDl = 100000000;
+    request.ueAmbrUl = 100000000;
     request.encryptionAlgorithms = {0x80, 0x00};
     request.integrityAlgorithms = {0x00, 0x20};
     s1ap::ErabToBeSetupItem erab{};

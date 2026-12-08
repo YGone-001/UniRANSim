@@ -44,6 +44,7 @@ class UdpServerTask : public NtsTask
 
   public:
     void send(const InetAddress &to, const OctetString &packet);
+    bool trySend(const InetAddress &to, const OctetString &packet);
 };
 
 } // namespace udp

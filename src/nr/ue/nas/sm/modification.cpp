@@ -1,6 +1,7 @@
 #include "sm.hpp"
 
 #include <nr/ue/nas/mm/mm.hpp>
+#include <platform/qos/rate.hpp>
 
 namespace nr::ue
 {
@@ -40,6 +41,23 @@ bool ApplyFlowDescription(const nas::IEQoSFlowDescriptions &descriptions, uint8_
 
 } // namespace
 
+bool NasSm::supportedSessionAmbr(const nas::IESessionAmbr &value)
+{
+    // TS 24.501 V18.8.0 table 9.11.4.14.1. Code 0 is interpreted
+    // as 1 kbit/s. Multipliers above the supported policy bound are rejected
+    // when the corresponding magnitude is nonzero, before multiplication.
+    constexpr uint64_t units[]{1000, 1000, 4000, 16000, 64000, 256000, 1000000, 4000000, 16000000,
+                               64000000, 256000000, 1000000000, 4000000000, 16000000000, 64000000000,
+                               256000000000, 1000000000000, 4000000000000};
+    const auto fits = [&](nas::EUnitForSessionAmbr unit, octet2 magnitude) {
+        const auto count = static_cast<uint16_t>(magnitude);
+        const auto code = static_cast<size_t>(unit);
+        return count == 0 || (code < std::size(units) && count <= qos::MaximumRate / units[code]);
+    };
+    return fits(value.unitForSessionAmbrForUplink, value.sessionAmbrForUplink) &&
+           fits(value.unitForSessionAmbrForDownlink, value.sessionAmbrForDownlink);
+}
+
 void NasSm::receiveModification(const nas::PduSessionModificationCommand &msg)
 {
     if (!m_base->config->rlsFullBearer)
@@ -67,18 +85,32 @@ void NasSm::receiveModification(const nas::PduSessionModificationCommand &msg)
     };
     const auto active = m_drbBindings.find(psi);
     const auto policy = m_qosPolicies.find(psi);
-    if (m_pduSessions[psi]->psState != EPsState::ACTIVE || active == m_drbBindings.end() ||
+    if (psi <= 0 || psi >= static_cast<int>(m_pduSessions.size()) || m_pduSessions[psi]->psState != EPsState::ACTIVE || active == m_drbBindings.end() ||
         policy == m_qosPolicies.end() || active->second.epoch != m_mm->m_connectedRadioEpoch)
     {
         reject(nas::ESmCause::PDU_SESSION_DOES_NOT_EXIST);
         return;
     }
     const auto &binding = m_modificationProposal ? *m_modificationProposal : active->second;
-    if (!binding.sameBearer(active->second) || m_stagedModification || msg.smCause || msg.sessionAmbr ||
+    if (!binding.sameBearer(active->second) || m_stagedModification || msg.smCause ||
         msg.rqTimerValue || msg.alwaysOnPduSessionIndication || msg.mappedEpsBearerContexts ||
-        msg.extendedProtocolConfigurationOptions || (!msg.authorizedQoSRules && !msg.authorizedQoSFlowDescriptions))
+        msg.extendedProtocolConfigurationOptions ||
+        (!msg.sessionAmbr && !msg.authorizedQoSRules && !msg.authorizedQoSFlowDescriptions))
     {
         reject(nas::ESmCause::SEMANTIC_ERROR_IN_THE_QOS_OPERATION);
+        return;
+    }
+
+    if (msg.sessionAmbr)
+    {
+        if (m_modificationProposal || msg.authorizedQoSRules || msg.authorizedQoSFlowDescriptions ||
+            !supportedSessionAmbr(*msg.sessionAmbr))
+        {
+            reject(nas::ESmCause::SEMANTIC_ERROR_IN_THE_QOS_OPERATION);
+            return;
+        }
+        m_pduSessions[psi]->sessionAmbr = *msg.sessionAmbr;
+        sendModificationComplete(psi);
         return;
     }
 

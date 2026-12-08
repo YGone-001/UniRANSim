@@ -27,18 +27,19 @@ class GtpTask : public NtsTask
 {
   private:
     TaskBase *m_base;
+    qos::Tick (*m_now)();
     std::unique_ptr<Logger> m_logger;
 
     udp::UdpServerTask *m_udpServer;
     std::unordered_map<int, std::unique_ptr<GtpUeContext>> m_ueContexts;
-    std::unique_ptr<IRateLimiter> m_rateLimiter;
+    RateLimiter m_rateLimiter;
     std::unordered_map<uint64_t, std::unique_ptr<PduSessionResource>> m_pduSessions;
     PduSessionTree m_sessionTree;
 
     friend class GnbCmdHandler;
 
   public:
-    explicit GtpTask(TaskBase *base);
+    explicit GtpTask(TaskBase *base, qos::Tick (*clock)() = qos::Now);
     ~GtpTask() override = default;
 
   protected:
@@ -55,8 +56,7 @@ class GtpTask : public NtsTask
     void handleUeContextDelete(int ueId);
     void handleUplinkData(int ueId, int psi, OctetString &&data, const bearer::Binding &binding, uint8_t qfi);
 
-    void updateAmbrForUe(int ueId);
-    void updateAmbrForSession(uint64_t pduSession);
+    void reportAmbr(uint64_t id, bool session);
 };
 
 } // namespace nr::gnb

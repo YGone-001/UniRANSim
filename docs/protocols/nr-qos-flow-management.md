@@ -47,3 +47,9 @@ The protected radio entities keep their direction state throughout.
 - [TS 37.324 V18.0.0](https://www.etsi.org/deliver/etsi_ts/137300_137399/137324/18.00.00_60/ts_137324v180000p.pdf) §§5.3 and 6.2.3 covers mapping and the SDAP End-Marker.
 - [TS 38.323 V18.4.0](https://www.etsi.org/deliver/etsi_ts/138300_138399/138323/18.04.00_60/ts_138323v180400p.pdf) §§5.8–5.9 and [TS 38.322 V18.2.0](https://www.etsi.org/deliver/etsi_ts/138300_138399/138322/18.02.00_60/ts_138322v180200p.pdf) §§5–6 cover PDCP security and AM state.
 - [TS 33.501 V18.8.0](https://www.etsi.org/deliver/etsi_ts/133500_133599/133501/18.08.00_60/ts_133501v180800p.pdf) §6.6 and Annex A cover AS security and key hierarchy. [TS 29.281 V18.2.0](https://www.etsi.org/deliver/etsi_ts/129200_129299/129281/18.02.00_60/ts_129281v180200p.pdf) and [TS 38.415 V18.2.0](https://www.etsi.org/deliver/etsi_ts/138400_138499/138415/18.02.00_60/ts_138415v180200p.pdf) §5.5 cover the GTP-U container and QFI.
+
+## Rate control
+
+Both qualified non-GBR QFIs use the same directional Session-AMBR guard and the same UE aggregate. Adding or retiring a QFI preserves credit. A retired or unauthenticated QFI cannot debit a valid bucket.
+
+Details are in [LTE and NR rate enforcement](../user-plane/dual-rat-qos-enforcement.md).

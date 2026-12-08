@@ -182,12 +182,14 @@ void NgapTask::receiveSessionResourceSetupRequest(int amfId, ASN_NGAP_PDUSession
             bool sessionAmbrPresent = ie != nullptr;
             if (ie)
             {
-                resource->sessionAmbr.dlAmbr =
-                    asn::GetUnsigned64(ie->PDUSessionAggregateMaximumBitRate.pDUSessionAggregateMaximumBitRateDL) /
-                    8ull;
-                resource->sessionAmbr.ulAmbr =
-                    asn::GetUnsigned64(ie->PDUSessionAggregateMaximumBitRate.pDUSessionAggregateMaximumBitRateUL) /
-                    8ull;
+                const auto &rate = ie->PDUSessionAggregateMaximumBitRate;
+                resource->sessionAmbr = ngap_utils::ReadAmbr(rate.pDUSessionAggregateMaximumBitRateUL,
+                                                              rate.pDUSessionAggregateMaximumBitRateDL);
+                if (rate.iE_Extensions || !resource->sessionAmbr)
+                {
+                    addFailedItem(psi, NgapCause::Protocol_semantic_error);
+                    continue;
+                }
             }
 
             ie = asn::ngap::GetProtocolIe(transfer, ASN_NGAP_ProtocolIE_ID_id_DataForwardingNotPossible);
@@ -518,6 +520,8 @@ void NgapTask::completeData(const NmGnbRrcToNgap &result)
 
 void NgapTask::completeDataTransport(const NmGnbGtpToNgap &result)
 {
+    if (completeUeRate(result))
+        return;
     auto *ue = findUeContext(result.ueId);
     const auto it = m_pendingData.find(result.ueId);
     if (!ue || it == m_pendingData.end() || !it->second.awaitingGtp || it->second.token != result.transaction ||
@@ -525,6 +529,16 @@ void NgapTask::completeDataTransport(const NmGnbGtpToNgap &result)
         return;
     auto pending = std::move(it->second);
     m_pendingData.erase(it);
+    if (pending.ratePsi)
+    {
+        if (!ue->qosSessions.count(pending.ratePsi) || !ue->pduSessions.count(pending.ratePsi))
+            return;
+        if (result.accepted && pending.rateNas.length())
+            deliverDownlinkNas(ue->ctxId, std::move(pending.rateNas));
+        sendSessionModifyResponse(ue->ctxId, pending.ratePsi, 0, result.accepted ? std::nullopt :
+            std::optional{NgapCause::Protocol_message_not_compatible_with_receiver_state});
+        return;
+    }
     if (pending.modification)
     {
         const auto &change = *pending.modification;
@@ -558,6 +572,8 @@ void NgapTask::completeDataTransport(const NmGnbGtpToNgap &result)
 
 std::optional<NgapCause> NgapTask::preparePduSessionResource(NgapUeContext *ue, PduSessionResource *resource)
 {
+    if (resource->sessionAmbr && !resource->sessionAmbr->valid())
+        return NgapCause::Protocol_semantic_error;
     if (m_base->config->rlsFullBearer && (!sdap::ValidQfi(resource->radioBinding.map.flow) ||
         resource->upTunnel.address.length() != 4 || !resource->upTunnel.teid ||
         m_downlinkTeidCounter == UINT32_MAX))
@@ -629,9 +645,11 @@ void NgapTask::receiveSessionResourceReleaseCommand(int amfId, ASN_NGAP_PDUSessi
     ieReq = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_NAS_PDU);
     if (m_base->config->rlsFullBearer)
     {
-        if (auto prior = m_pendingData.find(ue->ctxId); prior != m_pendingData.end() && prior->second.modification)
+        if (auto prior = m_pendingData.find(ue->ctxId); prior != m_pendingData.end() &&
+            (prior->second.modification || prior->second.ratePsi))
         {
-            const auto psi = prior->second.modification->candidate.map.session;
+            const auto psi = prior->second.ratePsi ? prior->second.ratePsi :
+                prior->second.modification->candidate.map.session;
             if (!psIds.count(psi))
             {
                 sendErrorIndication(amfId, NgapCause::RadioNetwork_interaction_with_other_procedure, ue->ctxId);

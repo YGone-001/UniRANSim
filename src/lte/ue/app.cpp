@@ -153,6 +153,17 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
     // its own TFT so an uplink packet is routed by what the network selected,
     // never by a heuristic.
     nas::EpsBearerConfiguration defaultConfiguration;
+    qos::Bucket apnUplinkRate;
+    const auto applyApnRate = [&] {
+        const auto rate = defaultConfiguration.apnAmbr ?
+            *qos::Policy::OneSecond(defaultConfiguration.apnAmbr->uplink, config.tun.mtu) : qos::Policy::Absent();
+        if (rate != apnUplinkRate.policy())
+            apnUplinkRate.replace(rate, apnUplinkRate.generation() + 1, qos::Now());
+    };
+    const auto reportApnRate = [&] {
+        if (apnUplinkRate.counters().offered.packets)
+            Log("INFO", "LTE rate owner=apn ebi=" + std::to_string(activeEbi) + " ul" + apnUplinkRate.summary());
+    };
     std::vector<DedicatedBearerRuntime> dedicatedBearers;
     uint64_t dedicatedUplinkPackets = 0;
     uint64_t dedicatedDownlinkPackets = 0;
@@ -640,6 +651,8 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                         sendProtected(false,
                                       nas::EncodeModifyEpsBearerContextAccept(ebi, pti));
                         *target = std::move(candidate);
+                        if (target == &defaultConfiguration)
+                            applyApnRate();
                         Log("INFO", "Modify EPS bearer accepted EBI=" + std::to_string(ebi) +
                                         " PTI=" + std::to_string(pti) + " QCI=" + std::to_string(target->qci) +
                                         " filters=" + std::to_string(target->tft.size()) +
@@ -672,7 +685,7 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                         bearer.ebi = request.epsBearerIdentity;
                         bearer.qci = request.qci;
                         bearer.linkedEbi = request.linkedEpsBearerIdentity;
-                        bearer.epsQos = {request.qci};
+                        bearer.epsQos = request.epsQos;
                         if (!request.tft.empty())
                             bearer.tft.apply(lte::tft::Decode(request.tft.data(), request.tft.size()));
 
@@ -746,6 +759,8 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                     pendingWire.clear();
                     tun.reset();
                     dedicatedBearers.clear();
+                    reportApnRate();
+                    apnUplinkRate = {};
                     defaultConfiguration = {};
                     Log("INFO", "EPS Detach accepted; State=EMM_DEREGISTERED, bearer and TUN released");
                     if (uuTransport)
@@ -852,7 +867,9 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                 activeEbi = accept.bearer->epsBearerIdentity;
                 defaultConfiguration.ebi = activeEbi;
                 defaultConfiguration.qci = accept.bearer->qci;
-                defaultConfiguration.epsQos = {accept.bearer->qci};
+                defaultConfiguration.epsQos = accept.bearer->epsQos;
+                defaultConfiguration.apnAmbr = accept.bearer->apnAmbr;
+                applyApnRate();
                 assignedIpv4 = accept.bearer->pdnAddress;
                 mobility.onAttachComplete(activeEbi, assignedIpv4, accept.guti, accept.taiList, accept.t3412,
                                           sessionAddress.iid);
@@ -1363,6 +1380,8 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                     }
                     mobility.onDetachAccepted();
                     dedicatedBearers.clear();
+                    reportApnRate();
+                    apnUplinkRate = {};
                     defaultConfiguration = {};
                     security = SecurityContext{};
                     tun.reset();
@@ -1601,29 +1620,35 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                     const auto selection = SelectUplinkBearer(activeEbi, dedicatedBearers, packet.data(), packet.size());
                     const uint8_t selectedEbi = selection.ebi;
 
+                    auto dedicated = std::find_if(dedicatedBearers.begin(), dedicatedBearers.end(),
+                                                  [&](const auto &bearer) { return bearer.ebi == selectedEbi; });
+                    if (selectedEbi != activeEbi && (dedicated == dedicatedBearers.end() || !dedicated->accessReady))
+                    {
+                        ++bearerInactiveDrops;
+                        if (!uuTransport && dedicated != dedicatedBearers.end())
+                            ++dedicated->inactiveDrops;
+                        continue;
+                    }
+                    if (uuTransport && (!uuDrbs || !uuDrbs->Bearer(selectedEbi)))
+                    {
+                        ++accessUnavailableDrops;
+                        continue;
+                    }
+                    const auto qci = selectedEbi == activeEbi ? defaultConfiguration.qci : dedicated->qci;
+                    auto *rate = QciResourceType(qci) == ResourceType::NonGbr ? &apnUplinkRate : nullptr;
+                    const auto size = packet.size();
+                    if (rate && qos::Admit(size, qos::Now(), rate) != qos::Admission::Accepted)
+                        continue;
+
                     if (uuTransport)
                     {
                         // Every uplink IP packet travels the DRB of its EPS
                         // bearer: PDCP, then RLC AM, then the simulated Uu. The
                         // legacy DATA_UPLINK frame is not used for a Uu UE.
-                        if (uuDrbs == nullptr)
-                        {
-                            ++accessUnavailableDrops;
-                            continue;
-                        }
-                        if (selectedEbi != activeEbi)
-                        {
-                            const auto dedicated = std::find_if(dedicatedBearers.begin(), dedicatedBearers.end(),
-                                                                [&](const auto &bearer) {
-                                                                    return bearer.ebi == selectedEbi;
-                                                                });
-                            if (dedicated == dedicatedBearers.end() || !dedicated->accessReady)
-                            {
-                                ++bearerInactiveDrops;
-                                continue;
-                            }
-                        }
-                        if (!uuDrbs->SubmitIp(selectedEbi, packet.data(), packet.size()))
+                        const bool queued = uuDrbs->SubmitIp(selectedEbi, packet.data(), size);
+                        if (rate)
+                            rate->forwarding(size, queued);
+                        if (!queued)
                         {
                             ++uuDrbDrops;
                             continue;
@@ -1633,9 +1658,7 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                         if (selectedEbi != activeEbi)
                         {
                             ++dedicatedUplinkPackets;
-                            ++std::find_if(dedicatedBearers.begin(), dedicatedBearers.end(),
-                                           [&](const auto &bearer) { return bearer.ebi == selectedEbi; })
-                                  ->uplinkPackets;
+                            ++dedicated->uplinkPackets;
                         }
                         continue;
                     }
@@ -1643,14 +1666,6 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                     std::vector<uint8_t> frame;
                     if (selectedEbi != activeEbi)
                     {
-                        auto &selected = *std::find_if(dedicatedBearers.begin(), dedicatedBearers.end(),
-                            [&](const auto &bearer) { return bearer.ebi == selectedEbi; });
-                        if (!selected.accessReady)
-                        {
-                            ++bearerInactiveDrops;
-                            ++selected.inactiveDrops;
-                            continue; // bounded drop; keep the TFT and never fall back to default
-                        }
                         std::vector<uint8_t> payload;
                         payload.reserve(packet.size() + 1);
                         payload.push_back(selectedEbi);
@@ -1660,13 +1675,15 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                     else
                         frame = link::Encode({link::MessageType::DATA_UPLINK, ueId, std::move(packet)});
 
-                    if (!socket.TrySend(enb, frame.data(), frame.size()))
+                    const bool sent = socket.TrySend(enb, frame.data(), frame.size());
+                    if (rate)
+                        rate->forwarding(size, sent);
+                    if (!sent)
                         Log("WARN", "LTE radio-link uplink send would block; packet dropped");
                     else if (selectedEbi != activeEbi)
                     {
                         ++dedicatedUplinkPackets;
-                        ++std::find_if(dedicatedBearers.begin(), dedicatedBearers.end(),
-                            [&](const auto &bearer) { return bearer.ebi == selectedEbi; })->uplinkPackets;
+                        ++dedicated->uplinkPackets;
                     }
                 }
                 catch (const std::exception &e)
@@ -1712,6 +1729,8 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
                 {
                     tun.reset();
                     dedicatedBearers.clear();
+                    reportApnRate();
+                    apnUplinkRate = {};
                     defaultConfiguration = {};
                     mobility.bearer = EpsBearerState::INACTIVE;
                     state = State::EPS_REGISTERED;
@@ -2252,6 +2271,7 @@ int Run(const Config &config, const std::atomic_bool &shutdownRequested)
         // abandons it and reports it as abandoned, never as a timeout and
         // never as a completion that did not happen.
         Log("INFO", std::string(ToString(mobility.pending)) + " abandoned at shutdown; no outcome was invented");
+    reportApnRate();
     Log("INFO", "User-plane statistics: tun-ul=" + std::to_string(tunUplinkPackets) + "/" +
                     std::to_string(tunUplinkBytes) + " tun-dl=" + std::to_string(tunDownlinkPackets) + "/" +
                     std::to_string(tunDownlinkBytes) + " drops(malformed/inactive)=" +

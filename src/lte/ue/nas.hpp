@@ -10,6 +10,8 @@
 #pragma once
 
 #include <platform/ip/packet.hpp>
+#include <platform/qos/rate.hpp>
+#include <lte/qos.hpp>
 
 #include "types.hpp"
 #include <lte/common/tft/tft.hpp>
@@ -104,6 +106,8 @@ struct ActivateDefaultEpsBearerContextRequest
     std::array<uint8_t, 4> pdnAddress{};
     platform::ip::Families pdnType{platform::ip::Families::IPv4};
     platform::ip::SessionAddress sessionAddress{};
+    std::optional<qos::RatePair> apnAmbr;
+    std::vector<uint8_t> epsQos;
     std::vector<uint8_t> raw;
 };
 
@@ -142,6 +146,7 @@ struct ActivateDedicatedEpsBearerContextRequest
     uint8_t procedureTransactionId{};
     uint8_t linkedEpsBearerIdentity{};
     uint8_t qci{};
+    std::vector<uint8_t> epsQos;
     std::vector<uint8_t> tft;
     std::vector<uint8_t> raw;
 };
@@ -169,6 +174,7 @@ struct ModifyEpsBearerContextRequest
     // Full negotiated EPS QoS value, including bitrate extension octets.
     std::optional<std::vector<uint8_t>> epsQos;
     std::optional<std::vector<uint8_t>> tft;
+    std::optional<qos::RatePair> apnAmbr;
 };
 
 struct EpsBearerConfiguration
@@ -176,7 +182,10 @@ struct EpsBearerConfiguration
     uint8_t ebi{}, qci{}, linkedEbi{};
     std::vector<uint8_t> epsQos;
     lte::tft::TftState tft;
+    std::optional<qos::RatePair> apnAmbr;
 };
+
+std::optional<GbrQos> DecodeEpsQosRates(const std::vector<uint8_t> &value);
 
 ModifyEpsBearerContextRequest DecodeModifyEpsBearerContextRequest(const uint8_t *data, size_t size);
 // Atomic candidate update. Caller resolves the existing per-UE bearer first.

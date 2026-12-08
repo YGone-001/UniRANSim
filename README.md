@@ -78,6 +78,7 @@ session recreation and two sessions using one authorized DNN.
 | NR PDCP/RLC composition | Deterministically verified in isolation | Bidirectional AM, UM loss and reordering, protected retransmission, backpressure and generation fencing |
 | LTE Attach/Detach/Service Request over SRB1 | Accepted | Real Open5GS Attach/Detach/user plane on historical SHA; multi-process verified on current baseline |
 | LTE default and dedicated bearers | Multiprocess verified | Protected NAS and E-RAB Modify exercise TFT changes, S1-U replacement and continuity on IPv4 and IPv4v6. |
+| LTE and NR rate enforcement | Bounded profile | LTE non-GBR UE-AMBR, UE APN-AMBR uplink and dedicated GBR bearer MBR. NR Profile 2 uses atomic UE/PSI admission across both supported non-GBR QFIs. |
 | NR QoS flow modification | Multiprocess verified (Profile 2) | One added non-GBR QFI shares the established DRB. Protected NAS, RRC and NGAP cover add, update and release. |
 | LTE DRB user plane (PDCP/RLC AM/GTP-U/TUN) | Multiprocess verified | IPv4, IPv6 and IPv4v6 over simulated Uu, with IPv4 S1-U outer transport. |
 | LTE ECM-IDLE paging restoration | Accepted | Real PCCH paging and Service Request (multi-process verified) |
@@ -231,6 +232,7 @@ sudo unshare --net -- bash -c '
 | Production NR signaling runtime | [Radio profile](docs/protocols/nr-radio-bearer-transport.md), [SRB runtime](docs/protocols/nr-srb-runtime.md), [AS activation](docs/protocols/nr-rrc-as-security-activation.md) |
 | NR PDCP, AS security and bearer composition | `docs/protocols/nr-pdcp-engine.md`, `docs/protocols/nr-as-security-foundation.md`, `docs/protocols/nr-pdcp-rlc-bearer-integration-contract.md` |
 | User-plane records | `docs/user-plane/` |
+| QoS rate control | [Enforcement and ownership](docs/user-plane/dual-rat-qos-enforcement.md), [isolated production acceptance](docs/operations/qos-rate-control-testing.md) |
 | Bearer and QoS-flow modification | [LTE](docs/protocols/lte-bearer-modification.md), [NR session modification](docs/protocols/nr-pdu-session-modification.md), [NR QoS rules](docs/protocols/nr-qos-flow-management.md) |
 | Dual-stack runtime and tests | [User plane](docs/user-plane/dual-rat-ipv6-user-plane.md), [isolated acceptance](docs/operations/dual-stack-integration-testing.md) |
 | Performance records | `docs/performance/` |

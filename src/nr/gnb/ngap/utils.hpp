@@ -24,6 +24,15 @@
 namespace nr::gnb::ngap_utils
 {
 
+inline AggregateMaximumBitRate ReadAmbr(const INTEGER_t &ul, const INTEGER_t &dl)
+{
+    intmax_t uplink{}, downlink{};
+    if (asn_INTEGER2imax(&ul, &uplink) || asn_INTEGER2imax(&dl, &downlink) || uplink < 0 || downlink < 0)
+        return std::nullopt;
+    const qos::RatePair rates{static_cast<uint64_t>(uplink), static_cast<uint64_t>(downlink)};
+    return rates.valid() ? AggregateMaximumBitRate{rates} : std::nullopt;
+}
+
 ASN_NGAP_PagingDRX_t PagingDrxToAsn(EPagingDrx pagingDrx);
 std::string CauseToString(const ASN_NGAP_Cause_t &cause);
 octet3 PlmnToOctet3(const Plmn &plmn);

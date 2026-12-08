@@ -1,6 +1,8 @@
 #include "nr-fixture-user-plane.hpp"
 #include "nr-fixture-rrc.hpp"
 
+#include <asn/ngap/ASN_NGAP_UEContextModificationRequest.h>
+#include <asn/ngap/ASN_NGAP_UEContextModificationResponse.h>
 #include <asn/ngap/ASN_NGAP_AllowedNSSAI-Item.h>
 #include <asn/ngap/ASN_NGAP_AssociatedQosFlowItem.h>
 #include <asn/ngap/ASN_NGAP_GTPTunnel.h>
@@ -40,16 +42,36 @@
 #include <fstream>
 #include <nr/ue/nas/enc.hpp>
 #include <nr/ue/nas/keys.hpp>
+#include <platform/qos/rate.hpp>
 
 namespace nr_fixture
 {
 constexpr uint32_t ulTeid(int psi) { return 0x12340000u + psi; }
 constexpr int sessionQfi(int psi, bool full) { return full && psi == 2 ? 17 : 9; }
 
+bool rateFixture()
+{
+    const auto *scenario = std::getenv("UNIRANSIM_NR_FIXTURE_DATA_SCENARIO");
+    return scenario && std::strncmp(scenario, "qos-rate-", 9) == 0;
+}
+
 bool ipFixture()
 {
     const auto *scenario = std::getenv("UNIRANSIM_NR_FIXTURE_DATA_SCENARIO");
     return scenario && (std::strcmp(scenario, "ipv6") == 0 || std::strcmp(scenario, "ipv4v6") == 0 || std::strncmp(scenario, "qos-", 4) == 0);
+}
+
+static qos::RatePair fixtureUeRate()
+{
+    return rateFixture() ? qos::RatePair{256000, 256000} :
+           ipFixture() ? qos::RatePair{65536, 65536} : qos::RatePair{4096, 960};
+}
+
+static qos::RatePair fixtureSessionRate(int psi)
+{
+    if (rateFixture())
+        return psi == 1 ? qos::RatePair{64000, 64000} : qos::RatePair{256000, 256000};
+    return ipFixture() ? qos::RatePair{65536, 65536} : qos::RatePair{1024, 4096};
 }
 
 void N2::initialContext(const OctetString &securityKey, const OctetString &nas, const std::string &scenario) const
@@ -58,8 +80,9 @@ void N2::initialContext(const OctetString &securityKey, const OctetString &nas, 
     addIds(*pdu);
     addIe<ASN_NGAP_UEAggregateMaximumBitRate_t>(*pdu, asn_DEF_ASN_NGAP_UEAggregateMaximumBitRate,
         ASN_NGAP_ProtocolIE_ID_id_UEAggregateMaximumBitRate, ASN_NGAP_Criticality_reject, [](auto &value) {
-            asn::SetUnsigned64(ipFixture() ? 65536 : 960, value.uEAggregateMaximumBitRateDL);
-            asn::SetUnsigned64(ipFixture() ? 65536 : 4096, value.uEAggregateMaximumBitRateUL);
+            const auto rates = fixtureUeRate();
+            asn::SetUnsigned64(rates.downlink, value.uEAggregateMaximumBitRateDL);
+            asn::SetUnsigned64(rates.uplink, value.uEAggregateMaximumBitRateUL);
         });
     addIe<ASN_NGAP_GUAMI_t>(*pdu, asn_DEF_ASN_NGAP_GUAMI, ASN_NGAP_ProtocolIE_ID_id_GUAMI,
         ASN_NGAP_Criticality_reject, [](auto &v) {
@@ -112,8 +135,9 @@ static OctetString setupTransfer(int psi, bool full, bool requireProtection, int
     ambr->value.present =
         ASN_NGAP_PDUSessionResourceSetupRequestTransferIEs__value_PR_PDUSessionAggregateMaximumBitRate;
     auto &rate = ambr->value.choice.PDUSessionAggregateMaximumBitRate;
-    asn::SetUnsigned64(ipFixture() ? 65536 : 4096, rate.pDUSessionAggregateMaximumBitRateDL);
-    asn::SetUnsigned64(ipFixture() ? 65536 : 1024, rate.pDUSessionAggregateMaximumBitRateUL);
+    const auto rates = fixtureSessionRate(psi);
+    asn::SetUnsigned64(rates.downlink, rate.pDUSessionAggregateMaximumBitRateDL);
+    asn::SetUnsigned64(rates.uplink, rate.pDUSessionAggregateMaximumBitRateUL);
     asn::ngap::AddProtocolIe(transfer, ambr);
 
     auto *tunnel = asn::New<ASN_NGAP_PDUSessionResourceSetupRequestTransferIEs>();
@@ -265,12 +289,20 @@ void N2::receiveSessionRelease(int psi) const
             "NGAP session release response PSI mismatch");
 }
 
-void N2::sendSessionModify(int psi, int qfi, bool release, int fiveQi, const OctetString &nas, bool duplicate) const
+void N2::sendSessionModify(int psi, int qfi, bool release, int fiveQi, const OctetString &nas, bool duplicate, uint64_t rate) const
 {
     ASN_NGAP_PDUSessionResourceModifyRequestTransfer_t transfer{};
     auto *ie = asn::New<ASN_NGAP_PDUSessionResourceModifyRequestTransferIEs>();
     ie->criticality = ASN_NGAP_Criticality_reject;
-    if (release)
+    if (rate)
+    {
+        ie->id = ASN_NGAP_ProtocolIE_ID_id_PDUSessionAggregateMaximumBitRate;
+        ie->value.present = ASN_NGAP_PDUSessionResourceModifyRequestTransferIEs__value_PR_PDUSessionAggregateMaximumBitRate;
+        auto &ambr = ie->value.choice.PDUSessionAggregateMaximumBitRate;
+        asn::SetUnsigned64(rate, ambr.pDUSessionAggregateMaximumBitRateUL);
+        asn::SetUnsigned64(rate, ambr.pDUSessionAggregateMaximumBitRateDL);
+    }
+    else if (release)
     {
         ie->id = ASN_NGAP_ProtocolIE_ID_id_QosFlowToReleaseList;
         ie->value.present = ASN_NGAP_PDUSessionResourceModifyRequestTransferIEs__value_PR_QosFlowListWithCause;
@@ -300,6 +332,12 @@ void N2::sendSessionModify(int psi, int qfi, bool release, int fiveQi, const Oct
         }
     }
     asn::ngap::AddProtocolIe(transfer, ie);
+    if (rate && duplicate)
+    {
+        auto *second = asn::New<ASN_NGAP_PDUSessionResourceModifyRequestTransferIEs>();
+        asn::DeepCopy(asn_DEF_ASN_NGAP_PDUSessionResourceModifyRequestTransferIEs, *ie, second);
+        asn::ngap::AddProtocolIe(transfer, second);
+    }
     const auto bytes = codec::EncodeS(asn_DEF_ASN_NGAP_PDUSessionResourceModifyRequestTransfer, &transfer);
     ASN_STRUCT_RESET(asn_DEF_ASN_NGAP_PDUSessionResourceModifyRequestTransfer, &transfer);
     require(bytes.length() > 0, "modify transfer encoding failed");
@@ -346,6 +384,20 @@ void N2::receiveSessionModify(int psi, int qfi, bool failure) const
     const auto *flows = transfer->qosFlowAddOrModifyResponseList;
     require(qfi ? flows && flows->list.count == 1 && flows->list.array[0]->qosFlowIdentifier == qfi : !flows,
             "NGAP modify response did not confirm the expected QFI");
+}
+
+void N2::modifyUeRate(uint64_t rate) const
+{
+    auto pdu = makePdu<ASN_NGAP_UEContextModificationRequest>();
+    addIds(*pdu);
+    addIe<ASN_NGAP_UEAggregateMaximumBitRate_t>(*pdu, asn_DEF_ASN_NGAP_UEAggregateMaximumBitRate,
+        ASN_NGAP_ProtocolIE_ID_id_UEAggregateMaximumBitRate, ASN_NGAP_Criticality_ignore, [&](auto &value) {
+            asn::SetUnsigned64(rate, value.uEAggregateMaximumBitRateUL);
+            asn::SetUnsigned64(rate, value.uEAggregateMaximumBitRateDL);
+        });
+    send(pdu, ueStream);
+    auto response = outcome(40);
+    checkIds(response->choice.successfulOutcome->value.choice.UEContextModificationResponse);
 }
 
 void N2::paging() const
@@ -593,16 +645,50 @@ class NasPeer
         accept.authorizedQoSRules = nas::IEQoSRules{std::move(rules)};
         accept.sessionAmbr = nas::IESessionAmbr{nas::EUnitForSessionAmbr::MULT_4Kbps, octet2{1},
                                                 nas::EUnitForSessionAmbr::MULT_1Kbps, octet2{1}};
+        const auto rates = fixtureSessionRate(psi);
+        if (rateFixture())
+            accept.sessionAmbr = nas::IESessionAmbr{
+                nas::EUnitForSessionAmbr::MULT_1Kbps, octet2{static_cast<uint32_t>(rates.downlink / 1000)},
+                nas::EUnitForSessionAmbr::MULT_1Kbps, octet2{static_cast<uint32_t>(rates.uplink / 1000)}};
         accept.sNssai.emplace(1, std::nullopt, std::nullopt, std::nullopt);
         accept.dnn.emplace(std::string(dnn));
         auto teid = n2.sessionSetup(psi, wrapSm(accept), !scenario.empty(), full, true,
                                     scenario == "drb-release-config", ipType);
         if (!scenario.empty())
             return 0;
+        const auto ueRates = fixtureUeRate();
         std::cout << "NR-PDU-SESSION psi=" << psi << " dnn=" << dnn << " sst=1 ul-teid=" << ulTeid(psi)
-                  << " dl-teid=" << teid << " qfi=" << qfi << " ue-ambr-bps-ul-dl=4096/960"
-                  << " session-ambr-bps-ul-dl=1024/4096" << std::endl;
+                  << " dl-teid=" << teid << " qfi=" << qfi << " ue-ambr-bps-ul-dl=" << ueRates.uplink
+                  << "/" << ueRates.downlink << " session-ambr-bps-ul-dl=" << rates.uplink << "/" << rates.downlink
+                  << std::endl;
         return teid;
+    }
+
+    void modifyRate(char operation)
+    {
+        if (operation == 'L' || operation == 'H')
+            n2.modifyUeRate(operation == 'L' ? 64000 : 256000);
+        else if (operation == 'I')
+        {
+            n2.sendSessionModify(1, 0, false, 0, {}, true, 128000);
+            n2.receiveSessionModify(1, 0, true);
+        }
+        else
+        {
+            const uint64_t rate = operation == 'S' ? 192000 : 64000;
+            nas::PduSessionModificationCommand command;
+            command.pduSessionId = 1;
+            command.pti = 0;
+            const octet2 units{static_cast<uint16_t>(rate / 1000)};
+            command.sessionAmbr.emplace(nas::EUnitForSessionAmbr::MULT_1Kbps, units,
+                                        nas::EUnitForSessionAmbr::MULT_1Kbps, units);
+            n2.sendSessionModify(1, 0, false, 0, wrapSm(command), false, rate);
+            n2.receiveSessionModify(1, 0, false);
+            auto transport = protectedUplink<nas::UlNasTransport>();
+            auto complete = expectNas<nas::PduSessionModificationComplete>(transport->payloadContainer.data);
+            require(complete->pduSessionId == 1 && complete->pti == 0, "NAS AMBR outcome identifies wrong session");
+        }
+        std::cout << (operation == 'I' ? "NR-QOS-REJECTED " : "NR-QOS-MODIFIED ") << operation << std::endl;
     }
 
     void modifyFlow(char operation, bool dual)
@@ -807,23 +893,33 @@ int main(int argc, char **argv)
             require(full, "IPv6 fixture requires profile 2");
             if (std::strncmp(dataScenario, "qos-", 4) == 0)
             {
-                const bool dual = std::strcmp(dataScenario, "qos-ipv4v6") == 0;
+                const bool dual = std::strcmp(dataScenario, "qos-ipv4v6") == 0 ||
+                                  std::strcmp(dataScenario, "qos-rate-ipv4v6") == 0;
                 const int type = dual ? 3 : 1;
                 auto address = OctetString::FromHex(dual ? "00000000000012340a460102" : "0a460102");
                 nas.establish(1, nas.receiveEstablishment(1, "alpha", type), "alpha", address, true, {}, type);
                 nas.establish(2, nas.receiveEstablishment(2, "beta"), "beta", OctetString::FromHex("0a460202"), true);
-                std::string operations = "xugpamd";
+                std::string operations = rateFixture() ? "xugpaISLLHTmd" : "xugpamd";
                 operations += std::strcmp(dataScenario, "qos-wrong-transaction") == 0 ? 't' :
                     std::strcmp(dataScenario, "qos-release-pending") == 0 ? 'c' : 'b';
                 for (char op : operations)
                 {
                     require(readable(STDIN_FILENO, 15000) && std::cin.get() == op, "QoS experiment step not requested");
-                    nas.modifyFlow(op, dual);
+                    if (op >= 'A' && op <= 'Z')
+                        nas.modifyRate(op);
+                    else
+                        nas.modifyFlow(op, dual);
                 }
                 if (operations.back() == 'c')
                     nas.establish(1, nas.receiveEstablishment(1, "alpha"), "alpha", address, true);
                 require(readable(STDIN_FILENO, 10000) && std::cin.get() == 'r', "QoS experiment did not request release");
                 nas.release(1, true);
+                if (rateFixture())
+                {
+                    std::cout << "NR-RATE-ALPHA-RELEASED" << std::endl;
+                    require(readable(STDIN_FILENO, 10000) && std::cin.get() == 'r',
+                            "rate fixture did not complete the surviving session probes");
+                }
                 nas.release(2, true);
                 n2.releaseContext();
                 std::cout << "NR-UE-CONTEXT-RELEASE" << std::endl;
@@ -917,17 +1013,18 @@ int main(int argc, char **argv)
         a.expectQuiet();
         n2.paging();
 
-        // 160 bytes exceeds session UL (128 B), and 152 exceeds UE DL (120 B)
-        // but is within the session DL bucket (512 B). No refill can admit either.
-        a.uplink(std::string(132, 'u'), false);
-        a.downlink(std::string(124, 'd'), false);
+        // These probes exceed the initial 128/120 byte allowances plus
+        // replenishment during the bounded fixture steps. DL stays within
+        // the session's initial 512 bytes to exercise the UE aggregate.
+        a.uplink(std::string(484, 'u'), false);
+        a.downlink(std::string(412, 'd'), false);
 
         if (loss)
             a.downlink("alpha-pending-am-release");
         nas.release(1, full);
         a.released();
         b.downlink("retired-alpha-teid", false, aTeid);
-        b.downlink(std::string(124, 'd'), false);
+        b.downlink(std::string(412, 'd'), false);
         b.uplink("beta-after-alpha-release");
         b.downlink("beta-after-alpha-release");
         std::cout << "NR-MULTI-SESSION-ISOLATION" << std::endl;

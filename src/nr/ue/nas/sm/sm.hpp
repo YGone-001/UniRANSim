@@ -59,6 +59,7 @@ class NasSm
     void receiveModification(const nas::PduSessionModificationCommand &msg);
     void finishModification(const NmUeRrcToNas &message);
     void sendModificationComplete(int psi);
+    static bool supportedSessionAmbr(const nas::IESessionAmbr &value);
 
     void finishEstablishment(const nas::PduSessionEstablishmentAccept &msg);
 

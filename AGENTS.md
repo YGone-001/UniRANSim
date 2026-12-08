@@ -14,7 +14,7 @@ flags and test filters are normative and reproduced exactly.
 | `src/apps/` | executable entrypoints: `nr-gnb`, `nr-ue`, `nr-cli`, `lte-enb`, `lte-ue` |
 | `src/nr/` | 5G NR implementation (`gnb/`, `ue/`) |
 | `src/lte/` | LTE implementation (`enb/`, `ue/`, `common/`) |
-| `src/platform/` | RAT-neutral platform services (`tun/`) |
+| `src/platform/` | RAT-neutral platform services (`ip/`, `qos/`, `tun/`) |
 | `src/asn/` | generated and hand-maintained ASN.1 codecs |
 | `src/lib/` | shared protocol and platform libraries |
 | `src/utils/` | configuration, logging and utility code |
@@ -90,9 +90,10 @@ code.
   and both indexes. UE context release enumerates and releases every session
   before clearing the UE AMBR buckets. A duplicate PSI or downlink TEID
   preserves the existing resource.
-- NGAP AMBR is in bits per second. The GTP limiter receives byte capacity for
-  its existing one-second refill period. Legacy paths continue to use the
-  first configured flow. Profile 2 uses the authenticated SDAP QFI.
+- NGAP AMBR is in bits per second. The GTP limiter passes the exact rate to
+  `qos-platform`, which computes the one-second byte allowance separately from
+  burst capacity. Legacy paths continue to use the first configured flow.
+  Profile 2 uses the authenticated SDAP QFI.
 - Initial NAS slice selection may remove only Requested NSSAI from a decoded
   plain Registration Request. Preserve all other bytes, including the form of
   the UE security capability, and pass protected NAS through untouched.
@@ -193,6 +194,22 @@ code.
 - The harness requires three fresh private-namespace runs, exact TUN/N3
   traffic, independent OpenSSL verification, and cleanup. See
   `docs/user-plane/nr-protected-user-plane.md`.
+
+## QoS rate enforcement
+
+- Keep `qos-platform` RAT-neutral. RAT owners validate identity and packet
+  extent before charging each inner IP byte once. Transport, RLC and PDCP
+  retransmissions do not cause another debit.
+- Monotonic updates settle the previous policy, clamp credit and preserve
+  unrelated aggregates. Keep finite zero, absent and unlimited distinct.
+- LTE eNB scopes UE-AMBR to non-GBR traffic and MBR to valid dedicated GBR
+  bearers. The LTE UE applies authenticated APN-AMBR to uplink non-GBR
+  traffic in its one active PDN. S1AP and ESM outcomes are independent.
+- NR GTP owns UE-AMBR and the simulator-local Session-AMBR guard. A rate-only
+  NGAP modification waits for the owning task, uses the current context/PSI
+  generation and preserves the DRB, QFI mappings, PDCP COUNT and TUN.
+- Keep [rate-test evidence](docs/operations/qos-rate-control-testing.md)
+  local. Exercise fresh namespace repetitions for both IP profiles.
 
 ## Bearer and QoS-flow modification
 

@@ -157,6 +157,90 @@ bool IsOptionalIei(const uint8_t *data, size_t size, size_t offset, uint8_t iei)
     return offset < size && data[offset] == iei;
 }
 
+constexpr uint8_t ApnAmbrIei = 0x5E;
+constexpr uint8_t ExtendedApnAmbrIei = 0x5F;
+
+uint64_t DecodeBasicRate(uint8_t encoded)
+{
+    if (encoded == 0)
+        throw EsmError(37, "Reserved EPS bitrate value");
+    if (encoded == 255)
+        return 0;
+    if (encoded <= 63)
+        return 1000ULL * encoded;
+    if (encoded <= 127)
+        return 1000ULL * (64 + 8 * (encoded - 64));
+    return 1000ULL * (576 + 64 * (encoded - 128));
+}
+
+uint64_t DecodeExtensionRate(uint8_t first, uint8_t extension)
+{
+    if (!extension)
+        return DecodeBasicRate(first);
+    if (extension <= 74)
+        return 1000ULL * (8600 + 100 * extension);
+    if (extension <= 186)
+        return 1000000ULL * (16 + extension - 74);
+    return 1000000ULL * (128 + 2 * (std::min<unsigned>(extension, 250) - 186));
+}
+
+uint64_t DecodeEpsRate(uint8_t first, uint8_t extension, uint8_t further)
+{
+    if (!further)
+        return DecodeExtensionRate(first, extension);
+    if (further <= 61)
+        return 1000000ULL * (256 + 4 * further);
+    if (further <= 161)
+        return 1000000ULL * (500 + 10 * (further - 61));
+    return 1000000ULL * (1500 + 100 * (std::min<unsigned>(further, 246) - 161));
+}
+
+using NasRateIe = std::optional<std::vector<uint8_t>>;
+
+std::optional<qos::RatePair> ReadApnAmbr(const NasRateIe &ordinary, const NasRateIe &extended)
+{
+    if (!ordinary && !extended)
+        return std::nullopt;
+    if (!ordinary || (ordinary->size() != 2 && ordinary->size() != 4 && ordinary->size() != 6) ||
+        (extended && extended->size() != 6))
+        throw EsmError(37, "Malformed APN-AMBR");
+
+    const auto rate = [&](size_t direction) {
+        const auto &value = *ordinary;
+        auto bps = DecodeExtensionRate(value[direction], value.size() >= 4 ? value[direction + 2] : 0);
+        if (value.size() == 6 && value[direction + 4] < 255)
+            bps += 256000000ULL * value[direction + 4];
+        if (extended)
+        {
+            const auto &e = *extended;
+            const auto i = direction * 3;
+            const auto count = static_cast<uint64_t>((e[i + 1] << 8) | e[i + 2]);
+            const auto unit = std::max<unsigned>(3, e[i]);
+            if (count && unit > 13)
+                throw EsmError(37, "Extended APN-AMBR exceeds the supported rate");
+            constexpr uint64_t multipliers[]{4000000, 16000000, 64000000, 256000000, 1000000000, 4000000000,
+                                              16000000000, 64000000000, 256000000000, 1000000000000, 4000000000000};
+            if (count)
+            {
+                const auto multiplier = multipliers[unit - 3];
+                if (count > qos::MaximumRate / multiplier)
+                    throw EsmError(37, "Extended APN-AMBR exceeds the supported rate");
+                if (count * multiplier > 65280000000ULL)
+                    bps = count * multiplier;
+            }
+        }
+        return bps;
+    };
+    return qos::RatePair{rate(1), rate(0)};
+}
+
+void ReadApnAmbrIe(NasRateIe &target, const uint8_t *data, size_t length)
+{
+    if (target)
+        throw EsmError(100, "Duplicate APN-AMBR IE");
+    target.emplace(data, data + length);
+}
+
 // Parses the ESM container carried inside Attach Accept. Only the default
 // bearer activation is handled; anything else is reported as OTHER.
 void DecodeEsmContainer(const std::vector<uint8_t> &esm, DownlinkMessage &result)
@@ -183,8 +267,11 @@ void DecodeEsmContainer(const std::vector<uint8_t> &esm, DownlinkMessage &result
     const size_t qosLength = esm[offset];
     if (qosLength < 1 || offset + 1 + qosLength > esm.size())
         throw DecodeError("Malformed EPS QoS in Activate Default EPS Bearer Context Request");
-    if (qosLength >= 1)
-        bearer.qci = esm[offset + 1];
+    bearer.qci = esm[offset + 1];
+    bearer.epsQos.assign(esm.begin() + offset + 1, esm.begin() + offset + 1 + qosLength);
+    if (QciResourceType(bearer.qci) != ResourceType::NonGbr)
+        throw DecodeError("Unsupported default EPS bearer resource type");
+    DecodeEpsQosRates(bearer.epsQos);
     offset += 1 + qosLength;
 
     // Mandatory: access point name (LV).
@@ -211,6 +298,33 @@ void DecodeEsmContainer(const std::vector<uint8_t> &esm, DownlinkMessage &result
     bearer.sessionAddress = *address;
     bearer.pdnAddress = address->ipv4.value_or(platform::ip::Ipv4{});
     offset += 1 + pdnLength;
+
+    NasRateIe ordinary, extended;
+    while (offset < esm.size())
+    {
+        const auto iei = esm[offset++];
+        if (iei >= 0x80)
+            continue; // Type 1 TV.
+        size_t length = 1;
+        if (iei != 0x32 && iei != 0x58) // Type 3 IEs in the activation message.
+        {
+            if (offset == esm.size())
+                throw DecodeError("Missing Activate Default EPS Bearer optional IE length");
+            length = esm[offset++];
+            if (iei == 0x7B)
+            {
+                if (offset == esm.size())
+                    throw DecodeError("Missing extended protocol configuration length");
+                length = (length << 8) | esm[offset++];
+            }
+        }
+        if (length > esm.size() - offset)
+            throw DecodeError("Truncated Activate Default EPS Bearer optional IE");
+        if (iei == ApnAmbrIei || iei == ExtendedApnAmbrIei)
+            ReadApnAmbrIe(iei == ApnAmbrIei ? ordinary : extended, esm.data() + offset, length);
+        offset += length;
+    }
+    bearer.apnAmbr = ReadApnAmbr(ordinary, extended);
 
     result.attachAccept.bearer = bearer;
     result.type = DownlinkEmm::ATTACH_ACCEPT;
@@ -522,6 +636,8 @@ DownlinkMessage DecodeDownlink(const uint8_t *data, size_t size)
             if (qosLength < 1 || 5U + qosLength > size)
                 throw DecodeError("Invalid EPS QoS in Activate Dedicated EPS Bearer Context Request");
             request.qci = data[5];
+            request.epsQos.assign(data + 5, data + 5 + qosLength);
+            DecodeEpsQosRates(request.epsQos);
             size_t offset = 5U + qosLength;
             // The TFT is a type 4 information element: a single length octet
             // followed by the value field, not the two-octet LV-E form.
@@ -834,6 +950,29 @@ std::vector<uint8_t> EncodeTauComplete()
     return {EpsEmm, TauCompleteType};
 }
 
+std::optional<GbrQos> DecodeEpsQosRates(const std::vector<uint8_t> &value)
+{
+    const auto size = value.size();
+    if (size != 1 && size != 5 && size != 9 && size != 13)
+        throw EsmError(37, "Invalid EPS QoS length");
+    const auto resource = QciResourceType(value[0]);
+    if (resource == ResourceType::Unsupported)
+        throw EsmError(37, "Unsupported QCI resource type");
+    if (resource == ResourceType::NonGbr)
+        return std::nullopt;
+    if (size == 1)
+        throw EsmError(37, "GBR EPS QoS lacks guaranteed and maximum rates");
+
+    const auto rate = [&](size_t index) {
+        return DecodeEpsRate(value[index], size >= 9 ? value[index + 4] : 0, size == 13 ? value[index + 8] : 0);
+    };
+    GbrQos result{rate(2), rate(1), rate(4), rate(3)};
+    if ((result.maximumUl == 0 && result.maximumDl == 0) || result.guaranteedUl > result.maximumUl ||
+        result.guaranteedDl > result.maximumDl)
+        throw EsmError(37, "Invalid guaranteed and maximum EPS bearer rates");
+    return result;
+}
+
 ModifyEpsBearerContextRequest DecodeModifyEpsBearerContextRequest(const uint8_t *data, size_t size)
 {
     if (!data || size < 3 || (data[0] & 15U) != Esm || data[2] != 0xC9)
@@ -844,24 +983,31 @@ ModifyEpsBearerContextRequest DecodeModifyEpsBearerContextRequest(const uint8_t 
     if (result.epsBearerIdentity < 5)
         throw EsmError(43, "Invalid EPS bearer identity");
     size_t offset = 3;
+    NasRateIe ordinary, extended;
     while (offset < size)
     {
         const auto iei = data[offset++];
-        if (iei != 0x5B && iei != 0x36)
+        if (iei != 0x5B && iei != 0x36 && iei != ApnAmbrIei && iei != ExtendedApnAmbrIei)
             throw EsmError(99, "Unsupported Modify EPS Bearer Context optional IE " + std::to_string(iei));
         if (offset >= size)
             throw EsmError(95, "Missing Modify IE length");
         const size_t length = data[offset++];
         if (!length || length > size - offset)
             throw EsmError(95, "Truncated Modify IE value");
-        auto &destination = iei == 0x5B ? result.epsQos : result.tft;
-        if (destination)
-            throw EsmError(100, "Duplicate Modify IE");
-        destination = std::vector<uint8_t>(data + offset, data + offset + length);
-        if (iei == 0x5B && ((length != 1 && length != 5 && length != 9 && length != 13) || data[offset] == 0))
-            throw EsmError(37, "Unsupported/invalid EPS QoS value");
+        if (iei == ApnAmbrIei || iei == ExtendedApnAmbrIei)
+            ReadApnAmbrIe(iei == ApnAmbrIei ? ordinary : extended, data + offset, length);
+        else
+        {
+            auto &destination = iei == 0x5B ? result.epsQos : result.tft;
+            if (destination)
+                throw EsmError(100, "Duplicate Modify IE");
+            destination.emplace(data + offset, data + offset + length);
+            if (iei == 0x5B)
+                DecodeEpsQosRates(*destination);
+        }
         offset += length;
     }
+    result.apnAmbr = ReadApnAmbr(ordinary, extended);
     return result;
 }
 
@@ -877,8 +1023,9 @@ void ApplyBearerModification(EpsBearerConfiguration &bearer, const ModifyEpsBear
     if (request.epsQos)
     {
         const auto &qos = *request.epsQos;
-        if ((qos.size() != 1 && qos.size() != 5 && qos.size() != 9 && qos.size() != 13) || qos[0] == 0)
-            throw EsmError(37, "Unsupported/invalid EPS QoS");
+        DecodeEpsQosRates(qos);
+        if (QciResourceType(qos[0]) != QciResourceType(bearer.qci))
+            throw EsmError(37, "Modification changes the EPS bearer resource type");
         candidate.epsQos = qos;
         candidate.qci = qos[0];
     }
@@ -896,6 +1043,12 @@ void ApplyBearerModification(EpsBearerConfiguration &bearer, const ModifyEpsBear
         {
             throw EsmError(e.esmCause, e.what());
         }
+    }
+    if (request.apnAmbr)
+    {
+        if (candidate.linkedEbi)
+            throw EsmError(37, "APN-AMBR must name the default EPS bearer");
+        candidate.apnAmbr = request.apnAmbr;
     }
     bearer = std::move(candidate);
 }

@@ -54,3 +54,8 @@ void udp::UdpServerTask::send(const InetAddress &to, const OctetString &packet)
 {
     server->Send(to, packet.data(), static_cast<size_t>(packet.length()));
 }
+
+bool udp::UdpServerTask::trySend(const InetAddress &to, const OctetString &packet)
+{
+    return server->TrySend(to, packet.data(), static_cast<size_t>(packet.length()));
+}

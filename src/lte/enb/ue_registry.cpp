@@ -7,12 +7,24 @@
 //
 
 #include "ue_registry.hpp"
+#include <lte/common/user-plane/ip_packet.hpp>
 
 #include <cstdio>
 #include <utility>
 
 namespace lte::enb
 {
+
+void EnbUeEntry::updateAggregateRate(qos::Tick now)
+{
+    const auto rate = ueAmbr ? std::optional{qos::RatePair{ueAmbr->uplink, ueAmbr->downlink}} : std::nullopt;
+    const auto &ul = aggregateRate.uplink;
+    const auto &dl = aggregateRate.downlink;
+    const auto kind = rate ? qos::Policy::Kind::Finite : qos::Policy::Kind::Absent;
+    if (ul.policy().kind() != kind || dl.policy().kind() != kind ||
+        (rate && (ul.policy().rate() != rate->uplink || dl.policy().rate() != rate->downlink)))
+        aggregateRate.replace(rate, ul.generation() + 1, now, ip::MaximumPacketSize);
+}
 
 const char *ToString(UeS1State state)
 {
@@ -700,6 +712,7 @@ void UeRegistry::removeHandoverSource(EnbUeEntry &entry)
     entry.bearer.release();
     entry.dedicatedBearers.clear();
     entry.ueAmbr.reset();
+    entry.aggregateRate = {};
     entry.mobilityBootstrap = false;
     entry.declaredBearers.reset();
     entry.sessionRetained = false;
@@ -732,6 +745,7 @@ void UeRegistry::deleteBearerContexts(EnbUeEntry &entry)
     entry.bearer.release();
     entry.dedicatedBearers.clear();
     entry.ueAmbr.reset();
+    entry.aggregateRate = {};
     // A declaration about a session whose bearer contexts are gone describes
     // nothing that is still here.
     entry.mobilityBootstrap = false;

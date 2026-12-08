@@ -147,7 +147,7 @@ std::vector<uint8_t> SecurityModeCommandPlain()
 const std::array<uint8_t, 11> AssignedGuti{0xF6, 0x64, 0xF0, 0x20, 0x00, 0x01,
                                            0x01, 0x12, 0x34, 0x56, 0x78};
 
-std::vector<uint8_t> ActivateDefaultEsm(uint8_t ebi, uint8_t qci, const std::array<uint8_t, 4> &ueIpv4, uint8_t type)
+std::vector<uint8_t> ActivateDefaultEsm(uint8_t ebi, uint8_t qci, const std::array<uint8_t, 4> &ueIpv4, uint8_t type, bool rates)
 {
     // ESM header: EPS bearer identity in the high nibble, PTI below, then the
     // message type. The QoS byte is the same QCI the E-RAB carries.
@@ -161,12 +161,14 @@ std::vector<uint8_t> ActivateDefaultEsm(uint8_t ebi, uint8_t qci, const std::arr
     }
     if (type != 2)
         esm.insert(esm.end(), ueIpv4.begin(), ueIpv4.end());
+    if (rates)
+        esm.insert(esm.end(), {0x5e, 2, 88, 88}); // DL/UL 256 kbit/s.
     return esm;
 }
 
-std::vector<uint8_t> AttachAcceptPlain(uint8_t ebi, uint8_t qci, const std::array<uint8_t, 4> &ueIpv4, uint8_t type)
+std::vector<uint8_t> AttachAcceptPlain(uint8_t ebi, uint8_t qci, const std::array<uint8_t, 4> &ueIpv4, uint8_t type, bool rates)
 {
-    const auto esm = ActivateDefaultEsm(ebi, qci, ueIpv4, type);
+    const auto esm = ActivateDefaultEsm(ebi, qci, ueIpv4, type, rates);
     std::vector<uint8_t> out{0x07, 0x42, 0x01, 0x30, 0x06, 0x40, 0x64, 0xF0, 0x20, 0x00, 0x01};
     out.push_back(static_cast<uint8_t>(esm.size() >> 8U));
     out.push_back(static_cast<uint8_t>(esm.size()));
@@ -247,6 +249,7 @@ struct Options
     uint8_t pdnType{1};
     uint16_t mmePort{};
     bool detach{};
+    bool rates{};
     std::string bearerCommands;
 };
 
@@ -397,6 +400,8 @@ int main(int argc, char **argv)
                 options.mmePort = static_cast<uint16_t>(std::stoi(next()));
             else if (arg == "--bearer-commands")
                 options.bearerCommands = next();
+            else if (arg == "--rates")
+                options.rates = true;
             else if (arg == "--detach")
                 options.detach = true;
             else if (arg == "--no-release")
@@ -518,9 +523,11 @@ int main(int argc, char **argv)
             }
         };
 
-        const std::array<std::string, 7> bearerSteps{"setup", "replace", "invalid", "add", "delete", "transport", "release"};
-        constexpr uint8_t dedicatedEbi = 6;
-        constexpr uint32_t dedicatedSgwTeid = 0x51000006;
+        const auto bearerSteps = options.rates ?
+            std::vector<std::string>{"setup", "gbr", "apn-low", "apn-high", "mbr-up", "mbr-down", "release"} :
+            std::vector<std::string>{"setup", "replace", "invalid", "add", "delete", "transport", "release"};
+        uint8_t dedicatedEbi = 6;
+        uint32_t dedicatedSgwTeid = 0x51000006;
         constexpr uint32_t movedSgwTeid = 0x52000006;
         unsigned bearerStep{};
         bool bearerSent{}, bearerS1{}, bearerNas{};
@@ -548,27 +555,61 @@ int main(int argc, char **argv)
                 bearerS1 = false;
                 bearerNas = false;
                 const bool dual = options.pdnType == 3;
-                if (step == "setup")
+                if (step == "setup" || step == "gbr")
                 {
-                    auto tft = FixtureTft(0x20, 9, dual, 0);
-                    std::vector<uint8_t> plain{0x62, 0, 0xC5, options.ebi, 1, 7, static_cast<uint8_t>(tft.size())};
+                    const bool gbr = step == "gbr";
+                    dedicatedEbi = gbr ? 7 : 6;
+                    dedicatedSgwTeid = 0x51000000 | dedicatedEbi;
+                    const uint8_t header = (dedicatedEbi << 4U) | 0x02;
+                    auto tft = FixtureTft(0x20, gbr ? 11 : 9, dual, 0);
+                    std::vector<uint8_t> plain{header, 0, 0xC5, options.ebi};
+                    if (gbr)
+                        plain.insert(plain.end(), {5, 1, 64, 64, 32, 32});
+                    else
+                        plain.insert(plain.end(), {1, 7});
+                    plain.push_back(static_cast<uint8_t>(tft.size()));
                     plain.insert(plain.end(), tft.begin(), tft.end());
                     ErabToBeSetupItem item{};
                     item.erabId = dedicatedEbi;
-                    item.qci = 7;
+                    item.qci = gbr ? 1 : 7;
+                    if (gbr)
+                        item.gbr = lte::GbrQos{64000, 64000, 32000, 32000};
                     item.transportLayerAddress = ParseIpv4(options.sgwAddress);
                     item.gtpTeid = TeidBytes(dedicatedSgwTeid);
                     item.nasPduPresent = true;
                     item.nasPdu = protect(plain);
-                    expectedBearerNas = {0x62, 0, 0xC6};
+                    expectedBearerNas = {header, 0, 0xC6};
                     sendS1(EncodeErabSetupRequest({MME_UE_ID, enbUeS1apId, {item}}));
                 }
                 else if (step == "release")
                 {
-                    expectedBearerNas = {0x62, 0, 0xCE};
+                    const uint8_t header = (dedicatedEbi << 4U) | 0x02;
+                    expectedBearerNas = {header, 0, 0xCE};
                     ErabReleaseCommand command{MME_UE_ID, enbUeS1apId, {dedicatedEbi}, "nas", 0, true,
-                                               protect({0x62, 0, 0xCD, 0x24})};
+                                               protect({header, 0, 0xCD, 0x24})};
                     sendS1(EncodeErabReleaseCommand(command));
+                }
+                else if (step == "apn-low" || step == "apn-high")
+                {
+                    const bool low = step == "apn-low";
+                    const uint8_t header = (options.ebi << 4U) | 0x02;
+                    const uint8_t rate = low ? 64 : 88;
+                    expectedBearerNas = {header, 0, 0xCA};
+                    sendS1(EncodeErabModifyRequest({MME_UE_ID, enbUeS1apId, lte::UeAmbr{256000, 256000},
+                        {{options.ebi, {options.qci, 15, false, false, {}},
+                          protect({header, 0, 0xC9, 0x5E, 2, rate, rate}), {}}}}));
+                }
+                else if (step == "mbr-up" || step == "mbr-down")
+                {
+                    const bool up = step == "mbr-up";
+                    const uint8_t header = (dedicatedEbi << 4U) | 0x02;
+                    const uint8_t ul = up ? 80 : 64;
+                    const uint8_t dl = up ? 72 : 64;
+                    const lte::GbrQos gbr{up ? 128000ULL : 64000ULL, up ? 192000ULL : 64000ULL, 32000, 32000};
+                    expectedBearerNas = {header, 0, 0xCA};
+                    sendS1(EncodeErabModifyRequest({MME_UE_ID, enbUeS1apId, {},
+                        {{dedicatedEbi, {1, 15, false, false, gbr},
+                          protect({header, 0, 0xC9, 0x5B, 5, 1, ul, dl, 32, 32}), {}}}}));
                 }
                 else if (step == "transport")
                 {
@@ -593,8 +634,8 @@ int main(int argc, char **argv)
             if (bearerS1 && bearerNas)
             {
                 std::ostringstream out;
-                out << "ebi=6\nlinked_ebi=" << static_cast<int>(options.ebi) << "\nenb_teid=" << dedicatedEnbTeid
-                    << "\nsgw_teid=" << (bearerStep >= 5 ? movedSgwTeid : dedicatedSgwTeid)
+                out << "ebi=" << static_cast<int>(dedicatedEbi) << "\nlinked_ebi=" << static_cast<int>(options.ebi) << "\nenb_teid=" << dedicatedEnbTeid
+                    << "\nsgw_teid=" << (!options.rates && bearerStep >= 5 ? movedSgwTeid : dedicatedSgwTeid)
                     << "\nlast_nas_ul_count=" << nas.ulNasCount << "\n";
                 WriteAtomically(procedurePath(step + ".complete"), out.str());
                 ++bearerStep;
@@ -619,8 +660,8 @@ int main(int argc, char **argv)
             InitialContextSetupRequest ics{};
             ics.mmeUeS1apId = MME_UE_ID;
             ics.enbUeS1apId = enbUeS1apId;
-            ics.ueAmbrUl = 100000000;
-            ics.ueAmbrDl = 100000000;
+            ics.ueAmbrUl = options.rates ? 128000 : 100000000;
+            ics.ueAmbrDl = options.rates ? 128000 : 100000000;
             ErabToBeSetupItem erab{};
             erab.erabId = options.ebi;
             erab.qci = options.qci;
@@ -632,7 +673,7 @@ int main(int argc, char **argv)
             ics.securityKey = lte::security::DeriveKenb(kasme, nas.ulNasCount);
             if (withAttachAccept)
             {
-                const auto plain = AttachAcceptPlain(options.ebi, options.qci, options.ueIpv4, options.pdnType);
+                const auto plain = AttachAcceptPlain(options.ebi, options.qci, options.ueIpv4, options.pdnType, options.rates);
                 ics.nasPdu = lte::ue::nas::Protect(nas, false, false, plain, false);
                 nas.dlNasCount = (nas.dlNasCount + 1U) & 0xFFFFFFU;
                 ics.nasPduPresent = true;
@@ -830,7 +871,7 @@ int main(int argc, char **argv)
                     return;
                 const auto &step = bearerSteps[bearerStep];
                 std::vector<uint8_t> expected;
-                if (step == "setup" && envelope.procedureCode == 5 && pdu.size() > 4)
+                if ((step == "setup" || step == "gbr") && envelope.procedureCode == 5 && pdu.size() > 4)
                 {
                     std::array<uint8_t, 4> teid{};
                     std::copy(pdu.end() - 4, pdu.end(), teid.begin());
@@ -840,8 +881,11 @@ int main(int argc, char **argv)
                 }
                 else if (step == "release" && envelope.procedureCode == 7)
                     expected = EncodeErabReleaseResponse(MME_UE_ID, enbUeS1apId, {dedicatedEbi});
-                else if (step != "setup" && step != "release")
-                    expected = EncodeErabModifyResponse(MME_UE_ID, enbUeS1apId, {dedicatedEbi}, {});
+                else if (step != "setup" && step != "gbr" && step != "release")
+                {
+                    const auto ebi = step == "apn-low" || step == "apn-high" ? options.ebi : dedicatedEbi;
+                    expected = EncodeErabModifyResponse(MME_UE_ID, enbUeS1apId, {ebi}, {});
+                }
                 if (!expected.empty())
                 {
                     if (expected != pdu)

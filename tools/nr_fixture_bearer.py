@@ -100,7 +100,10 @@ class Relay:
             self.errors.append(exc)
 
     def record(self, *event):
-        if len(self.events) >= 3000:
+        # Rate scenarios deliberately offer more IP packets. The 32-octet
+        # DRB grants segment each one into multiple recorded AMD events.
+        event_limit = 24000 if self.scenario.startswith("qos-rate-") else 3000
+        if len(self.events) >= event_limit:
             raise RuntimeError("RLS fixture event bound exceeded")
         self.events.append(event)
 

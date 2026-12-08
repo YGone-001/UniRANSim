@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 
-from dual_stack_fixture import Tunnel, record_wire, require, tun_for, udp_packet
+from dual_stack_fixture import Tunnel, rate_window, record_wire, require, tun_for, udp_packet, verify_rate_window
 
 
 def wait_marker(proc, path, expected, timeout=8):
@@ -38,7 +38,7 @@ def stop(proc):
 
 
 @contextlib.contextmanager
-def capture_drb(output):
+def capture_drb(output, rates=False):
     events = []
     failure = []
     stop_capture = threading.Event()
@@ -56,7 +56,8 @@ def capture_drb(output):
                 if ihl != 20 or {int.from_bytes(packet[i:i + 2], "big") for i in (20, 22)} != {4996, 4997}:
                     continue
                 frame = packet[ihl + 8:]
-                if frame[:4] != b"UU\x01\x00" or frame[9] != 3 or frame[12:14] != b"\x01\x06":
+                drbs = (6, 7) if rates else (6,)
+                if (frame[:4] != b"UU\x01\x00" or frame[9] != 3 or frame[12] != 1 or frame[13] not in drbs):
                     continue
                 if int.from_bytes(frame[10:12], "big") != len(frame) - 12:
                     raise RuntimeError("unexpected LTE Uu frame extent")
@@ -66,10 +67,10 @@ def capture_drb(output):
                 pdcp = int.from_bytes(amd[2:4], "big")
                 require(pdcp & 0xf000 == 0x8000, "unexpected LTE DRB12 PDCP header")
                 events.append({
-                    "timestamp_ns": time.monotonic_ns(), "direction": frame[8], "drb": 6,
+                    "timestamp_ns": time.monotonic_ns(), "direction": frame[8], "drb": frame[13],
                     "am_sn": int.from_bytes(amd[:2], "big") & 1023, "pdcp_sn": pdcp & 4095, "wire": frame.hex(),
                 })
-                require(len(events) < 512, "LTE modification exceeded its bounded DRB capture")
+                require(len(events) < (2600 if rates else 512), "LTE modification exceeded its bounded DRB capture")
         except Exception as error:
             failure.append(error)
 
@@ -88,7 +89,7 @@ def capture_drb(output):
                 raise failure[0]
 
 
-def run_isolated(build, output, scenario, parent_netns, modify=False):
+def run_isolated(build, output, scenario, parent_netns, modify=False, rates=False):
     require(os.geteuid() == 0 and os.readlink("/proc/self/ns/net") != parent_netns
             and socket.if_nameindex() == [(1, "lo")], "a fresh private network namespace is required")
     subprocess.run(["ip", "link", "set", "lo", "up"], check=True, timeout=4)
@@ -96,7 +97,7 @@ def run_isolated(build, output, scenario, parent_netns, modify=False):
     with contextlib.ExitStack() as owned, tempfile.TemporaryDirectory(prefix="uniransim-dual-lte-") as tmp:
         runtime = Path(tmp)
         logs = {}
-        capture = owned.enter_context(capture_drb(output)) if modify else None
+        capture = owned.enter_context(capture_drb(output, rates)) if modify else None
 
         def start(binary, log, *args):
             path = output / log
@@ -134,7 +135,7 @@ pdnType: { {'ipv4':'IPv4', 'ipv6':'IPv6', 'ipv4v6':'IPv4v6'}[scenario] }
 enbLink: {{localAddress: 127.0.0.1, localPort: 4999, address: 127.0.0.2, port: 4998, tac: 1, timeoutMs: 15000}}
 uu: {{localAddress: 127.0.0.1, localPort: 4996, address: 127.0.0.2, port: 4997}}
 tun: {{required: true, namePrefix: iptest, mtu: 1400, routes: [10.70.1.9/32, 10.70.1.10/32, 10.70.1.11/32]}}
-lifecycle: {{scenario: detach, triggerAfterMs: {15000 if modify else 6500}, procedureTimeoutMs: 5000}}
+lifecycle: {{scenario: detach, triggerAfterMs: {23000 if rates else 15000 if modify else 6500}, procedureTimeoutMs: 5000}}
 """)
         sock = owned.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
         sock.bind(("127.0.0.3", 2152))
@@ -145,7 +146,8 @@ lifecycle: {{scenario: detach, triggerAfterMs: {15000 if modify else 6500}, proc
                     "--s1u-address", "127.0.0.2", "--sgw-address", "127.0.0.3",
                     "--ue-ip", "10.70.1.2", "--pdn-type", scenario, "--detach",
                     "--map-file", maps, "--ready-file", ready, "--result-file", mmelog, "--stop-file", stop_file,
-                    *(("--bearer-commands", commands) if modify else ()))
+                    *(("--bearer-commands", commands) if modify else ()),
+                    *(("--rates",) if rates else ()))
         wait_marker(mme, ready, "ready", 3)
         enb = start("lte-enb", "enb.log", "-c", enb_config)
         wait_marker(enb, logs["lte-enb"], "S1 Setup accepted")
@@ -161,7 +163,9 @@ lifecycle: {{scenario: detach, triggerAfterMs: {15000 if modify else 6500}, proc
             device = tun_for("10.70.1.2")
         else:
             device = tunnel.discover(local, assigned, "2001:db8:400:1::/64", output / "ipv6-tun.json", negative=True)
-        if modify:
+        if rates:
+            run_rates(commands, enb, logs, mme, scenario, device, tunnel, output, capture)
+        elif modify:
             run_modification(owned, commands, enb, logs, mme, scenario, device, tunnel, output, capture)
         else:
             flows = [(assigned, "2001:db8:400:1::9", "production-lte-ipv6")]
@@ -172,7 +176,7 @@ lifecycle: {{scenario: detach, triggerAfterMs: {15000 if modify else 6500}, proc
                 tun_for("10.70.1.2", present=False)
             tunnel.probe_flows(device, flows)
             record_wire(output, tunnel)
-        require(ue.wait(timeout=18) == 0, "production UE did not complete EPS detach")
+        require(ue.wait(timeout=26 if rates else 18) == 0, "production UE did not complete EPS detach")
         wait_marker(mme, mmelog, "release_complete=1")
         wait_marker(ue, logs["lte-ue"], "EPS Detach accepted")
         tun_for(assigned, present=False)
@@ -192,7 +196,15 @@ lifecycle: {{scenario: detach, triggerAfterMs: {15000 if modify else 6500}, proc
         stop(enb)
         require(enb.returncode == 0 and "Released the SRB1 access and DRB user plane of LTE UE" in logs["lte-enb"].read_text(errors="replace"),
                 "production eNB did not cleanly retire its access")
-    sentinel = "UNIRANSIM-LTE-MODIFICATION-COMPLETE" if modify else "UNIRANSIM-LTE-DUAL-STACK-COMPLETE"
+        if rates:
+            for owner, log, directions in (("ue", "lte-enb", ("ul", "dl")),
+                                           ("mbr", "lte-enb", ("ul", "dl")), ("apn", "lte-ue", ("ul",))):
+                for direction in directions:
+                    data = logs[log].read_text(errors="replace")
+                    rejected = re.findall(rf"LTE rate owner={owner} [^\n]* {direction} [^\n]*rate-rejected=[0-9]+/([0-9]+)", data)
+                    require(any(map(int, rejected)), f"{owner} {direction} had no rate rejection in the production log")
+    sentinel = ("UNIRANSIM-LTE-RATE-COMPLETE" if rates else
+                "UNIRANSIM-LTE-MODIFICATION-COMPLETE" if modify else "UNIRANSIM-LTE-DUAL-STACK-COMPLETE")
     print(f"{sentinel} {scenario}", flush=True)
 
 
@@ -255,19 +267,92 @@ def run_modification(owned, commands, enb, logs, mme, scenario, device, default,
             for a, b in zip(positions, positions[1:])), "LTE dedicated bearer PDCP/RLC sequence reset during modification")
 
 
+def run_rates(commands, enb, logs, mme, scenario, device, default, output, capture):
+    original = socket.if_nametoindex(device)
+    epochs = {}
+
+    def step(name):
+        epochs[name] = time.monotonic_ns()
+        (commands / (name + ".request")).touch(exist_ok=False)
+        status = commands / (name + ".complete")
+        wait_marker(mme, status, "last_nas_ul_count=", 3)
+        return dict(line.split("=") for line in status.read_text().splitlines())
+
+    def setup(name, ebi):
+        mapping = step(name)
+        require((int(mapping["ebi"]), int(mapping["linked_ebi"])) == (ebi, 5), "dedicated EBI/PDN differs")
+        wait_marker(enb, logs["lte-enb"], f"DRB user plane ready for LTE UE 46001 EBI={ebi}")
+        return Tunnel(default.sock, default.peer, int(mapping["sgw_teid"]), int(mapping["enb_teid"]))
+
+    non_gbr = setup("setup", 6)
+    gbr = setup("gbr", 7)
+    default_flow = (default, device, "10.70.1.2", "10.70.1.10")
+    dedicated_flow = (non_gbr, device, "2001:db8:400:1::1234", "2001:db8:400:1::9") if scenario == "ipv4v6" else (
+        non_gbr, device, "10.70.1.2", "10.70.1.9")
+    gbr_flow = (gbr, device, "10.70.1.2", "10.70.1.11")
+    non_gbr_flows = [default_flow, dedicated_flow]
+    windows = []
+
+    def run(name, flows, rounds=65, interval=.025, peer_dl=None):
+        window = rate_window(name, flows, rounds=rounds, interval=interval, peer_dl=peer_dl)
+        windows.append(window)
+        require(socket.if_nametoindex(device) == original, "rate modification recreated the LTE TUN")
+        return window
+
+    control = run("lte-control", non_gbr_flows + [gbr_flow], rounds=6, interval=.12)
+    verify_rate_window(control, [0, 1, 2], 64000, limited=False)
+    aggregate = run("lte-aggregate", non_gbr_flows, rounds=75)
+    verify_rate_window(aggregate, [0, 1], 128000, limited=True)
+
+    step("apn-low")
+    apn = run("lte-apn", non_gbr_flows, peer_dl=([0, 1], 64000))
+    verify_rate_window(apn, [0, 1], 64000, limited=True)
+    require(sum(flow.get("peer_rejected_dl", 0) for flow in apn["flows"]) > 0,
+            "isolated PGW did not exercise its APN-AMBR downlink cap")
+    require(all(flow["sent_gtpu_dl"] == flow["delivered_dl"] for flow in apn["flows"]),
+            "the isolated PGW admitted data which the application did not receive")
+
+    step("apn-high")
+    before = run("lte-mbr-before", [gbr_flow, default_flow])
+    verify_rate_window(before, [0], 64000, limited=True)
+    verify_rate_window(before, [1], 256000, limited=False)
+    same = step("mbr-up")
+    require((int(same["sgw_teid"]), int(same["enb_teid"])) == (gbr.ul, gbr.dl), "MBR update changed TEIDs")
+    raised = run("lte-mbr-raised", [gbr_flow, default_flow], rounds=55, interval=.034)
+    verify_rate_window(raised, [0, 1], 256000, limited=False)
+    step("mbr-down")
+    reduced = run("lte-mbr-reduced", [gbr_flow, default_flow])
+    verify_rate_window(reduced, [0], 64000, limited=True)
+    verify_rate_window(reduced, [1], 256000, limited=False)
+
+    step("release")
+    for direction in (0, 1):
+        groups = [[event for event in capture if event["drb"] == 7 and event["direction"] == direction and
+                   epochs[first] <= event["timestamp_ns"] < epochs[last]]
+                  for first, last in (("apn-high", "mbr-up"), ("mbr-up", "mbr-down"), ("mbr-down", "release"))]
+        require(all(groups) and all(
+            max(a["pdcp_sn"] for a in earlier) < min(b["pdcp_sn"] for b in later) and
+            max(a["am_sn"] for a in earlier) < min(b["am_sn"] for b in later) for earlier, later in zip(groups, groups[1:])),
+            "MBR-only update reset LTE PDCP/RLC state")
+    (output / "rate-windows.json").write_text(json.dumps(windows, indent=2) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("build", type=lambda path: Path(path).resolve())
     parser.add_argument("output", type=lambda path: Path(path).resolve())
     parser.add_argument("--scenario", choices=("ipv4", "ipv6", "ipv4v6"), required=True)
-    parser.add_argument("--modify", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--modify", action="store_true")
+    mode.add_argument("--rates", action="store_true")
     parser.add_argument("--repeat", type=int, choices=(1, 3), default=3)
     parser.add_argument("--isolated-from", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if (args.modify and args.scenario == "ipv6") or (not args.modify and args.scenario == "ipv4"):
+    modify = args.modify or args.rates
+    if (modify and args.scenario == "ipv6") or (not modify and args.scenario == "ipv4"):
         parser.error("use IPv4 or IPv4v6 for --modify, or IPv6/IPv4v6 for the dual-stack regression")
     if args.isolated_from:
-        run_isolated(args.build, args.output, args.scenario, args.isolated_from, args.modify)
+        run_isolated(args.build, args.output, args.scenario, args.isolated_from, modify, args.rates)
         return
     args.output.mkdir(parents=True, exist_ok=False)
     for i in range(args.repeat):
@@ -276,7 +361,7 @@ def main():
         subprocess.run(["unshare", "--net", "--pid", "--fork", "--kill-child", "--mount-proc", "--",
                         sys.executable, Path(__file__).resolve(), args.build, out,
                         "--scenario", args.scenario, "--isolated-from", os.readlink("/proc/self/ns/net"),
-                        *(("--modify",) if args.modify else ())],
+                        *(("--rates",) if args.rates else ("--modify",) if args.modify else ())],
                        check=True, timeout=40)
 
 

@@ -52,6 +52,7 @@
 #include <asn/ngap/ASN_NGAP_UE-NGAP-IDs.h>
 #include <asn/ngap/ASN_NGAP_UEAggregateMaximumBitRate.h>
 #include <asn/ngap/ASN_NGAP_UEContextModificationRequest.h>
+#include <asn/ngap/ASN_NGAP_UEContextModificationFailure.h>
 #include <asn/ngap/ASN_NGAP_UEContextModificationResponse.h>
 #include <asn/ngap/ASN_NGAP_UEContextReleaseCommand.h>
 #include <asn/ngap/ASN_NGAP_UEContextReleaseComplete.h>
@@ -175,12 +176,18 @@ void NgapTask::completeInitialContext(NgapUeContext *ue, ASN_NGAP_InitialContext
     auto *reqIe = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_UEAggregateMaximumBitRate);
     if (reqIe)
     {
-        ue->ueAmbr.dlAmbr = asn::GetUnsigned64(reqIe->UEAggregateMaximumBitRate.uEAggregateMaximumBitRateDL) / 8ull;
-        ue->ueAmbr.ulAmbr = asn::GetUnsigned64(reqIe->UEAggregateMaximumBitRate.uEAggregateMaximumBitRateUL) / 8ull;
+        const auto &rate = reqIe->UEAggregateMaximumBitRate;
+        const auto ambr = ngap_utils::ReadAmbr(rate.uEAggregateMaximumBitRateUL, rate.uEAggregateMaximumBitRateDL);
+        if (rate.iE_Extensions || !ambr)
+        {
+            sendErrorIndication(ue->associatedAmfId, NgapCause::Protocol_semantic_error, ue->ctxId);
+            return;
+        }
+        ue->ueAmbr = ambr;
     }
 
     auto w = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::UE_CONTEXT_UPDATE);
-    w->update = std::make_unique<GtpUeContextUpdate>(true, ue->ctxId, ue->ueAmbr);
+    w->update = std::make_unique<GtpUeContextUpdate>(true, ue->ctxId, ue->ueAmbr, ue->radioEpoch);
     m_base->gtpTask->push(std::move(w));
 
     std::vector<ASN_NGAP_PDUSessionResourceSetupItemCxtRes *> successList;
@@ -205,15 +212,14 @@ void NgapTask::completeInitialContext(NgapUeContext *ue, ASN_NGAP_InitialContext
 
             auto resource = std::make_unique<PduSessionResource>(ue->ctxId, static_cast<int>(item->pDUSessionID));
 
-            auto *ie = asn::ngap::GetProtocolIe(transfer, ASN_NGAP_ProtocolIE_ID_id_PDUSessionAggregateMaximumBitRate);
+            bool invalidAmbr = false;
+            const auto *ie = asn::ngap::GetProtocolIe(transfer, ASN_NGAP_ProtocolIE_ID_id_PDUSessionAggregateMaximumBitRate);
             if (ie)
             {
-                resource->sessionAmbr.dlAmbr =
-                    asn::GetUnsigned64(ie->PDUSessionAggregateMaximumBitRate.pDUSessionAggregateMaximumBitRateDL) /
-                    8ull;
-                resource->sessionAmbr.ulAmbr =
-                    asn::GetUnsigned64(ie->PDUSessionAggregateMaximumBitRate.pDUSessionAggregateMaximumBitRateUL) /
-                    8ull;
+                const auto &rate = ie->PDUSessionAggregateMaximumBitRate;
+                resource->sessionAmbr = ngap_utils::ReadAmbr(rate.pDUSessionAggregateMaximumBitRateUL,
+                                                              rate.pDUSessionAggregateMaximumBitRateDL);
+                invalidAmbr = rate.iE_Extensions || !resource->sessionAmbr;
             }
 
             ie = asn::ngap::GetProtocolIe(transfer, ASN_NGAP_ProtocolIE_ID_id_DataForwardingNotPossible);
@@ -243,7 +249,8 @@ void NgapTask::completeInitialContext(NgapUeContext *ue, ASN_NGAP_InitialContext
                 resource->qosFlows = asn::WrapUnique(ptr, asn_DEF_ASN_NGAP_QosFlowSetupRequestList);
             }
 
-            auto error = preparePduSessionResource(ue, resource.get());
+            auto error = invalidAmbr ? std::optional{NgapCause::Protocol_semantic_error} :
+                                       preparePduSessionResource(ue, resource.get());
             if (error.has_value())
             {
                 auto *tr = asn::New<ASN_NGAP_PDUSessionResourceSetupUnsuccessfulTransfer>();
@@ -370,27 +377,69 @@ void NgapTask::receiveContextModification(int amfId, ASN_NGAP_UEContextModificat
     if (ue == nullptr)
         return;
 
-    auto *ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_UEAggregateMaximumBitRate);
-    if (ie)
+    if (m_pendingUeRate.count(ue->ctxId))
+        return sendContextModificationOutcome(ue->ctxId, NgapCause::Protocol_message_not_compatible_with_receiver_state);
+
+    std::optional<int64_t> newAmfId;
+    if (const auto *ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_NewAMF_UE_NGAP_ID))
+        newAmfId = asn::GetSigned64(ie->AMF_UE_NGAP_ID_1);
+
+    const auto *ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_UEAggregateMaximumBitRate);
+    if (!ie)
     {
-        ue->ueAmbr.dlAmbr = asn::GetUnsigned64(ie->UEAggregateMaximumBitRate.uEAggregateMaximumBitRateDL) / 8ull;
-        ue->ueAmbr.ulAmbr = asn::GetUnsigned64(ie->UEAggregateMaximumBitRate.uEAggregateMaximumBitRateUL) / 8ull;
+        if (newAmfId)
+            ue->amfUeNgapId = *newAmfId;
+        return sendContextModificationOutcome(ue->ctxId, {});
     }
 
-    ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_NewAMF_UE_NGAP_ID);
-    if (ie)
+    const auto &value = ie->UEAggregateMaximumBitRate;
+    const auto rate = ngap_utils::ReadAmbr(value.uEAggregateMaximumBitRateUL, value.uEAggregateMaximumBitRateDL);
+    if (value.iE_Extensions || !rate)
+        return sendContextModificationOutcome(ue->ctxId, NgapCause::Protocol_semantic_error);
+
+    auto transport = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::DATA_TRANSACTION);
+    transport->ueId = ue->ctxId;
+    transport->epoch = ue->radioEpoch;
+    transport->transaction = ++m_nextDataToken;
+    transport->ueRate = rate;
+    m_pendingUeRate.emplace(ue->ctxId, PendingUeRate{transport->transaction, transport->epoch, *rate, newAmfId});
+    m_base->gtpTask->push(std::move(transport));
+}
+
+bool NgapTask::completeUeRate(const NmGnbGtpToNgap &result)
+{
+    const auto it = m_pendingUeRate.find(result.ueId);
+    if (it == m_pendingUeRate.end() || it->second.token != result.transaction || it->second.epoch != result.epoch)
+        return false;
+    const auto pending = it->second;
+    m_pendingUeRate.erase(it);
+    auto *ue = findUeContext(result.ueId);
+    if (!ue || ue->radioEpoch != result.epoch)
+        return true;
+    if (result.accepted)
     {
-        int64_t old = ue->amfUeNgapId;
-        ue->amfUeNgapId = asn::GetSigned64(ie->AMF_UE_NGAP_ID_1);
-        m_logger->debug("AMF-UE-NGAP-ID changed from %ld to %ld", old, ue->amfUeNgapId);
+        ue->ueAmbr = pending.rate;
+        if (pending.newAmfId)
+            ue->amfUeNgapId = *pending.newAmfId;
     }
+    sendContextModificationOutcome(ue->ctxId, result.accepted ? std::nullopt :
+        std::optional{NgapCause::Protocol_message_not_compatible_with_receiver_state});
+    return true;
+}
 
-    auto *response = asn::ngap::NewMessagePdu<ASN_NGAP_UEContextModificationResponse>({});
-    sendNgapUeAssociated(ue->ctxId, response);
-
-    auto w = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::UE_CONTEXT_UPDATE);
-    w->update = std::make_unique<GtpUeContextUpdate>(false, ue->ctxId, ue->ueAmbr);
-    m_base->gtpTask->push(std::move(w));
+void NgapTask::sendContextModificationOutcome(int ueId, std::optional<NgapCause> failure)
+{
+    if (failure)
+    {
+        auto *cause = asn::New<ASN_NGAP_UEContextModificationFailureIEs>();
+        cause->id = ASN_NGAP_ProtocolIE_ID_id_Cause;
+        cause->criticality = ASN_NGAP_Criticality_ignore;
+        cause->value.present = ASN_NGAP_UEContextModificationFailureIEs__value_PR_Cause;
+        ngap_utils::ToCauseAsn_Ref(*failure, cause->value.choice.Cause);
+        sendNgapUeAssociated(ueId, asn::ngap::NewMessagePdu<ASN_NGAP_UEContextModificationFailure>({cause}));
+    }
+    else
+        sendNgapUeAssociated(ueId, asn::ngap::NewMessagePdu<ASN_NGAP_UEContextModificationResponse>({}));
 }
 
 void NgapTask::sendContextRelease(int ueId, NgapCause cause)

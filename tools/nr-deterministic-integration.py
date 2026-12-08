@@ -15,7 +15,7 @@ import tempfile
 import time
 
 from nr_fixture_bearer import RRC_CONFIG_FAULTS, Relay, verify_barred
-from dual_stack_fixture import Tunnel, record_wire, require, tun_for, udp_packet
+from dual_stack_fixture import Tunnel, rate_window, record_wire, require, tun_for, udp_packet, verify_rate_window
 
 GNB = """mcc: '999'
 mnc: '70'
@@ -62,7 +62,8 @@ integrityMaxRate: {uplink: 'full', downlink: 'full'}
 DATA_CONTROL_FAULTS = ("drb-timeout", "drb-transaction", "drb-release-config", "drb-nas-qfi") + RRC_CONFIG_FAULTS
 DATA_FAULTS = ("drb-loss", "drb-tamper", "drb-pressure", "drb-profile-mismatch") + DATA_CONTROL_FAULTS
 IP_SCENARIOS = ("ipv6", "ipv4v6")
-QOS_SCENARIOS = ("qos-ipv4", "qos-ipv4v6", "qos-wrong-transaction", "qos-release-pending")
+RATE_SCENARIOS = ("qos-rate-ipv4", "qos-rate-ipv4v6")
+QOS_SCENARIOS = ("qos-ipv4", "qos-ipv4v6", "qos-wrong-transaction", "qos-release-pending") + RATE_SCENARIOS
 BINARIES = ("nr-gnb", "nr-ue", "nr-integration-peer")
 
 
@@ -404,12 +405,17 @@ def verify_ipv6_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, r
 
 def verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, relay, sock):
     def operation(op, accepted=True):
+        expected = "NR-QOS-MODIFIED" if accepted else "NR-QOS-REJECTED"
+        marker = f"{expected} {op}\n"
+        count = read_log(peer_log).count(marker)
         peer.stdin.write(op.encode())
         peer.stdin.flush()
-        expected = "NR-QOS-MODIFIED" if accepted else "NR-QOS-REJECTED"
-        wait_for(peer, peer_log, f"{expected} {op}", 8)
+        deadline = time.monotonic() + 8
+        while read_log(peer_log).count(marker) <= count:
+            require(peer.poll() is None and time.monotonic() < deadline, f"peer did not confirm {marker.strip()}")
+            time.sleep(.02)
 
-    dual = scenario == "qos-ipv4v6"
+    dual = scenario in ("qos-ipv4v6", "qos-rate-ipv4v6")
     local_v6, ue_v6, peer_v6 = "fe80::1234", "2001:db8:400:1::1234", "2001:db8:400:1::"
     wait_for(peer, peer_log, "NR-PRODUCTION-REGISTRATION", 12)
     establish_session(build, runtime, "alpha", "IPv4v6" if dual else "IPv4")
@@ -441,6 +447,31 @@ def verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, re
     operation("a")
     probe(additional, 9, "added")
     probe(default, 10, "fallback")
+    if scenario in RATE_SCENARIOS:
+        default_flow = (default, t1, "10.70.1.2", "10.70.1.10")
+        additional_flow = (additional, t1, ue_v6 if dual else "10.70.1.2",
+                           peer_v6 + "9" if dual else "10.70.1.9")
+        sibling_flow = (sibling, t2, "10.70.2.2", "10.70.2.9")
+        alpha = [default_flow, additional_flow]
+        control = rate_window("nr-control", alpha + [sibling_flow], rounds=6, interval=.14)
+        verify_rate_window(control, [0, 1], 64000, limited=False)
+        verify_rate_window(control, [2], 256000, limited=False)
+        operation("I", accepted=False)
+        session = rate_window("nr-session", alpha, rounds=65, interval=.025)
+        verify_rate_window(session, [0, 1], 64000, initial_bytes=8999, limited=True)
+        operation("S")
+        operation("L")
+        operation("L")
+        aggregate = rate_window("nr-aggregate", [additional_flow, sibling_flow], rounds=65, interval=.025)
+        verify_rate_window(aggregate, [0, 1], 64000, initial_bytes=8999, limited=True)
+        operation("H")
+        recovered = rate_window("nr-recovered", alpha + [sibling_flow], rounds=16, interval=.075)
+        verify_rate_window(recovered, [0, 1, 2], 256000, limited=False)
+        active = rate_window("nr-active-update", alpha, rounds=8, interval=.14,
+                             mid_window=lambda: operation("T"))
+        verify_rate_window(active, [0, 1], 64000, limited=False)
+        require(socket.if_nametoindex(t1) == original, "AMBR changes recreated the owning TUN")
+        (output / "rate-windows.json").write_text(json.dumps([control, session, aggregate, recovered, active], indent=2) + "\n")
     operation("m")
     probe(default, 9, "old-filter")
     probe(additional, 10, "new-filter")
@@ -472,6 +503,12 @@ def verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, re
 
     peer.stdin.write(b"r")
     peer.stdin.flush()
+    if scenario in RATE_SCENARIOS:
+        wait_for(peer, peer_log, "NR-RATE-ALPHA-RELEASED", 10)
+        tun_for("10.70.1.2", present=False)
+        sibling.probe(t2, "10.70.2.2", "10.70.2.9", "sibling-after-alpha-release", wrong_tunnel=default)
+        peer.stdin.write(b"r")
+        peer.stdin.flush()
     wait_for(peer, peer_log, "NR-UE-CONTEXT-RELEASE", 12)
     wait_for(ue, output / "ue.log", "RRC Release received", 4)
     tun_for("10.70.1.2", present=False)
@@ -493,8 +530,17 @@ def verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, re
         require(key in by_payload, "exact N3 QoS packet was absent from the authenticated DRB")
         drb, count = by_payload[key]
         item["drb"], item["count"] = drb, count
+    def alpha_address(item):
+        direction, _, packet = item
+        if packet[0] >> 4 == 4:
+            offset = 12 if direction == 0 else 16
+            return packet[offset:offset + 4] == socket.inet_aton("10.70.1.2")
+        offset = 8 if direction == 0 else 24
+        return packet[offset:offset + 16] in (socket.inet_pton(socket.AF_INET6, ue_v6),
+                                              socket.inet_pton(socket.AF_INET6, local_v6))
+
     alpha = [item for item in by_payload if item[1] in (default.qfi, additional.qfi)
-             and not any(tag in item[2] for tag in (b"sibling", b"replacement-default"))]
+             and alpha_address(item) and b"replacement-default" not in item[2]]
     alpha_drbs = {by_payload[item][0] for item in alpha}
     require(len(alpha_drbs) == 1 and {item[1] for item in alpha} == {default.qfi, additional.qfi},
             "the two QFIs did not share the same DRB")
@@ -516,14 +562,34 @@ def verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, re
                   for tag in (b"default-before", b"added", b"new-filter", b"retired")]
         require(all(values) and all(max(a) < min(b) for a, b in zip(values, values[1:])),
                 "PDCP COUNT failed to progress across all modifications")
+    if scenario in RATE_SCENARIOS:
+        for window in (control, session, aggregate, recovered, active):
+            for flow in window["flows"]:
+                qfi = flow["qfi"]
+                ul = bytes.fromhex(flow["sample_gtpu_ul"])[16:]
+                dl = bytes.fromhex(flow["sample_application_dl"])
+                require((0, qfi, ul) in by_payload and any(
+                    direction == 1 and candidate_qfi == qfi and payload.endswith(dl)
+                    for direction, candidate_qfi, payload in by_payload),
+                    "a sampled rate window packet did not match the independent protected DRB oracle")
     (output / "qos-wire-oracle.json").write_text(json.dumps([
         {"direction": direction, "qfi": qfi, "drb": drb, "count": count, "payload": packet.hex()}
         for (direction, qfi, packet), (drb, count) in by_payload.items()], indent=2) + "\n")
     stop(ue)
     stop(gnb)
+    if scenario in RATE_SCENARIOS:
+        import re
+        log = read_log(output / "gnb.log")
+        for owner, psi in (("ue", 0), ("session", 1)):
+            for direction in ("ul", "dl"):
+                matches = re.findall(rf"NR AMBR owner={owner} ue=1 psi={psi} direction={direction} rate=64000 "
+                                     r"burst=8999 generation=([0-9]+).*?rate-rejected=([0-9]+)/([0-9]+)", log)
+                require(any(int(rejected) for _, _, rejected in matches), f"{owner} {direction} recorded no rate rejection")
     peer.stdin.write(b"q")
     peer.stdin.close()
     require(peer.wait(timeout=6) == 0, "QoS fixture peer cleanup failed")
+    if scenario in RATE_SCENARIOS:
+        print(f"UNIRANSIM-NR-RATE-COMPLETE {scenario}", flush=True)
     print(f"UNIRANSIM-NR-QOS-MODIFICATION-COMPLETE {scenario}", flush=True)
 
 

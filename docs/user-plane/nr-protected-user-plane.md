@@ -43,3 +43,9 @@ session was released and recreated.
 The [real Open5GS qualification](../operations/nr-open5gs-interoperability.md)
 adds real N4 and N6 evidence, matched to the same session and radio
 bearer identities.
+
+## Rate control
+
+The GTP task atomically debits the directional UE and PSI policies after it verifies the current tunnel and flow. Both QFIs and the IPv4/IPv6 addresses of a dual-stack session share the same PSI allowance.
+
+Details are in [LTE and NR rate enforcement](../user-plane/dual-rat-qos-enforcement.md).

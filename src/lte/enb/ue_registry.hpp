@@ -130,6 +130,8 @@ struct EnbUeEntry
     InetAddress sgwPeer{};
     UserPlaneCounters counters{};
     std::optional<UeAmbr> ueAmbr;
+    qos::Directions aggregateRate;
+    void updateAggregateRate(qos::Tick now);
     // Simulated paging notifications delivered to this radio endpoint. It
     // counts delivery only; it is not evidence that the page was accepted.
     uint64_t pagingNotifications{};

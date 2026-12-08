@@ -20,7 +20,7 @@ identifiers:
 | **P1** | LTE bearer modification uses production NAS and S1AP dispatch. Private IPv4/IPv4v6 modification is multiprocess verified. Live modification, S1 handover and AS Security Mode remain open | Incomplete procedure / runtime gap | UniRANSim LTE / Missing auth |
 | **P1** | NR NGAP supports bounded Resource Modify. N2 handover, Path Switch and advanced DRB reconfiguration remain open | Incomplete protocol procedure | UniRANSim NR |
 | **P1** | Real full bearer-aware single-session and same-DNN dual-session IPv4 are verified with required UP policy. Broader core policy and distinct-DNN coverage remain open. | Bounded interoperability | UniRANSim NR / External core |
-| **P2** | QoS rate enforcement (LTE GBR/MBR/UE-AMBR, NR multi-QFI QoS rules) absent | Standards compliance limitation | UniRANSim LTE + NR |
+| **P2** | Bounded LTE UE/APN-AMBR and MBR plus NR two-QFI aggregate enforcement are implemented. GBR/GFBR minimum service, NR GBR/MFBR, and scheduling remain deferred | Standards compliance limitation | UniRANSim LTE + NR |
 | **P2** | LTE runtime CLI parity with `nr-cli` absent | Operational usability issue | UniRANSim LTE |
 | **P2** | NR multi-UE scale (`nr-ue -n`) & failure isolation unverified; post-refactor LTE 512-UE revalidation | Missing regression evidence | UniRANSim NR / Missing auth |
 | **P3** | `PERF-P1` (1 Gbps, PGW-U 1-core ceiling), `PERF-P2` live revalidation, UE TUN scheduling candidate (`BLOCKED_HOST_CO_TENANCY`) | Performance / Host & Auth blocked | External core / Host |
@@ -79,7 +79,7 @@ remain separate qualification work.
 
 ### Operational observability, QoS enforcement and multi-RAT control
 
-- **Scope**: QoS enforcement beyond bounded packet classification, optional runtime control CLI parity for LTE (`lte-enb`/`lte-ue`), NR multi-UE (`nr-ue -n`) isolation tests.
+- **Scope**: QoS beyond the [bounded rate profile](../user-plane/dual-rat-qos-enforcement.md), optional runtime control CLI parity for LTE (`lte-enb`/`lte-ue`), NR multi-UE (`nr-ue -n`) isolation tests.
 - **Dependencies** include the production baselines and the relevant bearer features.
 
 ## 3. Deferred performance and scalability work

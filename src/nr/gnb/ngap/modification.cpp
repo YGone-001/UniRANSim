@@ -68,7 +68,7 @@ void NgapTask::receiveSessionResourceModifyRequest(int amfId, ASN_NGAP_PDUSessio
     if (owned == ue->qosSessions.end() || !ue->pduSessions.count(psi))
         return fail(NgapCause::RadioNetwork_unknown_PDU_session_ID);
     auto &session = owned->second;
-    if (session.uncertain || item->iE_Extensions || !item->nAS_PDU || item->nAS_PDU->size == 0)
+    if (session.uncertain || item->iE_Extensions || (item->nAS_PDU && item->nAS_PDU->size == 0))
         return fail(NgapCause::Protocol_message_not_compatible_with_receiver_state);
 
     auto transfer = asn::WrapUnique(ngap_encode::Decode<ASN_NGAP_PDUSessionResourceModifyRequestTransfer>(
@@ -80,10 +80,38 @@ void NgapTask::receiveSessionResourceModifyRequest(int amfId, ASN_NGAP_PDUSessio
     if (ies.count != 1 || !ies.array[0])
         return fail(NgapCause::Protocol_semantic_error);
 
+    const auto &entry = *ies.array[0];
+    if (entry.id == ASN_NGAP_ProtocolIE_ID_id_PDUSessionAggregateMaximumBitRate &&
+        entry.value.present == ASN_NGAP_PDUSessionResourceModifyRequestTransferIEs__value_PR_PDUSessionAggregateMaximumBitRate)
+    {
+        const auto &value = entry.value.choice.PDUSessionAggregateMaximumBitRate;
+        const auto rate = ngap_utils::ReadAmbr(value.pDUSessionAggregateMaximumBitRateUL,
+                                               value.pDUSessionAggregateMaximumBitRateDL);
+        if (value.iE_Extensions || !rate)
+            return fail(NgapCause::Protocol_semantic_error);
+
+        PendingData pending;
+        pending.token = ++m_nextDataToken;
+        pending.epoch = ue->radioEpoch;
+        pending.awaitingGtp = true;
+        pending.ratePsi = psi;
+        if (item->nAS_PDU)
+            pending.rateNas = asn::GetOctetString(*item->nAS_PDU);
+        auto transport = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::DATA_TRANSACTION);
+        transport->ueId = ue->ctxId;
+        transport->epoch = pending.epoch;
+        transport->transaction = pending.token;
+        transport->sessionRate.emplace(session.binding, *rate);
+        m_pendingData.emplace(ue->ctxId, std::move(pending));
+        m_base->gtpTask->push(std::move(transport));
+        return;
+    }
+
+    if (!item->nAS_PDU)
+        return fail(NgapCause::Protocol_semantic_error);
     FlowModification change{session.binding, session.binding, 0, session.additionalAttributes};
     bearer::FlowUpdate updates{static_cast<uint8_t>(psi), session.binding.map.bearer, 0, 0};
     auto &candidate = change.candidate.map;
-    const auto &entry = *ies.array[0];
     if (entry.id == ASN_NGAP_ProtocolIE_ID_id_QosFlowAddOrModifyRequestList &&
         entry.value.present == ASN_NGAP_PDUSessionResourceModifyRequestTransferIEs__value_PR_QosFlowAddOrModifyRequestList)
     {

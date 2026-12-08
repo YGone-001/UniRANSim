@@ -176,3 +176,118 @@ def record_wire(output, *tunnels):
                 for tunnel in tunnels for direction, qfi, ip, wire in tunnel.wire]
     (output / "ip-tunnel-wire.json").write_text(json.dumps(evidence, indent=2) + "\n")
     return evidence
+
+
+def rate_window(name, flows, *, rounds, interval, peer_dl=None, mid_window=None):
+    """Exercise exact UDP deliveries at a bounded pace through TUN and GTP-U."""
+    import select
+
+    with ExitStack() as owned:
+        endpoints = []
+        for index, (tunnel, device, ue, remote) in enumerate(flows):
+            family = socket.AF_INET6 if ":" in ue else socket.AF_INET
+            app = owned.enter_context(socket.socket(family, socket.SOCK_DGRAM))
+            app.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, device.encode() + b"\0")
+            app.bind((ue, 0))
+            stats = {"flow": index, "teid": tunnel.dl, "qfi": tunnel.qfi, "ue": ue, "remote": remote,
+                     "offered_ul": 0, "offered_dl": 0, "delivered_ul": 0, "delivered_dl": 0}
+            endpoints.append((tunnel, app, family, ue, remote, stats))
+        expected = {}
+        sockets = {tunnel.sock for tunnel, *_ in endpoints} | {app for _, app, *_ in endpoints}
+        started = time.monotonic_ns()
+        peer_credit = peer_dl[1] * 1_000_000_000 if peer_dl else 0
+        peer_last = started
+
+        def drain(deadline):
+            while (remaining := deadline - time.monotonic()) > 0:
+                readable, _, _ = select.select(sockets, [], [], remaining)
+                for sock in readable:
+                    packet, peer = sock.recvfrom(4096)
+                    for tunnel, app, family, ue, remote, stats in endpoints:
+                        header = 8 if tunnel.qfi is None else 16
+                        ipv6 = family == socket.AF_INET6
+                        ip_header = 40 if ipv6 else 20
+                        ul = sock is tunnel.sock and peer == tunnel.peer
+                        if ul:
+                            ip = packet[header:]
+                            if len(ip) < ip_header + 8 or packet[:header] != tunnel.header(ip, tunnel.ul, True):
+                                continue
+                            src, dst, width = (8, 24, 16) if ipv6 else (12, 16, 4)
+                            if (ip[src:src + width] != socket.inet_pton(family, ue) or
+                                    ip[dst:dst + width] != socket.inet_pton(family, remote) or
+                                    struct.unpack("!HH", ip[ip_header:ip_header + 4]) != (app.getsockname()[1], 42009)):
+                                continue
+                            payload = ip[ip_header + 8:]
+                        elif sock is app and peer[:2] == (remote, 42009):
+                            payload = packet
+                        else:
+                            continue
+                        key = stats["flow"], ul, payload
+                        if key in expected:
+                            require(not expected[key], f"{name}: repeated application delivery")
+                            expected[key] = True
+                            stats["delivered_ul" if ul else "delivered_dl"] += ip_header + 8 + len(payload)
+                            if ul:
+                                stats.setdefault("sample_gtpu_ul", packet.hex())
+                            else:
+                                stats.setdefault("sample_application_dl", payload.hex())
+                            break
+
+        next_send = time.monotonic()
+        update = None
+        for seq in range(rounds):
+            if mid_window and seq == rounds // 2:
+                before = time.monotonic_ns()
+                mid_window()
+                update = [before, time.monotonic_ns()]
+            for tunnel, app, family, ue, remote, stats in endpoints:
+                ip_header = 40 if family == socket.AF_INET6 else 20
+                for ul in (True, False):
+                    stamp = f"rate/{name}/{stats['flow']}/{seq}/{int(ul)}/".encode()
+                    payload = stamp + bytes(400 - len(stamp))
+                    expected[stats["flow"], ul, payload] = False
+                    stats["offered_ul" if ul else "offered_dl"] += ip_header + 8 + len(payload)
+                    if ul:
+                        app.sendto(payload, (remote, 42009))
+                    else:
+                        ip = udp_packet(remote, ue, 42009, app.getsockname()[1], payload)
+                        if peer_dl and stats["flow"] in peer_dl[0]:
+                            # Independent PGW-style meter, with integer bit-nanoseconds.
+                            now = time.monotonic_ns()
+                            rate = peer_dl[1]
+                            peer_credit = min(rate * 1_000_000_000, peer_credit + (now - peer_last) * rate)
+                            peer_last = now
+                            need = len(ip) * 8_000_000_000
+                            if peer_credit < need:
+                                stats["peer_rejected_dl"] = stats.get("peer_rejected_dl", 0) + len(ip)
+                                continue
+                            peer_credit -= need
+                        stats["sent_gtpu_dl"] = stats.get("sent_gtpu_dl", 0) + len(ip)
+                        stats.setdefault("sample_gtpu_dl", (tunnel.header(ip, tunnel.dl, False) + ip).hex())
+                        tunnel.send(ip, evidence=False)
+            next_send += interval
+            drain(next_send)
+        end_offer = time.monotonic_ns()
+        drain(time.monotonic() + .25)
+        return {"window": name, "start_ns": started, "last_offer_ns": end_offer,
+                "finish_ns": time.monotonic_ns(), "policy_update_bracket_ns": update,
+                "flows": [entry[-1] for entry in endpoints]}
+
+
+def verify_rate_window(window, indices, bps, *, initial_bytes=None, limited):
+    # The 250 ms drain is included in the upper envelope because local queues
+    # can deliver paced offers to the limiter shortly after the last send.
+    initial = bps // 8 if initial_bytes is None else initial_bytes
+    flows = [window["flows"][i] for i in indices]
+    envelope = initial + (window["finish_ns"] - window["start_ns"]) * bps // 8_000_000_000
+    for direction in ("ul", "dl"):
+        offered = sum(flow[f"offered_{direction}"] for flow in flows)
+        delivered = sum(flow[f"delivered_{direction}"] for flow in flows)
+        if limited:
+            require(offered > envelope and all(flow[f"delivered_{direction}"] for flow in flows) and delivered <= envelope,
+                    f"{window['window']} {direction}: offered={offered} delivered={delivered} envelope={envelope}")
+        else:
+            require(0 < offered == delivered,
+                    f"{window['window']} {direction}: control lost packets ({delivered}/{offered})")
+    window.setdefault("envelopes", []).append({"flows": indices, "bps": bps, "initial_credit_upper_bytes": initial,
+                                               "delivery_envelope_bytes": envelope, "limited": limited})

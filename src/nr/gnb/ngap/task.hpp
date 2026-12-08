@@ -87,9 +87,19 @@ class NgapTask : public NtsTask
         std::set<int> releases;
         bool awaitingGtp{};
         std::optional<FlowModification> modification{};
+        int ratePsi{};
+        OctetString rateNas;
     };
     std::unordered_map<int, PendingData> m_pendingData;
     uint64_t m_nextDataToken{};
+    struct PendingUeRate
+    {
+        uint64_t token;
+        uint64_t epoch;
+        qos::RatePair rate;
+        std::optional<int64_t> newAmfId;
+    };
+    std::unordered_map<int, PendingUeRate> m_pendingUeRate;
 
     std::unordered_map<int, PendingContext> m_pendingContext;
     uint64_t m_nextSecurityTransaction{};
@@ -171,6 +181,8 @@ class NgapTask : public NtsTask
     void failInitialSecurity(NgapUeContext *ue, bool incompatibleAlgorithms);
     void receiveContextRelease(int amfId, ASN_NGAP_UEContextReleaseCommand *msg);
     void receiveContextModification(int amfId, ASN_NGAP_UEContextModificationRequest *msg);
+    bool completeUeRate(const NmGnbGtpToNgap &result);
+    void sendContextModificationOutcome(int ueId, std::optional<NgapCause> failure);
     void sendContextRelease(int ueId, NgapCause cause);
 
     /* NAS Node Selection */

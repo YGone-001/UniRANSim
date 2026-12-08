@@ -37,6 +37,20 @@ std::string Hex(uint32_t value, int width)
     return stream.str();
 }
 
+qos::Bucket *TrafficRate(EnbUeEntry &entry, BearerContext &bearer, bool uplink, qos::Tick now)
+{
+    switch (QciResourceType(bearer.parameters().qci))
+    {
+    case ResourceType::NonGbr:
+        entry.updateAggregateRate(now);
+        return uplink ? &entry.aggregateRate.uplink : &entry.aggregateRate.downlink;
+    case ResourceType::Gbr:
+        return bearer.kind() == BearerKind::DEDICATED && bearer.parameters().qos.gbr ? &bearer.mbr(uplink) : nullptr;
+    default:
+        return nullptr;
+    }
+}
+
 } // namespace
 
 S1uEndpoint::S1uEndpoint(const std::string &address, uint16_t port, bool allowLoopback, UeRegistry &registry,
@@ -197,10 +211,11 @@ void S1uEndpoint::handleGPdu(const gtpu::Packet &packet, const InetAddress &peer
         ++entry->counters.bearerInactiveDrops;
         return;
     }
+    platform::ip::SessionAddress address;
     try
     {
         const auto *linkedDefault = m_registry.findBearer(*entry, bearer->parameters().linkedDefaultEbi);
-        bearer->validateDownlink(packet.teid, packet.payload.data(), packet.payload.size(), linkedDefault);
+        bearer->validateDownlink(packet.teid, packet.payload.data(), packet.payload.size(), linkedDefault, &address);
     }
     catch (const std::exception &e)
     {
@@ -209,19 +224,31 @@ void S1uEndpoint::handleGPdu(const gtpu::Packet &packet, const InetAddress &peer
         return;
     }
 
+    const size_t ipBytes = packet.payload.size();
+    const auto now = qos::Now();
+    auto *rate = TrafficRate(*entry, *bearer, false, now);
+    if (!rate || qos::Admit(ipBytes, now, rate) != qos::Admission::Accepted)
+        return;
+    const auto forwarded = [&](bool success) {
+        rate->forwarding(ipBytes, success);
+        if (success && bearer->kind() == BearerKind::DEFAULT)
+            bearer->commitDownlinkAddress(address);
+    };
+
     ++entry->counters.s1uDownlinkPackets;
     entry->counters.s1uDownlinkBytes += packet.payload.size();
 
-    const size_t ipBytes = packet.payload.size();
     if (entry->transport == RadioTransportKind::UuSrb1)
     {
         // The packet must travel the bearer's DRB, protected, and never the
         // legacy link. A Uu downlink that no DRB can carry is dropped here.
         if (!m_uuDownlink || !m_uuDownlink(*entry, *bearer, packet.payload.data(), packet.payload.size()))
         {
+            forwarded(false);
             ++entry->counters.bearerInactiveDrops;
             return;
         }
+        forwarded(true);
         bearer->recordDownlink(ipBytes);
         ++entry->counters.simulatedDownlinkPackets;
         entry->counters.simulatedDownlinkBytes += ipBytes;
@@ -245,7 +272,9 @@ void S1uEndpoint::handleGPdu(const gtpu::Packet &packet, const InetAddress &peer
         frame = lte::ue::link::Encode(
             {lte::ue::link::MessageType::DATA_DOWNLINK, entry->radioUeId, std::move(packet.payload)});
     }
-    if (m_ueLink.TrySend(entry->peer, frame.data(), frame.size()))
+    const bool delivered = m_ueLink.TrySend(entry->peer, frame.data(), frame.size());
+    forwarded(delivered);
+    if (delivered)
     {
         bearer->recordDownlink(ipBytes);
         ++entry->counters.simulatedDownlinkPackets;
@@ -291,11 +320,17 @@ void S1uEndpoint::forwardUplink(EnbUeEntry &entry, BearerContext &bearer, const 
         ++entry.counters.malformedDrops;
         throw;
     }
+    const auto now = qos::Now();
+    auto *rate = TrafficRate(entry, bearer, true, now);
+    if (!rate || qos::Admit(size, now, rate) != qos::Admission::Accepted)
+        return;
     ++entry.counters.simulatedUplinkPackets;
     entry.counters.simulatedUplinkBytes += size;
     auto datagram = gtpu::EncodeTPdu(bearer.parameters().sgwTeid, packet, size);
     const InetAddress destination(Ipv4ToString(bearer.parameters().sgwAddress), 2152);
-    if (m_socket->TrySend(destination, datagram.data(), datagram.size()))
+    const bool delivered = m_socket->TrySend(destination, datagram.data(), datagram.size());
+    rate->forwarding(size, delivered);
+    if (delivered)
     {
         bearer.recordUplink(size);
         ++entry.counters.s1uUplinkPackets;
