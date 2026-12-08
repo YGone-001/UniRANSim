@@ -101,7 +101,7 @@ class Tunnel:
         if evidence:
             self.wire.append((1, self.qfi, ip, wire))
 
-    def discover(self, local, global_address, network, output, negative=False):
+    def discover(self, local, global_address, network, output, negative=False, *, before_advertisement=None, packet=None):
         tun = tun_for(local)
         solicitation = self.receive(lambda ip: len(ip) >= 48 and
                                     ip[6:8] == bytes((58, 255)) and ip[40:42] == b"\x85\x00")
@@ -111,7 +111,9 @@ class Tunnel:
             self.send(advertisement(local, network, hop_limit=64), evidence=False)
             time.sleep(.15)
             tun_for(global_address, present=False)
-        self.send(advertisement(local, network))
+        if before_advertisement:
+            before_advertisement()
+        self.send(advertisement(local, network) if packet is None else packet)
         require(tun_for(global_address) == tun, "RA did not configure the owning TUN")
         routing = subprocess.check_output(["ip", "-j", "-6", "route", "show", "dev", tun], timeout=4)
         output.write_text(json.dumps({"device": tun, "addresses": addresses(),

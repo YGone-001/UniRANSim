@@ -47,7 +47,14 @@
 namespace nr_fixture
 {
 constexpr uint32_t ulTeid(int psi) { return 0x12340000u + psi; }
-constexpr int sessionQfi(int psi, bool full) { return full && psi == 2 ? 17 : 9; }
+int sessionQfi(int psi, bool full)
+{
+    const auto *scenario = std::getenv("UNIRANSIM_NR_FIXTURE_DATA_SCENARIO");
+    const bool dualStackFixture = scenario && (std::strcmp(scenario, "ipv6") == 0 ||
+                                               std::strcmp(scenario, "ipv4v6") == 0);
+    // The plain dual-stack cases exercise independent sessions sharing a QFI number.
+    return full && psi == 2 && !dualStackFixture ? 17 : 9;
+}
 
 bool rateFixture()
 {

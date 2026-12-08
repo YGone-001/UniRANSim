@@ -4,18 +4,20 @@
 import argparse
 import contextlib
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 
 from nr_fixture_bearer import RRC_CONFIG_FAULTS, Relay, verify_barred
-from dual_stack_fixture import Tunnel, rate_window, record_wire, require, tun_for, udp_packet, verify_rate_window
+from dual_stack_fixture import Tunnel, rate_window, record_wire, require, tun_for, udp_packet, v6_packet, verify_rate_window
 
 GNB = """mcc: '999'
 mnc: '70'
@@ -323,6 +325,17 @@ def mapped_tunnel(sock, peer, peer_log, psi, count=1):
     raise RuntimeError(f"NGAP tunnel map {psi}/{count} was not committed")
 
 
+def captured_ra_shape(destination, network, *, flow_label=1, hop_limit=255):
+    """IPv6, unicast ICMPv6 RA, autonomous /64 PIO and MTU as seen on xCloud N3."""
+    prefix = ipaddress.IPv6Network(network).network_address.packed
+    ra = struct.pack("!BBHBBHII", 134, 0, 0, 64, 0, 64800, 0, 0)
+    pio = struct.pack("!BBBBIII16s", 3, 4, 64, 0xc0, 0xffffffff, 0xffffffff, 0, prefix)
+    mtu = struct.pack("!BBHI", 5, 1, 0, 1400)
+    ip = v6_packet("fe80::1", destination, 58, ra + pio + mtu, hop_limit)
+    # Use different flow labels to identify each negative packet in the DRB oracle.
+    return struct.pack("!I", (6 << 28) | flow_label) + ip[4:]
+
+
 def verify_ipv6_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, relay, sock):
     def release():
         peer.stdin.write(b"r")
@@ -335,7 +348,41 @@ def verify_ipv6_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, r
     sibling = mapped_tunnel(sock, peer, peer_log, 2, 1)
     local, assigned, remote = "fe80::1234", "2001:db8:400:1::1234", "2001:db8:400:1::9"
     network = "2001:db8:400:1::/64"
-    first_tun = first.discover(local, assigned, network, output / "initial-ipv6-tun.json", negative=True)
+    require(first.qfi == sibling.qfi and first.dl != sibling.dl, "RA fixture did not establish two independent tunnels with the same QFI")
+    missing_container = Tunnel(sock, first.peer, first.ul, first.dl)
+    unowned_qfi = Tunnel(sock, first.peer, first.ul, first.dl, 63)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as wrong_socket:
+        wrong_socket.bind(("127.0.0.5", 2152))
+        wrong_peer = Tunnel(wrong_socket, first.peer, first.ul, first.dl, first.qfi)
+        ingress_cases = [
+            ("missing-container", missing_container, None),
+            ("wrong-qfi", unowned_qfi, None),
+            ("unknown-teid", first, 0x7fffffff),
+            ("wrong-upf-peer", wrong_peer, None),
+            ("same-qfi-wrong-family", sibling, None),
+        ]
+        rejected_ra = []
+
+        def check_ingress():
+            for label, (name, tunnel, teid) in enumerate(ingress_cases, start=2):
+                ip = captured_ra_shape(local, network, flow_label=label)
+                rejected_ra.append(ip)
+                tunnel.send(ip, teid, evidence=False)
+                if name == "missing-container":
+                    wait_for(gnb, output / "gnb.log", "refused N3 peer or PDU Session Container", 4)
+                if name == "wrong-qfi":
+                    wait_for(gnb, output / "gnb.log", "refused inconsistent N3 QFI", 4)
+                tun_for(assigned, present=False)
+            first.send(captured_ra_shape(local, network, flow_label=7, hop_limit=64), evidence=False)
+            time.sleep(.15)
+            tun_for(assigned, present=False)
+
+        first_tun = first.discover(local, assigned, network, output / "initial-ipv6-tun.json",
+                                   before_advertisement=check_ingress, packet=captured_ra_shape(local, network))
+    first.send(captured_ra_shape(local, "2001:db8:400:9::/64", flow_label=8), evidence=False)
+    time.sleep(.15)
+    tun_for("2001:db8:400:9::1234", present=False)
+    require(tun_for(assigned) == first_tun, "conflicting RA displaced the session prefix")
     flows = [(assigned, remote, "initial-ipv6")]
     if scenario == "ipv4v6":
         require(tun_for("10.70.1.2") == first_tun, "IPv4v6 did not share a single TUN")
@@ -360,7 +407,15 @@ def verify_ipv6_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, r
     sibling.probe(sibling_name, "10.70.2.2", "10.70.2.9", "sibling-after-release")
     establish_session(build, runtime, "alpha", scenario)
     second = mapped_tunnel(sock, peer, peer_log, 1, 2)
-    second_tun = second.discover(local, assigned, network, output / "recreated-ipv6-tun.json")
+    stale_ra = captured_ra_shape(local, network, flow_label=9)
+
+    def check_retired_tunnel():
+        first.send(stale_ra, evidence=False)
+        rejected_ra.append(stale_ra)
+        tun_for(assigned, present=False)
+
+    second_tun = second.discover(local, assigned, network, output / "recreated-ipv6-tun.json",
+                                 before_advertisement=check_retired_tunnel, packet=captured_ra_shape(local, network))
     second.probe(second_tun, assigned, remote, "recreated-ipv6", old_teid=first.dl)
     if scenario == "ipv4v6":
         require(tun_for("10.70.1.2") == second_tun, "recreated IPv4v6 did not share a single TUN")
@@ -387,6 +442,11 @@ def verify_ipv6_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, r
     relay.verify_success(reference)
     decoded = relay.data.decode_packets(reference)
     require(all(item not in decoded.values() for item in rejected), "wrong-family N3 payload reached a DRB")
+    require(all(ip not in rejected_ra for _, ip in decoded.values()), "rejected N3 RA reached a protected DRB")
+    for ra in (captured_ra_shape(local, network, flow_label=7, hop_limit=64),
+               captured_ra_shape(local, "2001:db8:400:9::/64", flow_label=8)):
+        require((first.qfi, ra) in decoded.values(), "UE-local RA rejection was not exercised over the protected DRB")
+    require(relay.data.probes_sent and relay.data.replayed, "the RS did not exercise stale bearer generation fencing")
     for item in record_wire(output, first, sibling, second, pending):
         direction, qfi, packet = item["direction"], item["qfi"], bytes.fromhex(item["ip"])
         matching = [key for key, value in decoded.items() if key[0] == direction and value == (qfi, packet)]
@@ -429,7 +489,16 @@ def verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, re
     t1 = tun_for("10.70.1.2")
     t2 = tun_for("10.70.2.2")
     if dual:
-        require(t1 == default.discover(local_v6, ue_v6, "2001:db8:400:1::/64", output / "qos-ipv6-tun.json"),
+        network = "2001:db8:400:1::/64"
+        before_mapping = captured_ra_shape(local_v6, network, flow_label=11)
+
+        def unowned_additional_ra():
+            additional.send(before_mapping, evidence=False)
+            wait_for(gnb, output / "gnb.log", "refused inconsistent N3 QFI", 4)
+            tun_for(ue_v6, present=False)
+
+        require(t1 == default.discover(local_v6, ue_v6, network, output / "qos-ipv6-tun.json",
+                                       before_advertisement=unowned_additional_ra, packet=captured_ra_shape(local_v6, network)),
                 "IPv4v6 addresses do not share the modified session TUN")
     original = socket.if_nametoindex(t1)
 
@@ -445,6 +514,8 @@ def verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, re
     for op in "xugp":
         operation(op, accepted=False)
     operation("a")
+    if dual:
+        additional.send(captured_ra_shape(local_v6, network, flow_label=12))
     probe(additional, 9, "added")
     probe(default, 10, "fallback")
     if scenario in RATE_SCENARIOS:
@@ -483,6 +554,9 @@ def verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, re
     probe(additional, 10, "new-filter")
     sibling.probe(t2, "10.70.2.2", "10.70.2.9", "sibling-shared-qfi")
     operation("d")
+    if dual:
+        after_removal = captured_ra_shape(local_v6, network, flow_label=13)
+        additional.send(after_removal, evidence=False)
     probe(default, 10, "retired", wrong=additional)
     if scenario in ("qos-wrong-transaction", "qos-release-pending"):
         (runtime / "qos-transaction.pending").touch(exist_ok=False)
@@ -530,6 +604,9 @@ def verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, re
     decoded = relay.data.decode_packets(reference)
     by_payload = {(direction, qfi, packet): (drb, count)
                   for (direction, drb, count), (qfi, packet) in decoded.items()}
+    if dual:
+        require(all(packet not in (before_mapping, after_removal) for _, _, packet in by_payload),
+                "RA for an unowned additional QFI reached a DRB")
     tunnels = [default, additional, sibling]
     if replacement:
         tunnels.append(replacement)

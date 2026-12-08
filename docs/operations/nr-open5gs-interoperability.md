@@ -130,9 +130,23 @@ The CLI queues establishment to the NAS owner so RRC can answer the
 unmodified UAC check.
 The protected IPv4 candidate uses one default QFI per session. Live multi-QFI,
 mobility and reestablishment have separate prerequisites. For the tested
-IPv6 and IPv4v6 DNN the UPF returned an IPv6 RA without a PDU Session
-Container/QFI on N3. Profile 2 rejected it, leaving the UE IPv6 prefix
-unconfigured.
+IPv6 and IPv4v6 DNN, the received N4 Create PDR for CP-function to Access
+shared the normal downlink FAR but omitted the default QER ID. The
+matching ordinary downlink PDR carried that QER, which held the negotiated
+QFI. The SMF RA entered the UPF on the CP forwarding TEID and left on the
+matching N3 downlink TEID without a PDU Session Container. Profile 2
+rejected it, leaving the IPv6 prefix unconfigured. The IPv4 leg of the
+same IPv4v6 session still passed.
+
+The deployed SMF source disables the CP2UP association in
+`smf_sess_create_cp_up_data_forwarding`. Open5GS
+[restores the RA QER association](https://github.com/open5gs/open5gs/commit/c1b87399df11016b2dc23f8a397bf3d74149b008)
+by using the default flow's QER for downlink marking and retaining the
+existing RS matching. The backport and any shared SMF activation require
+separate authorization. The isolated profiles exercise unicast RA with
+an autonomous /64 and explicit QFI, then verify absent or wrong QFI,
+wrong TEID or peer, wrong family, retired state, and UE validation of
+Hop Limit and the learned prefix.
 
 The procedure anchors are [TS 23.502 V18.11.0](https://www.etsi.org/deliver/etsi_ts/123500_123599/123502/18.11.00_60/ts_123502v181100p.pdf)
 §§4.2.2.2.2, 4.3.2.2.1 and 4.3.4.2, and [TS 29.244 V18.9.0](https://www.etsi.org/deliver/etsi_ts/129200_129299/129244/18.09.00_60/ts_129244v180900p.pdf)
