@@ -16,7 +16,7 @@ identifiers:
 | Priority | Gap | Classification | Cause / Ownership |
 |---|---|---|---|
 | **P1** | NR RLC, NR PDCP and NR AS security foundations are `DETERMINISTICALLY_VERIFIED`. SRB integration, initial RRC AS activation and the full bearer-aware single-default-flow DRB are `MULTIPROCESS_VERIFIED`. Bounded same-DRB QoS modification is multiprocess verified. Cross-DRB migration and mobility remain open | Bounded profile | UniRANSim NR |
-| **P1** | LTE IPv6 and IPv4v6 are verified on the deployed EPC. NR IPv6 and IPv4v6 are multiprocess verified and blocked on deployed-core N3 RA compatibility. IPv6 mobility and IPv6 outer transport remain open | Bounded implementation | UniRANSim LTE + NR |
+| **P1** | LTE IPv6 and IPv4v6 are verified on the deployed EPC. NR IPv6 and IPv4v6 are verified 3/3 on the deployed 5GC after an authorized SMF CP2UP QER correction. IPv6 mobility and IPv6 outer transport remain open | Bounded implementation | UniRANSim LTE + NR |
 | **P1** | LTE bearer modification uses production NAS and S1AP dispatch. Private IPv4/IPv4v6 modification is multiprocess verified. Live modification, S1 handover and AS Security Mode remain open | Incomplete procedure / runtime gap | UniRANSim LTE / Missing auth |
 | **P1** | NR NGAP supports bounded Resource Modify. N2 handover, Path Switch and advanced DRB reconfiguration remain open | Incomplete protocol procedure | UniRANSim NR |
 | **P1** | Real full bearer-aware single-session and same-DNN dual-session IPv4 are verified with required UP policy. Broader core policy and distinct-DNN coverage remain open. | Bounded interoperability | UniRANSim NR / External core |

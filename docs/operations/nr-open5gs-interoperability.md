@@ -145,13 +145,17 @@ matching N3 downlink TEID without a PDU Session Container. Profile 2
 rejected it, leaving the IPv6 prefix unconfigured. The IPv4 leg of the
 same IPv4v6 session still passed.
 
-The deployed SMF source disables the CP2UP association in
+The deployed SMF source disabled the CP2UP association in
 `smf_sess_create_cp_up_data_forwarding`. Open5GS
 [restores the RA QER association](https://github.com/open5gs/open5gs/commit/c1b87399df11016b2dc23f8a397bf3d74149b008)
 by using the default flow's QER for downlink marking and retaining the
-existing RS matching. The backport and any shared SMF activation require
-separate authorization. The isolated profiles exercise unicast RA with
-an autonomous /64 and explicit QFI, then verify absent or wrong QFI,
+existing RS matching. That minimal correction was deployed to the shared SMF
+with explicit owner authorization through the original screen process manager
+and configuration; the SMF image changed from `fad69d…` to `04241e…` with 0.4 s
+of downtime. After the change, real NR IPv6 and IPv4v6 both passed 3/3 with the
+SMF RA carrying the current-session QFI on N3, SLAAC over the autonomous /64
+and exact bidirectional UDP/TCP. The isolated profiles still exercise unicast
+RA with an autonomous /64 and explicit QFI, then verify absent or wrong QFI,
 wrong TEID or peer, wrong family, retired state, and UE validation of
 Hop Limit and the learned prefix.
 

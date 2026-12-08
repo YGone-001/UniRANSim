@@ -19,7 +19,7 @@ core image hashes, endpoint inventory and subscriber-scoped evidence.
 | LTE simulated Uu, IPv4, `cmnet` | EPS-AKA, NAS security, default DRB, exact UDP and TCP application probes over a real UE TUN, S1-U and SGi, protected Detach and resource cleanup. |
 | LTE simulated Uu, IPv6 and IPv4v6, `ims` | Actual EPS PDN negotiation, in-band RS/RA, SLAAC and bidirectional UDP and TCP through the appropriate inner family. IPv4v6 used both addresses on one active PDN and TUN. The IPv6 prefix is routed within the lab. |
 | NR Profile 2, IPv4, `cmnet` | Real 5G-AKA and protected RRC, required/performed user-plane integrity and confidentiality, exact TUN/N3/N6 probes, correlated PFCP, release and deregistration. Same-DNN sessions used independent PSIs, DRBs, TUNs and TEIDs. The sibling continued forwarding through release and recreation. |
-| NR Profile 2, IPv6 and IPv4v6, `ims` | NAS and protected DRB setup succeeded. The SMF omitted the default QER ID from the N4 CP-to-Access PDR. The deployed UPF then returned the IPv6 RA on N3 without a PDU Session Container/QFI. The gNB rejected it at the Profile 2 receive gate and the UE acquired no SLAAC prefix. IPv4 traffic passed within the same IPv4v6 PDU session. Both full data profiles remain blocked by the current core combination. |
+| NR Profile 2, IPv6 and IPv4v6, `ims` | After the authorized SMF correction below, three fresh IPv6 and three fresh IPv4v6 runs passed. Each established real NG Setup, 5G-AKA, NEA2/NIA2 RRC AS security, required/performed UP protection, a negotiated `ims` session and NAS IID. The N4 CP-to-Access PDR now carries the default QER, so the SMF RA on N3 carries a DL PDU Session Container with the current-session QFI. The UE installed the autonomous /64 (`2001:db8:cafe:N::/64`), and exact bidirectional UDP and TCP matched at TUN, N3 and N6. Each ran a protected DRB12/AM12, released with nonzero PTI and deregistered with full cleanup. IPv4v6 used one PSI, DRB and TUN with both families on one session. |
 | LTE dedicated bearer, NR additional QFI and live dynamic QoS | The tested `cmnet` profile had no dedicated PCC rule. The `ims` profile had GBR templates, and ordinary attachment produced a default bearer only. Live bearer changes need an applicable authorized core policy trigger. The isolated suites exercise supported E-RAB and same-DRB QoS flow modifications. |
 | Rate control and charging | An approved temporary IPv4 profile applied 256 kbit/s UE-AMBR and 128 kbit/s APN/Session-AMBR. Three fresh LTE runs verified UE uplink APN-AMBR rejection. Three fresh NR runs verified gNB Session-AMBR rejection in both directions, with N4 QER correlation. A matched isolated workload reproduced delivery. LTE downlink delivered the full test offer. The LTE Gy grant and termination usage matched the admitted inner IP bytes. Original subscriber rates were read back and verified on fresh sessions. Active policy changes and UPF enforcement have separate gates. |
 
@@ -30,6 +30,36 @@ N4 trace exposed the configured QER MBR. Record
 which revision and process image each future live test used. The
 [NR-specific record](nr-open5gs-interoperability.md) preserves the older
 qualification and its boundaries.
+
+## Authorized SMF CP2UP RA correction
+
+The NR IPv6 block was localized to the deployed SMF: the CP2UP PDR shared the
+downlink FAR but lacked the default QER, so the UPF emitted the RA without a
+PDU Session Container. An owner-authorized, minimal correction associates the
+CP2UP PDR with the default flow's QER when both QER and QFI are present, exactly
+as upstream Open5GS `c1b87399`. The correction was built from the deployed
+source committed out of tree, verified by source hash, ELF dependencies and a
+runtime start, then deployed by replacing only the shared SMF image through its
+original screen process manager with the original configuration, working
+directory and arguments. The maintenance was 1.3 s with 0.4 s of SMF downtime.
+The image (`04241e…`) remained active after the accepted closure; rollback is the
+byte-identical previous image (`fad69d…`) restored through the same workflow.
+UP2CP RS matching, ordinary downlink forwarding, EPC RA forwarding without a 5GS
+QFI, the required/required security indication and the PCRF/PCF/charging paths
+were preserved. See
+`reports/evidence/dual-rat-real-core-qualification/closure-20261208-deployment/`.
+
+## Test AF capability and remaining dynamic QoS gates
+
+`tools/test_af/` provides a reusable, test-owned AF for LTE Rx (Diameter) and NR
+N5 (`Npcf_PolicyAuthorization`) with deterministic loopback tests. It is never
+linked into production binaries; an isolation test enforces that. Real-core AF
+use — a new PCRF Diameter peer, PCF AF permissions/BSF binding and any shared
+`cmnet` policy mutation — is not in the standing authorization. It is scoped in
+`reports/dual-rat-real-core-additional-policy-authorization.md`. The deployed PCF
+also ignores `qos_profiles` placed at the YAML root (the parser reads it under
+`pcf:`), so a `qosReference` mapping is not effective until that is corrected;
+this is a source-confirmed configuration defect, not a simulator issue.
 
 ## Scope and readiness
 

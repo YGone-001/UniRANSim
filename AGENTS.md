@@ -1787,3 +1787,22 @@ sets one. Current values:
   report records PASS/PARTIAL/FAILED, and the flag follows it. It is not a
   1 Gbps claim and does not apply to a changed production tree without
   revalidation.
+
+## Test AF and shared-core corrections
+
+- `tools/test_af/` is a test-owned AF for LTE Rx (Diameter) and NR N5
+  (`Npcf_PolicyAuthorization`). It must never be linked into `lte-enb`, `lte-ue`,
+  `nr-gnb`, `nr-ue` or `nr-cli`; `tools/tests/test_test_af.py` fails if any
+  `src/` file or CMake target references it. Run
+  `python3 -m unittest tools.tests.test_test_af -v`.
+- Real-core AF operations — a new PCRF Diameter peer, PCF AF permission or BSF
+  binding, or a shared `cmnet` policy mutation — stay behind
+  `reports/dual-rat-real-core-additional-policy-authorization.md`. The deployed
+  PCF parses `qos_profiles` only under the `pcf:` mapping; a YAML root-level list
+  is ignored, so a `qosReference` mapping is ineffective until corrected.
+- A shared NF image change needs explicit owner authorization, a byte-identical
+  backup with original owner/mode, atomic replacement, the original process
+  manager, working directory, arguments and configuration, readiness on SBI,
+  NRF and both PFCP peers, and a prepared same-workflow rollback. The authorized
+  SMF CP2UP QER correction (`fad69d…` to `04241e…`) is the worked example; the
+  corrected image stays active after acceptance.
