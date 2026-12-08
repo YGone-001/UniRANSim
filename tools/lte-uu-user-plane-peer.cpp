@@ -524,7 +524,7 @@ int main(int argc, char **argv)
         };
 
         const auto bearerSteps = options.rates ?
-            std::vector<std::string>{"setup", "gbr", "apn-low", "apn-high", "mbr-up", "mbr-down", "release"} :
+            std::vector<std::string>{"setup", "gbr", "apn-low", "apn-invalid", "apn-high", "mbr-up", "mbr-down", "release"} :
             std::vector<std::string>{"setup", "replace", "invalid", "add", "delete", "transport", "release"};
         uint8_t dedicatedEbi = 6;
         uint32_t dedicatedSgwTeid = 0x51000006;
@@ -588,6 +588,14 @@ int main(int argc, char **argv)
                     ErabReleaseCommand command{MME_UE_ID, enbUeS1apId, {dedicatedEbi}, "nas", 0, true,
                                                protect({header, 0, 0xCD, 0x24})};
                     sendS1(EncodeErabReleaseCommand(command));
+                }
+                else if (step == "apn-invalid")
+                {
+                    const uint8_t header = (options.ebi << 4U) | 0x02;
+                    expectedBearerNas = {header, 0, 0xCB};
+                    sendS1(EncodeErabModifyRequest({MME_UE_ID, enbUeS1apId, {},
+                        {{options.ebi, {options.qci, 15, false, false, {}},
+                          protect({header, 0, 0xC9, 0x5E, 2, 0, 64}), {}}}}));
                 }
                 else if (step == "apn-low" || step == "apn-high")
                 {
@@ -780,7 +788,8 @@ int main(int argc, char **argv)
                     std::equal(expectedBearerNas.begin(), expectedBearerNas.end(), plain->begin()))
                 {
                     const bool rejection = expectedBearerNas.back() == 0xCB;
-                    if (plain->size() != (rejection ? 4U : 3U) || (rejection && plain->back() != 42))
+                    const uint8_t cause = bearerSteps[bearerStep] == "apn-invalid" ? 37 : 42;
+                    if (plain->size() != (rejection ? 4U : 3U) || (rejection && plain->back() != cause))
                         return fail("EPS bearer modification returned an invalid protected NAS reply extent");
                     bearerNas = true;
                     return;
@@ -883,7 +892,7 @@ int main(int argc, char **argv)
                     expected = EncodeErabReleaseResponse(MME_UE_ID, enbUeS1apId, {dedicatedEbi});
                 else if (step != "setup" && step != "gbr" && step != "release")
                 {
-                    const auto ebi = step == "apn-low" || step == "apn-high" ? options.ebi : dedicatedEbi;
+                    const auto ebi = step.rfind("apn-", 0) == 0 ? options.ebi : dedicatedEbi;
                     expected = EncodeErabModifyResponse(MME_UE_ID, enbUeS1apId, {ebi}, {});
                 }
                 if (!expected.empty())

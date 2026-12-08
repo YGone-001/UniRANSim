@@ -775,8 +775,10 @@ lifecycle:
         InitialContextSetupRequest request{};
         request.mmeUeS1apId = MmeUeS1apId;
         request.enbUeS1apId = m_enbUeS1apId;
-        request.ueAmbrUl = 1000;
-        request.ueAmbrDl = 2000;
+        // These probes verify bearer mobility with both tunnels active.
+        // Keep aggregate capacity above the bounded diagnostic packet burst.
+        request.ueAmbrUl = 1000000;
+        request.ueAmbrDl = 2000000;
         request.erabs = {ErabItem(DefaultEbi, DefaultQci, SgwDefaultTeid)};
         const auto pdu = EncodeInitialContextSetupRequest(request);
         m_source->handleS1ap(pdu.data(), pdu.size(), 1);

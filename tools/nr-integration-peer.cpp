@@ -63,7 +63,7 @@ bool ipFixture()
 
 static qos::RatePair fixtureUeRate()
 {
-    return rateFixture() ? qos::RatePair{256000, 256000} :
+    return rateFixture() ? qos::RatePair{192000, 192000} :
            ipFixture() ? qos::RatePair{65536, 65536} : qos::RatePair{4096, 960};
 }
 

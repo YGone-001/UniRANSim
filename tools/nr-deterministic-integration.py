@@ -457,8 +457,14 @@ def verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, re
         verify_rate_window(control, [0, 1], 64000, limited=False)
         verify_rate_window(control, [2], 256000, limited=False)
         operation("I", accepted=False)
-        session = rate_window("nr-session", alpha, rounds=65, interval=.025)
+        session = rate_window("nr-session", alpha + [sibling_flow], rounds=65, interval=.025)
         verify_rate_window(session, [0, 1], 64000, initial_bytes=8999, limited=True)
+        verify_rate_window(session, [2], 192000, limited=False)
+        elapsed = session["finish_ns"] - session["start_ns"]
+        ue_envelope = 24000 + elapsed * 192000 // 8_000_000_000
+        for direction in ("ul", "dl"):
+            total = sum(flow[f"offered_{direction}"] for flow in session["flows"])
+            require(total > ue_envelope, "the combined offer would not exhaust a sequentially charged UE bucket")
         operation("S")
         operation("L")
         operation("L")
@@ -585,6 +591,9 @@ def verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, re
                 matches = re.findall(rf"NR AMBR owner={owner} ue=1 psi={psi} direction={direction} rate=64000 "
                                      r"burst=8999 generation=([0-9]+).*?rate-rejected=([0-9]+)/([0-9]+)", log)
                 require(any(int(rejected) for _, _, rejected in matches), f"{owner} {direction} recorded no rate rejection")
+                if owner == "ue":
+                    require({generation for generation, _, _ in matches} == {"2"},
+                            "the duplicate UE-AMBR update changed its policy generation")
     peer.stdin.write(b"q")
     peer.stdin.close()
     require(peer.wait(timeout=6) == 0, "QoS fixture peer cleanup failed")

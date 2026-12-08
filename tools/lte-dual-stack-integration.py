@@ -305,6 +305,7 @@ def run_rates(commands, enb, logs, mme, scenario, device, default, output, captu
     verify_rate_window(aggregate, [0, 1], 128000, limited=True)
 
     step("apn-low")
+    step("apn-invalid")
     apn = run("lte-apn", non_gbr_flows, peer_dl=([0, 1], 64000))
     verify_rate_window(apn, [0, 1], 64000, limited=True)
     require(sum(flow.get("peer_rejected_dl", 0) for flow in apn["flows"]) > 0,

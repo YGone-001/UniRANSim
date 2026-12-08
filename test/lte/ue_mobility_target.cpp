@@ -1074,8 +1074,10 @@ class Lab
         s1ap::InitialContextSetupRequest request{};
         request.mmeUeS1apId = mmeUeS1apId;
         request.enbUeS1apId = entry->enbUeS1apId;
-        request.ueAmbrUl = 1000;
-        request.ueAmbrDl = 2000;
+        // These probes verify bearer mobility with both tunnels active.
+        // Keep aggregate capacity above the bounded diagnostic packet burst.
+        request.ueAmbrUl = 1000000;
+        request.ueAmbrDl = 2000000;
         request.erabs = erabs;
         const auto pdu = s1ap::EncodeInitialContextSetupRequest(request);
         m_target->handleS1ap(pdu.data(), pdu.size(), 1);

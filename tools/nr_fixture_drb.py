@@ -207,12 +207,14 @@ class DataOracle:
             raise RuntimeError("incomplete application delivery evidence")
         used = collections.defaultdict(set)
         rejected = set()
+        over_limit = 0
         pressured = []
         for (direction, drb, sn), (qfi, ip) in packets.items():
             payload = expected.pop((direction, qfi, ip), None)
             if payload is None:
                 # The UE uplink includes the deliberately over-limit UDP probe.
-                if direction == 0 and len(ip) == 160 and ip[28:] == b"u" * 132:
+                if direction == 0 and drb == 1 and len(ip) == 512 and ip[28:] == b"u" * 484:
+                    over_limit += 1
                     continue
                 if self.pressure and direction == 0 and drb == 1 and ip[28:] == b"p" * 1372:
                     pressured.append(sn)
@@ -224,7 +226,7 @@ class DataOracle:
                 raise RuntimeError("protected air-interface packet has no exact TUN/N3 counterpart")
             used[qfi].add(drb)
             self.record("verified-drb-tun-n3", direction, drb, sn, qfi, payload)
-        if (expected or len(used) != 2 or sorted(map(len, used.values())) != [1, 2] or
+        if (expected or over_limit != 1 or len(used) != 2 or sorted(map(len, used.values())) != [1, 2] or
                 len(set().union(*used.values())) != 3 or len({v[2] for v in self.bindings.values()}) != 3 or
                 any((direction, drb, 0) not in packets for direction in (0, 1) for drb in self.bindings) or
                 (self.tamper and len(rejected) != 2) or
