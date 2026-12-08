@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,11 @@ import threading
 import time
 
 from dual_stack_fixture import Tunnel, rate_window, record_wire, require, tun_for, udp_packet, verify_rate_window
+
+
+# Linux SO_TIMESTAMPNS_NEW sends two signed 64-bit fields on all architectures.
+SO_TIMESTAMPNS_NEW = 64
+TIMESPEC = struct.Struct("=qq")
 
 
 def wait_marker(proc, path, expected, timeout=8):
@@ -45,10 +51,12 @@ def capture_drb(output, rates=False):
 
     def receive(sock):
         try:
-            while not stop_capture.is_set():
+            while True:
                 try:
-                    packet, address = sock.recvfrom(4096)
+                    packet, control, flags, address = sock.recvmsg(4096, socket.CMSG_SPACE(TIMESPEC.size))
                 except TimeoutError:
+                    if stop_capture.is_set():
+                        return
                     continue
                 if address[2] == socket.PACKET_OUTGOING or len(packet) < 46 or packet[9] != 17:
                     continue
@@ -66,8 +74,13 @@ def capture_drb(output, rates=False):
                     continue  # STATUS or a segmented/concatenated AMD PDU
                 pdcp = int.from_bytes(amd[2:4], "big")
                 require(pdcp & 0xf000 == 0x8000, "unexpected LTE DRB12 PDCP header")
+                require(not flags & (socket.MSG_TRUNC | socket.MSG_CTRUNC), "truncated LTE Uu capture")
+                timestamps = [data for level, kind, data in control
+                              if level == socket.SOL_SOCKET and kind == SO_TIMESTAMPNS_NEW]
+                require(len(timestamps) == 1, "missing LTE Uu kernel receive timestamp")
+                seconds, nanoseconds = TIMESPEC.unpack(timestamps[0])
                 events.append({
-                    "timestamp_ns": time.monotonic_ns(), "direction": frame[8], "drb": frame[13],
+                    "timestamp_ns": seconds * 1_000_000_000 + nanoseconds, "direction": frame[8], "drb": frame[13],
                     "am_sn": int.from_bytes(amd[:2], "big") & 1023, "pdcp_sn": pdcp & 4095, "wire": frame.hex(),
                 })
                 require(len(events) < (2600 if rates else 512), "LTE modification exceeded its bounded DRB capture")
@@ -75,6 +88,7 @@ def capture_drb(output, rates=False):
             failure.append(error)
 
     with socket.socket(socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(0x0800)) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, SO_TIMESTAMPNS_NEW, 1)
         sock.bind(("lo", 0x0800))
         sock.settimeout(.05)
         worker = threading.Thread(target=receive, args=(sock,))
@@ -84,6 +98,7 @@ def capture_drb(output, rates=False):
         finally:
             stop_capture.set()
             worker.join(timeout=2)
+            require(not worker.is_alive(), "LTE Uu capture did not drain")
             (output / "dedicated-uu-wire.json").write_text(json.dumps(events, indent=2) + "\n")
             if failure:
                 raise failure[0]
@@ -164,9 +179,9 @@ lifecycle: {{scenario: detach, triggerAfterMs: {23000 if rates else 15000 if mod
         else:
             device = tunnel.discover(local, assigned, "2001:db8:400:1::/64", output / "ipv6-tun.json", negative=True)
         if rates:
-            run_rates(commands, enb, logs, mme, scenario, device, tunnel, output, capture)
+            sequence_windows = run_rates(commands, enb, logs, mme, scenario, device, tunnel, output)
         elif modify:
-            run_modification(owned, commands, enb, logs, mme, scenario, device, tunnel, output, capture)
+            sequence_windows = run_modification(owned, commands, enb, logs, mme, scenario, device, tunnel, output)
         else:
             flows = [(assigned, "2001:db8:400:1::9", "production-lte-ipv6")]
             if scenario == "ipv4v6":
@@ -203,16 +218,18 @@ lifecycle: {{scenario: detach, triggerAfterMs: {23000 if rates else 15000 if mod
                     data = logs[log].read_text(errors="replace")
                     rejected = re.findall(rf"LTE rate owner={owner} [^\n]* {direction} [^\n]*rate-rejected=[0-9]+/([0-9]+)", data)
                     require(any(map(int, rejected)), f"{owner} {direction} had no rate rejection in the production log")
+    if modify:
+        verify_sequence_continuity(capture, sequence_windows, 7 if rates else 6)
     sentinel = ("UNIRANSIM-LTE-RATE-COMPLETE" if rates else
                 "UNIRANSIM-LTE-MODIFICATION-COMPLETE" if modify else "UNIRANSIM-LTE-DUAL-STACK-COMPLETE")
     print(f"{sentinel} {scenario}", flush=True)
 
 
-def run_modification(owned, commands, enb, logs, mme, scenario, device, default, output, capture):
+def run_modification(owned, commands, enb, logs, mme, scenario, device, default, output):
     windows = {}
 
     def step(name):
-        windows[name] = time.monotonic_ns()
+        windows[name] = time.time_ns()
         (commands / (name + ".request")).touch(exist_ok=False)
         status = commands / (name + ".complete")
         wait_marker(mme, status, "last_nas_ul_count=", 3)
@@ -257,22 +274,15 @@ def run_modification(owned, commands, enb, logs, mme, scenario, device, default,
     record_wire(output, default, dedicated, moved)
     groups = [("setup", "replace"), ("replace", "invalid"), ("invalid", "add"),
               ("add", "delete"), ("transport", "release")]
-    for direction in (0, 1):
-        positions = [[event for event in capture
-                      if event["direction"] == direction and
-                      windows[first] <= event["timestamp_ns"] < windows[last]] for first, last in groups]
-        require(all(positions) and all(
-            max(event["pdcp_sn"] for event in a) < min(event["pdcp_sn"] for event in b) and
-            max(event["am_sn"] for event in a) < min(event["am_sn"] for event in b)
-            for a, b in zip(positions, positions[1:])), "LTE dedicated bearer PDCP/RLC sequence reset during modification")
+    return [(windows[first], windows[last]) for first, last in groups]
 
 
-def run_rates(commands, enb, logs, mme, scenario, device, default, output, capture):
+def run_rates(commands, enb, logs, mme, scenario, device, default, output):
     original = socket.if_nametoindex(device)
     epochs = {}
 
     def step(name):
-        epochs[name] = time.monotonic_ns()
+        epochs[name] = time.time_ns()
         (commands / (name + ".request")).touch(exist_ok=False)
         status = commands / (name + ".complete")
         wait_marker(mme, status, "last_nas_ul_count=", 3)
@@ -327,15 +337,20 @@ def run_rates(commands, enb, logs, mme, scenario, device, default, output, captu
     verify_rate_window(reduced, [1], 256000, limited=False)
 
     step("release")
+    (output / "rate-windows.json").write_text(json.dumps(windows, indent=2) + "\n")
+    return [(epochs[first], epochs[last])
+            for first, last in (("apn-high", "mbr-up"), ("mbr-up", "mbr-down"), ("mbr-down", "release"))]
+
+
+def verify_sequence_continuity(capture, windows, drb):
     for direction in (0, 1):
-        groups = [[event for event in capture if event["drb"] == 7 and event["direction"] == direction and
-                   epochs[first] <= event["timestamp_ns"] < epochs[last]]
-                  for first, last in (("apn-high", "mbr-up"), ("mbr-up", "mbr-down"), ("mbr-down", "release"))]
-        require(all(groups) and all(
+        events = [event for event in capture if event["drb"] == drb and event["direction"] == direction]
+        groups = [[event for event in events if first <= event["timestamp_ns"] < last] for first, last in windows]
+        require(all(groups), f"missing LTE Uu data in DRB {drb} direction {direction} during modification")
+        require(all(
             max(a["pdcp_sn"] for a in earlier) < min(b["pdcp_sn"] for b in later) and
             max(a["am_sn"] for a in earlier) < min(b["am_sn"] for b in later) for earlier, later in zip(groups, groups[1:])),
-            "MBR-only update reset LTE PDCP/RLC state")
-    (output / "rate-windows.json").write_text(json.dumps(windows, indent=2) + "\n")
+            f"LTE PDCP/RLC sequences overlapped across modification of DRB {drb} direction {direction}")
 
 
 def main():
