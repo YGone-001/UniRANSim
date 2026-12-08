@@ -78,6 +78,11 @@ class NgapTask : public NtsTask
         uint8_t confirmedQfi{};
         std::optional<QosFlowAttributes> attributes;
     };
+    struct DeferredRelease
+    {
+        std::set<int> sessions;
+        OctetString nas;
+    };
     struct PendingData
     {
         uint64_t token{};
@@ -89,6 +94,7 @@ class NgapTask : public NtsTask
         std::optional<FlowModification> modification{};
         int ratePsi{};
         OctetString rateNas;
+        std::optional<DeferredRelease> releaseAfterRate;
     };
     std::unordered_map<int, PendingData> m_pendingData;
     uint64_t m_nextDataToken{};
@@ -170,6 +176,7 @@ class NgapTask : public NtsTask
     void completeData(const NmGnbRrcToNgap &result);
     void completeDataTransport(const NmGnbGtpToNgap &result);
     void sendDataSetup(NgapUeContext *ue, PendingData &pending, bool accepted);
+    void startSessionRelease(NgapUeContext &ue, std::set<int> sessions, OctetString nas);
     void releaseSessions(NgapUeContext *ue, const std::set<int> &psIds, bool transportReleased = false);
     void sendSessionSetupResponse(int id, const std::vector<ASN_NGAP_PDUSessionResourceSetupItemSURes *> &success,
                                   const std::vector<ASN_NGAP_PDUSessionResourceFailedToSetupItemSURes *> &failed);

@@ -502,7 +502,7 @@ def verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, re
             relay.socket.sendto(relay.qos_stale_frame, (default.peer[0], 4997))
             old_flow = Tunnel(sock, replacement.peer, replacement.ul, replacement.dl, 18)
             replacement.probe(replacement_tun, "10.70.1.2", "10.70.1.9", "replacement-default", wrong_tunnel=old_flow)
-    else:
+    elif scenario not in RATE_SCENARIOS:
         operation("b", accepted=False)
         probe(default, 9, "malformed-refused", wrong=rejected)
     sibling.probe(t2, "10.70.2.2", "10.70.2.9", "sibling-after")
@@ -511,6 +511,8 @@ def verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, re
     peer.stdin.flush()
     if scenario in RATE_SCENARIOS:
         wait_for(peer, peer_log, "NR-RATE-ALPHA-RELEASED", 10)
+        require("NR-RATE-MODIFIED-BEFORE-RELEASE psi=1" in read_log(peer_log),
+                "overlapping rate update did not complete before session release")
         tun_for("10.70.1.2", present=False)
         sibling.probe(t2, "10.70.2.2", "10.70.2.9", "sibling-after-alpha-release", wrong_tunnel=default)
         peer.stdin.write(b"r")

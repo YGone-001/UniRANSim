@@ -537,6 +537,9 @@ void NgapTask::completeDataTransport(const NmGnbGtpToNgap &result)
             deliverDownlinkNas(ue->ctxId, std::move(pending.rateNas));
         sendSessionModifyResponse(ue->ctxId, pending.ratePsi, 0, result.accepted ? std::nullopt :
             std::optional{NgapCause::Protocol_message_not_compatible_with_receiver_state});
+        if (pending.releaseAfterRate)
+            startSessionRelease(*ue, std::move(pending.releaseAfterRate->sessions),
+                                std::move(pending.releaseAfterRate->nas));
         return;
     }
     if (pending.modification)
@@ -645,11 +648,31 @@ void NgapTask::receiveSessionResourceReleaseCommand(int amfId, ASN_NGAP_PDUSessi
     ieReq = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_NAS_PDU);
     if (m_base->config->rlsFullBearer)
     {
-        if (auto prior = m_pendingData.find(ue->ctxId); prior != m_pendingData.end() &&
-            (prior->second.modification || prior->second.ratePsi))
+        if (const auto prior = m_pendingData.find(ue->ctxId); prior != m_pendingData.end() && prior->second.ratePsi)
         {
-            const auto psi = prior->second.ratePsi ? prior->second.ratePsi :
-                prior->second.modification->candidate.map.session;
+            auto &pending = prior->second;
+            if (!psIds.count(pending.ratePsi) || pending.releaseAfterRate)
+            {
+                sendErrorIndication(amfId, NgapCause::RadioNetwork_interaction_with_other_procedure, ue->ctxId);
+                return;
+            }
+            if (!std::includes(ue->pduSessions.begin(), ue->pduSessions.end(), psIds.begin(), psIds.end()))
+            {
+                sendErrorIndication(amfId, NgapCause::Protocol_semantic_error, ue->ctxId);
+                return;
+            }
+            // GTP may already have published the rate. Settle its outcome
+            // before releasing the binding instead of falsely rejecting a
+            // committed update or losing the release while it is pending.
+            pending.releaseAfterRate = DeferredRelease{std::move(psIds),
+                ieReq ? asn::GetOctetString(ieReq->NAS_PDU) : OctetString{}};
+            m_logger->debug("NR staged release behind pending Session-AMBR update UE[%d] PSI[%d]",
+                            ue->ctxId, pending.ratePsi);
+            return;
+        }
+        if (auto prior = m_pendingData.find(ue->ctxId); prior != m_pendingData.end() && prior->second.modification)
+        {
+            const auto psi = prior->second.modification->candidate.map.session;
             if (!psIds.count(psi))
             {
                 sendErrorIndication(amfId, NgapCause::RadioNetwork_interaction_with_other_procedure, ue->ctxId);
@@ -679,24 +702,29 @@ void NgapTask::receiveSessionResourceReleaseCommand(int amfId, ASN_NGAP_PDUSessi
             sendErrorIndication(amfId, NgapCause::Protocol_semantic_error, ue->ctxId);
             return;
         }
-        PendingData pending{};
-        pending.token = ++m_nextDataToken;
-        pending.epoch = ue->radioEpoch;
-        pending.releases = psIds;
-        auto configure = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::CONFIGURE_DRBS);
-        configure->ueId = ue->ctxId;
-        configure->radioEpoch = pending.epoch;
-        configure->transaction = pending.token;
-        configure->dataReleases.assign(psIds.begin(), psIds.end());
-        if (ieReq)
-            configure->dedicatedNas.push_back(asn::GetOctetString(ieReq->NAS_PDU));
-        m_pendingData.emplace(ue->ctxId, std::move(pending));
-        m_base->rrcTask->push(std::move(configure));
+        startSessionRelease(*ue, std::move(psIds), ieReq ? asn::GetOctetString(ieReq->NAS_PDU) : OctetString{});
         return;
     }
     if (ieReq)
         deliverDownlinkNas(ue->ctxId, asn::GetOctetString(ieReq->NAS_PDU));
     releaseSessions(ue, psIds);
+}
+
+void NgapTask::startSessionRelease(NgapUeContext &ue, std::set<int> sessions, OctetString nas)
+{
+    PendingData pending{};
+    pending.token = ++m_nextDataToken;
+    pending.epoch = ue.radioEpoch;
+    pending.releases = std::move(sessions);
+    auto configure = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::CONFIGURE_DRBS);
+    configure->ueId = ue.ctxId;
+    configure->radioEpoch = pending.epoch;
+    configure->transaction = pending.token;
+    configure->dataReleases.assign(pending.releases.begin(), pending.releases.end());
+    if (nas.length())
+        configure->dedicatedNas.push_back(std::move(nas));
+    m_pendingData.emplace(ue.ctxId, std::move(pending));
+    m_base->rrcTask->push(std::move(configure));
 }
 
 void NgapTask::releaseSessions(NgapUeContext *ue, const std::set<int> &psIds, bool transportReleased)

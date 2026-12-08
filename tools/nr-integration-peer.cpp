@@ -348,8 +348,11 @@ void N2::sendSessionModify(int psi, int qfi, bool release, int fiveQi, const Oct
         ASN_NGAP_ProtocolIE_ID_id_PDUSessionResourceModifyListModReq, ASN_NGAP_Criticality_reject, [&](auto &list) {
             auto *item = asn::New<ASN_NGAP_PDUSessionResourceModifyItemModReq>();
             item->pDUSessionID = psi;
-            item->nAS_PDU = asn::NewFor(item->nAS_PDU);
-            asn::SetOctetString(*item->nAS_PDU, nas);
+            if (nas.length())
+            {
+                item->nAS_PDU = asn::NewFor(item->nAS_PDU);
+                asn::SetOctetString(*item->nAS_PDU, nas);
+            }
             asn::SetOctetString(item->pDUSessionResourceModifyRequestTransfer, bytes);
             asn::SequenceAdd(list, item);
         });
@@ -790,13 +793,15 @@ class NasPeer
         }
     }
 
-    void release(int psi, bool full)
+    void release(int psi, bool full, bool rateBeforeRelease = false)
     {
         nas::PduSessionReleaseCommand command;
         command.pduSessionId = psi;
         command.pti = 0;
         command.smCause.value = nas::ESmCause::REGULAR_DEACTIVATION;
         auto protectedCommand = wrapSm(command);
+        if (rateBeforeRelease)
+            n2.sendSessionModify(psi, 0, false, 0, {}, false, 128000);
         if (full)
             n2.sendSessionRelease(psi, protectedCommand);
         else
@@ -804,6 +809,11 @@ class NasPeer
             n2.sendSessionRelease(psi);
             n2.receiveSessionRelease(psi);
             n2.downlink(protectedCommand);
+        }
+        if (rateBeforeRelease)
+        {
+            n2.receiveSessionModify(psi, 0, false);
+            std::cout << "NR-RATE-MODIFIED-BEFORE-RELEASE psi=" << psi << std::endl;
         }
         auto transport = protectedUplink<nas::UlNasTransport>();
         auto response = expectNas<nas::PduSessionReleaseComplete>(transport->payloadContainer.data);
@@ -900,8 +910,9 @@ int main(int argc, char **argv)
                 nas.establish(1, nas.receiveEstablishment(1, "alpha", type), "alpha", address, true, {}, type);
                 nas.establish(2, nas.receiveEstablishment(2, "beta"), "beta", OctetString::FromHex("0a460202"), true);
                 std::string operations = rateFixture() ? "xugpaISLLHTmd" : "xugpamd";
-                operations += std::strcmp(dataScenario, "qos-wrong-transaction") == 0 ? 't' :
-                    std::strcmp(dataScenario, "qos-release-pending") == 0 ? 'c' : 'b';
+                if (!rateFixture())
+                    operations += std::strcmp(dataScenario, "qos-wrong-transaction") == 0 ? 't' :
+                        std::strcmp(dataScenario, "qos-release-pending") == 0 ? 'c' : 'b';
                 for (char op : operations)
                 {
                     require(readable(STDIN_FILENO, 15000) && std::cin.get() == op, "QoS experiment step not requested");
@@ -913,7 +924,7 @@ int main(int argc, char **argv)
                 if (operations.back() == 'c')
                     nas.establish(1, nas.receiveEstablishment(1, "alpha"), "alpha", address, true);
                 require(readable(STDIN_FILENO, 10000) && std::cin.get() == 'r', "QoS experiment did not request release");
-                nas.release(1, true);
+                nas.release(1, true, rateFixture());
                 if (rateFixture())
                 {
                     std::cout << "NR-RATE-ALPHA-RELEASED" << std::endl;

@@ -55,7 +55,9 @@ NR UE Context Modification and a bounded, rate-only Resource Modify transfer
 wait for the GTP owner's confirmation before NGAP success. Resource Modify
 requires the active Profile 2 PSI and matching binding, epoch and transaction.
 Any associated authenticated NAS Session-AMBR modification has its own NAS
-outcome. Flow add/remove neither creates nor resets the shared allowance.
+outcome. An overlapping release for the same PSI waits for the owning GTP
+decision before removing the binding. Flow add/remove preserves the shared
+allowance.
 Session release clears both session buckets. Context release then clears the
 shared UE pair after its sessions.
 
