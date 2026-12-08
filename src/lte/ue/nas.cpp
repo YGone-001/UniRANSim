@@ -356,8 +356,10 @@ std::vector<uint8_t> EncodeAttachRequest(const Config &config)
     if (imsi.size() > 255)
         throw std::runtime_error("IMSI mobile identity is too long");
 
+    // TS 24.301 PDN Connectivity Request places PDN type in the upper half-octet.
+    constexpr uint8_t initialRequest = 0x01;
     std::vector<uint8_t> esm{Esm, 0x01, PdnConnectivityRequestType,
-                             static_cast<uint8_t>(0x10U | PdnType(config.pdnType))};
+                             static_cast<uint8_t>((PdnType(config.pdnType) << 4U) | initialRequest)};
     if (config.apn.has_value())
     {
         auto apn = EncodeApn(*config.apn);

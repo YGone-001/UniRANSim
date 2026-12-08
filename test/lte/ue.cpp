@@ -45,11 +45,19 @@ TEST_CASE("lte/ue/nas: EPS mobile identity and unprotected Attach Request are en
 {
     auto config = lte::ue::ParseConfig(ConfigText);
     CHECK(lte::ue::nas::EncodeImsi(config.imsi) == std::vector<uint8_t>{0x49, 0x06, 0x20, 0x10, 0x32, 0x54, 0x76, 0x98});
-    auto attach = lte::ue::nas::EncodeAttachRequest(config);
-    CHECK(attach == std::vector<uint8_t>{0x07, 0x41, 0x71, 0x08,
-                                         0x49, 0x06, 0x20, 0x10, 0x32, 0x54, 0x76, 0x98,
-                                         0x02, 0xE0, 0xE0, 0x00, 0x04,
-                                         0x02, 0x01, 0xD0, 0x11});
+    std::vector<uint8_t> expected{0x07, 0x41, 0x71, 0x08,
+                                  0x49, 0x06, 0x20, 0x10, 0x32, 0x54, 0x76, 0x98,
+                                  0x02, 0xE0, 0xE0, 0x00, 0x04,
+                                  0x02, 0x01, 0xD0, 0x11};
+    CHECK(lte::ue::nas::EncodeAttachRequest(config) == expected);
+
+    config.pdnType = "IPv6";
+    expected.back() = 0x21;
+    CHECK(lte::ue::nas::EncodeAttachRequest(config) == expected);
+
+    config.pdnType = "IPv4v6";
+    expected.back() = 0x31;
+    CHECK(lte::ue::nas::EncodeAttachRequest(config) == expected);
 }
 
 TEST_CASE("lte/ue/nas: Milenage AUTN validation, RES and KASME use 3GPP vector")
