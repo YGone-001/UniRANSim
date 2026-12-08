@@ -63,6 +63,13 @@ next session. Confirm NGAP Complete, no owned TUN or simulator process remains a
 core-side session has been released. Capture scoped metadata rather
 than raw key-bearing N2 packets on a shared service.
 
+A temporary owner-approved IPv4 policy set UE-AMBR to 256 kbit/s and
+Session-AMBR to 128 kbit/s. Three live runs correlated the NGAP and NAS
+rates with an N4 QER and gNB-owned rejection of the above-limit workload
+in both directions. The measured rejection establishes gNB Session-AMBR
+behavior. The temporary settings were restored and a fresh session
+verified the original rates.
+
 ## Isolated deployment
 
 Put the core and gNB, the UE, and the N6 peer in three separate private
