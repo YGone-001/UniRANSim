@@ -173,6 +173,17 @@ current UniRANSim verification evidence.
 | Throughput | Shared EPC legacy 941.4/947.2 Mbps; Uu isolated 144.1/153.7 Mbps | Historical measurements (1 Gbps `BELOW_TARGET`) | Unmeasured | `NOT_MEASURED` | PGW-U 1-core ceiling; UE TUN candidate `BLOCKED_HOST_CO_TENANCY` | P3 |
 | Automated acceptance | 893 ordinary + 5 privileged LTE cases + lifecycle + DRB | `ACCEPTED` (`afe5ba2b`, CI #108 9/9) | UE and gNB regressions, plus isolated NR production acceptance | `MULTIPROCESS_VERIFIED` (deterministic profile) | Bounded real 5GC qualification is recorded separately | P0 |
 
+### Test AF tooling (Rx and N5)
+
+`tools/test_af/` provides test-owned LTE Rx (Diameter) and NR N5
+(`Npcf_PolicyAuthorization`) adapters with an explicitly gated operational mode
+(`mode: live`, `lab: true`, allowlisted peer, `--enable-live`) and 26
+deterministic tests covering codec, lifecycle, timeout, delete-on-failure,
+invalid configuration and production isolation. It is excluded from every
+production target. Real-core AF integration (new PCRF Diameter peer, PCF AF
+permission/BSF binding and shared `cmnet` policy) remains `BLOCKED_AUTHORIZATION`
+pending the consolidated proposal.
+
 ## 7. Historical acceptance boundaries and deferred work
 
 - **Live Open5GS single-UE Attach + bidirectional user plane**: verified at `3ac2b88ad855464d360333fc006f2be778452234` (CI run `45555233958`). Not re-executed against the live EPC after architecture modernization.

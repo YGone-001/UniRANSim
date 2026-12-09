@@ -1794,7 +1794,9 @@ sets one. Current values:
   (`Npcf_PolicyAuthorization`). It must never be linked into `lte-enb`, `lte-ue`,
   `nr-gnb`, `nr-ue` or `nr-cli`; `tools/tests/test_test_af.py` fails if any
   `src/` file or CMake target references it. Run
-  `python3 -m unittest tools.tests.test_test_af -v`.
+  `python3 -m unittest tools.tests.test_test_af -v`. Live execution requires
+  `--enable-live` plus a local config with `mode: live`, `lab: true` and an
+  allowlisted peer; the CLI refuses live execution by default.
 - Real-core AF operations — a new PCRF Diameter peer, PCF AF permission or BSF
   binding, or a shared `cmnet` policy mutation — stay behind
   `reports/dual-rat-real-core-additional-policy-authorization.md`. The deployed

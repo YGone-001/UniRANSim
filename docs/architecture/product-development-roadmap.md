@@ -91,6 +91,7 @@ negotiated QFI before live NR dual-stack qualification can close.
 
 - **Scope**: QoS beyond the [bounded rate profile](../user-plane/dual-rat-qos-enforcement.md), optional runtime control CLI parity for LTE (`lte-enb`/`lte-ue`), NR multi-UE (`nr-ue -n`) isolation tests.
 - **Dependencies** include the production baselines and the relevant bearer features.
+- **Test AF**: `tools/test_af/` has an explicitly gated operational mode and deterministic tests. Real Rx/Gx and N5/N7 integration, dedicated-bearer/additional-QFI lifecycles and independent aggregate-rate tests remain `BLOCKED_AUTHORIZATION` pending the consolidated subscriber/AF/PCF proposal; the deployed PCF also needs the `qos_profiles` placement correction before a `qosReference` mapping is effective.
 
 ## 3. Deferred performance and scalability work
 

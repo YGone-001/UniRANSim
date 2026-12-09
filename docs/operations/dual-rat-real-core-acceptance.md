@@ -53,7 +53,10 @@ were preserved. See
 
 `tools/test_af/` provides a reusable, test-owned AF for LTE Rx (Diameter) and NR
 N5 (`Npcf_PolicyAuthorization`) with deterministic loopback tests. It is never
-linked into production binaries; an isolation test enforces that. Real-core AF
+linked into production binaries; an isolation test enforces that. An explicitly
+gated operational mode (`mode: live`, `lab: true`, allowlisted peer and
+`--enable-live`) performs the real session lifecycle with bounded timeouts and
+delete-on-failure, and refuses live execution by default. Real-core AF
 use — a new PCRF Diameter peer, PCF AF permissions/BSF binding and any shared
 `cmnet` policy mutation — is not in the standing authorization. It is scoped in
 `reports/dual-rat-real-core-additional-policy-authorization.md`. The deployed PCF
