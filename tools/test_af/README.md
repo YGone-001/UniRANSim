@@ -14,7 +14,29 @@ compiled or linked into `lte-enb`, `lte-ue`, `nr-gnb`, `nr-ue` or `nr-cli`.
 | `n5.py` | AppSessionContext builders (create/update/delete), response and notification parsing, optional HTTP/2 transport. |
 | `session.py` | Attributable AF session manager with bounded lifecycle evidence. |
 | `operational.py` | Explicitly-gated live runners, notification sink, config validation. |
+| `rx_server.py` | Listening Rx peer: accepts the PCRF's connection, answers CER/CEA, drives AAR/STR, answers DWR. |
 | `__main__.py` | Offline encoder CLI and gated `run-rx`/`run-n5`. |
+
+## Rx peer modes
+
+The deployed PCRF uses active peers (`ConnectPeer { ConnectTo ... }`) toward the
+AF, like the IMS P-CSCF Rx listener. Two modes are supported:
+
+- **Client** (`RxClient`): the AF connects to the PCRF and sends CER, then
+  AAR/STR. Use only when the peer accepts an inbound AF connection.
+- **Listener** (`RxPeerListener`): the AF listens on a loopback port configured
+  as the PCRF peer; it answers the peer's CER with CEA (`Vendor-Id` 10415 and the
+  Rx application), answers Device-Watchdog requests, then sends AAR/STR and
+  reports the real AAA/STA Result-Code. This matches the working laboratory
+  deployment.
+
+3GPP Rx AVPs (AF-Application-Id 504, Media-Component-Description 517 and its
+children) must be encoded **vendor-specific with Vendor-Id 10415**; otherwise
+freeDiameter answers `5001 DIAMETER_AVP_UNSUPPORTED`. The codec applies this in
+`rx.py`.
+
+N5 termination is `POST /npcf-policyauthorization/v1/app-sessions/{id}/delete`
+(not HTTP DELETE); the adapter uses that operation. |
 
 ## Operational mode (disabled by default)
 

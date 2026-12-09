@@ -56,7 +56,13 @@ N5 (`Npcf_PolicyAuthorization`) with deterministic loopback tests. It is never
 linked into production binaries; an isolation test enforces that. An explicitly
 gated operational mode (`mode: live`, `lab: true`, allowlisted peer and
 `--enable-live`) performs the real session lifecycle with bounded timeouts and
-delete-on-failure, and refuses live execution by default. Real-core AF
+delete-on-failure, and refuses live execution by default. A listening Rx peer
+(`RxPeerListener`) answers the PCRF's CER with CEA and drives AAR/STR for the
+active-peer deployment; 3GPP Rx AVPs are encoded vendor-specific (10415), and N5
+termination uses `POST .../app-sessions/{id}/delete`. Real LTE Rx established a
+dedicated E-RAB (EBI 6/QCI 5) with UE activation, but the lifecycle was blocked
+by an S1 association loss during Create Bearer (PGW-C GTP timeout); the first
+abnormal event and owning layer are tracked in the final report. Real-core AF
 use — a new PCRF Diameter peer, PCF AF permissions/BSF binding and any shared
 `cmnet` policy mutation — is not in the standing authorization. It is scoped in
 `reports/dual-rat-real-core-additional-policy-authorization.md`. The deployed PCF

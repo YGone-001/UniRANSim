@@ -1,5 +1,6 @@
 import json
 import os
+import socket
 import socketserver
 import struct
 import sys
@@ -13,6 +14,7 @@ if REPO_ROOT not in sys.path:
 from tools.test_af import diameter as d
 from tools.test_af import n5
 from tools.test_af.rx import Flow, MediaComponent as RxMedia, RxClient, RxRequest
+from tools.test_af.rx_server import RxPeerListener
 from tools.test_af.session import AfSessionManager
 
 
@@ -388,6 +390,79 @@ class CliOperationalTests(unittest.TestCase):
             cli.main(["run-rx", "--config", "/nonexistent.json"])
         with self.assertRaises(SystemExit):
             cli.main(["run-n5", "--config", "/nonexistent.json"])
+
+
+class RxPeerListenerTests(unittest.TestCase):
+    def test_listener_cea_watchdog_and_lifecycle(self):
+        listener = RxPeerListener("127.0.0.1", 0, "uniransim-test-af.example.org", "example.org", accept_timeout=5, io_timeout=5)
+        port = listener.srv.getsockname()[1]
+        errors = []
+
+        def pcrf():
+            try:
+                s = socket.create_connection(("127.0.0.1", port), timeout=5)
+                s.settimeout(5)
+                f = s.makefile("rb")
+                cer = d.encode_message(d.CMD_CAPABILITIES, d.BASE_APPLICATION_ID, [
+                    d.encode_utf8(d.ORIGIN_HOST, "pcrf.example.org"),
+                    d.encode_utf8(d.ORIGIN_REALM, "example.org"),
+                    d.encode_host_ip(d.HOST_IP_ADDRESS, "127.0.0.1"),
+                    d.encode_uint32(d.VENDOR_ID, d.THREEGPP_VENDOR),
+                    d.encode_utf8(d.PRODUCT_NAME, "mock-pcrf")], request=True, hop_by_hop=1, end_to_end=1)
+                s.sendall(cer)
+                cea = d.read_message(f)
+                assert cea.result_code() == d.RESULT_SUCCESS, cea.result_code()
+                aar = d.read_message(f)
+                assert aar.command == d.CMD_AA and aar.is_request
+                sid = aar.find(d.SESSION_ID).text()
+                s.sendall(d.encode_message(d.CMD_DEVICE_WATCHDOG, d.BASE_APPLICATION_ID, [
+                    d.encode_utf8(d.ORIGIN_HOST, "pcrf.example.org"),
+                    d.encode_utf8(d.ORIGIN_REALM, "example.org")], request=True, hop_by_hop=7, end_to_end=7))
+                dwa = d.read_message(f)
+                assert dwa.command == d.CMD_DEVICE_WATCHDOG and not dwa.is_request
+                s.sendall(d.encode_message(d.CMD_AA, d.RX_APPLICATION_ID, [
+                    d.encode_utf8(d.SESSION_ID, sid), d.encode_uint32(d.RESULT_CODE, d.RESULT_SUCCESS)],
+                    request=False, hop_by_hop=aar.hop_by_hop, end_to_end=aar.end_to_end))
+                st = d.read_message(f)
+                assert st.command == d.CMD_SESSION_TERMINATION and st.is_request
+                s.sendall(d.encode_message(d.CMD_SESSION_TERMINATION, d.RX_APPLICATION_ID, [
+                    d.encode_utf8(d.SESSION_ID, sid), d.encode_uint32(d.RESULT_CODE, d.RESULT_SUCCESS)],
+                    request=False, hop_by_hop=st.hop_by_hop, end_to_end=st.end_to_end))
+                s.close()
+            except Exception as exc:  # noqa: BLE001
+                errors.append(exc)
+
+        threading.Thread(target=pcrf, daemon=True).start()
+        listener.accept()
+        request = sample_rx_request()
+        self.assertEqual(listener.aar(request).result_code(), d.RESULT_SUCCESS)
+        self.assertEqual(listener.terminate(request).result_code(), d.RESULT_SUCCESS)
+        listener.close()
+        self.assertEqual(errors, [])
+
+    def test_listener_reports_real_failure(self):
+        listener = RxPeerListener("127.0.0.1", 0, "uniransim-test-af.example.org", "example.org", accept_timeout=5, io_timeout=5)
+        port = listener.srv.getsockname()[1]
+
+        def pcrf():
+            s = socket.create_connection(("127.0.0.1", port), timeout=5); s.settimeout(5); f = s.makefile("rb")
+            s.sendall(d.encode_message(d.CMD_CAPABILITIES, d.BASE_APPLICATION_ID, [
+                d.encode_utf8(d.ORIGIN_HOST, "pcrf.example.org"),
+                d.encode_utf8(d.ORIGIN_REALM, "example.org"),
+                d.encode_host_ip(d.HOST_IP_ADDRESS, "127.0.0.1"),
+                d.encode_uint32(d.VENDOR_ID, d.THREEGPP_VENDOR),
+                d.encode_utf8(d.PRODUCT_NAME, "mock-pcrf")], request=True, hop_by_hop=1, end_to_end=1))
+            d.read_message(f)
+            aar = d.read_message(f)
+            s.sendall(d.encode_message(d.CMD_AA, d.RX_APPLICATION_ID, [
+                d.encode_utf8(d.SESSION_ID, aar.find(d.SESSION_ID).text()),
+                d.encode_uint32(d.RESULT_CODE, 5001)], request=False))
+            s.close()
+
+        threading.Thread(target=pcrf, daemon=True).start()
+        listener.accept()
+        self.assertEqual(listener.aar(sample_rx_request()).result_code(), 5001)
+        listener.close()
 
 
 if __name__ == "__main__":
