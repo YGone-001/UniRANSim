@@ -35,6 +35,13 @@ children) must be encoded **vendor-specific with Vendor-Id 10415**; otherwise
 freeDiameter answers `5001 DIAMETER_AVP_UNSUPPORTED`. The codec applies this in
 `rx.py`.
 
+Flow-Description direction follows TS 29.214: **`in` is uplink**
+(IP-CAN/UE → AF), **`out` is downlink** (AF → IP-CAN/UE). Writing the direction
+backwards makes the core compile the server port as a local port, so uplink
+traffic fails QoS-rule classification. Build uplink rules as
+`permit in <proto> from <ue> to <server> <port>` and downlink rules as
+`permit out <proto> from <server> <port> to <ue>`.
+
 N5 termination is `POST /npcf-policyauthorization/v1/app-sessions/{id}/delete`
 (not HTTP DELETE); the adapter uses that operation. |
 
