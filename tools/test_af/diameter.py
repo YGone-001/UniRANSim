@@ -27,6 +27,7 @@ CMD_DEVICE_WATCHDOG = 280
 BASE_APPLICATION_ID = 0
 RX_APPLICATION_ID = 16777236
 GX_APPLICATION_ID = 16777238
+THREEGPP_VENDOR = 10415
 
 # Diameter base AVPs (RFC 6733 section 4 / 7).
 SESSION_ID = 263
@@ -113,16 +114,16 @@ def encode_avp(code: int, data: bytes, *, vendor: int | None = None,
     return header + payload + _pad(payload)
 
 
-def encode_grouped(code: int, avps: list[bytes]) -> bytes:
-    return encode_avp(code, b"".join(avps))
+def encode_grouped(code: int, avps: list[bytes], *, vendor: int | None = None) -> bytes:
+    return encode_avp(code, b"".join(avps), vendor=vendor)
 
 
-def encode_uint32(code: int, value: int) -> bytes:
-    return encode_avp(code, struct.pack("!I", value))
+def encode_uint32(code: int, value: int, *, vendor: int | None = None) -> bytes:
+    return encode_avp(code, struct.pack("!I", value), vendor=vendor)
 
 
-def encode_utf8(code: int, value: str) -> bytes:
-    return encode_avp(code, value.encode())
+def encode_utf8(code: int, value: str, *, vendor: int | None = None) -> bytes:
+    return encode_avp(code, value.encode(), vendor=vendor)
 
 
 def encode_host_ip(code: int, address: str) -> bytes:

@@ -16,14 +16,17 @@ class Flow:
     """A single IPFilterRule media sub-component flow (TS 29.214 Flow-Description)."""
 
     direction: str          # "in" or "out"
-    destination: str        # remote address
+    destination: str = ""   # remote address
     protocol: str = "17"    # IP protocol number as text (17=UDP, 6=TCP)
     destination_port: int = 0
     source: str = "0.0.0.0"
     source_port: int = 0
+    rule: str = ""          # verbatim IPFilterRule; overrides the fields above
 
     def ip_filter_rule(self) -> str:
         """Render an RFC 6733 IPFilterRule (TS 29.214 Flow-Description)."""
+        if self.rule:
+            return self.rule
         if self.direction not in ("in", "out"):
             raise ValueError("direction must be 'in' or 'out'")
         rule = f"permit {self.direction} {self.protocol}"
@@ -46,16 +49,16 @@ class MediaComponent:
     af_charging_id: str = "uniransim-test-af"
 
     def avps(self) -> bytes:
-        children = [d.encode_uint32(d.MEDIA_COMPONENT_NUMBER, self.number),
-                    d.encode_uint32(d.MEDIA_TYPE, self.media_type)]
+        vendor = d.THREEGPP_VENDOR
+        children = [d.encode_uint32(d.MEDIA_COMPONENT_NUMBER, self.number, vendor=vendor),
+                    d.encode_uint32(d.MEDIA_TYPE, self.media_type, vendor=vendor)]
         for index, flow in enumerate(self.flows, start=1):
             children.append(d.encode_grouped(
                 d.MEDIA_SUB_COMPONENT,
-                [d.encode_uint32(d.FLOW_NUMBER, index),
-                 d.encode_utf8(d.FLOW_DESCRIPTION, flow.ip_filter_rule())]))
-        children.append(d.encode_uint32(d.SPECIFIC_ACTION, d.SPECIFIC_ACTION_INDICATION))
-        children.append(d.encode_utf8(d.AF_CHARGING_IDENTIFIER, self.af_charging_id))
-        return d.encode_grouped(d.MEDIA_COMPONENT_DESCRIPTION, children)
+                [d.encode_uint32(d.FLOW_NUMBER, index, vendor=vendor),
+                 d.encode_utf8(d.FLOW_DESCRIPTION, flow.ip_filter_rule(), vendor=vendor)],
+                vendor=vendor))
+        return d.encode_grouped(d.MEDIA_COMPONENT_DESCRIPTION, children, vendor=vendor)
 
 
 @dataclass
@@ -78,7 +81,7 @@ class RxRequest:
             d.encode_utf8(d.ORIGIN_REALM, self.origin_realm),
             d.encode_utf8(d.DESTINATION_REALM, self.destination_realm),
             d.encode_uint32(d.AUTH_APPLICATION_ID, d.RX_APPLICATION_ID),
-            d.encode_utf8(d.AF_APPLICATION_ID, self.af_application_id),
+            d.encode_utf8(d.AF_APPLICATION_ID, self.af_application_id, vendor=d.THREEGPP_VENDOR),
         ]
         if self.destination_host:
             avps.append(d.encode_utf8(d.DESTINATION_HOST, self.destination_host))
