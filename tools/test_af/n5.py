@@ -34,15 +34,17 @@ class N5Request:
     supp_feat: str = "1"
 
     def med_components(self) -> dict:
-        return {
-            str(component.med_comp_n): {
-                "medCompN": component.med_comp_n,
-                "medType": component.med_type,
-                **({"qosReference": component.qos_reference} if component.qos_reference else {}),
-                "fDescs": list(component.flows),
-            }
-            for component in self.media
-        }
+        result = {}
+        for component in self.media:
+            entry = {"medCompN": component.med_comp_n, "medType": component.med_type}
+            if component.qos_reference:
+                entry["qosReference"] = component.qos_reference
+            if component.flows:
+                # TS 29.514 MediaComponent.medSubComps: flows live in a
+                # MediaSubComponent, not at the component level.
+                entry["medSubComps"] = {"1": {"fNum": 1, "fDescs": list(component.flows)}}
+            result[str(component.med_comp_n)] = entry
+        return result
 
     def asc_req_data(self) -> dict:
         data: dict = {
@@ -68,12 +70,9 @@ class N5Request:
         if qos_reference:
             med["qosReference"] = qos_reference
         if flows is not None:
-            med["fDescs"] = flows
+            med["medSubComps"] = {"1": {"fNum": 1, "fDescs": list(flows)}}
         return json.dumps({"ascReqData": {"medComponents": {str(med["medCompN"]): med}}},
                           sort_keys=True).encode()
-
-    def delete_body(self) -> bytes:
-        return json.dumps({"ascReqData": {"notifUri": self.notif_uri}}, sort_keys=True).encode()
 
 
 def parse_response(status: int, headers: dict[str, str], body: bytes) -> dict:
@@ -150,6 +149,7 @@ class N5Client:
         return parse_response(status, headers, body)
 
     def delete(self, app_session_id: str) -> dict:
-        path = f"{APP_SESSION_PATH}/{app_session_id}"
-        status, headers, body = self.transport("DELETE", path, self.request.delete_body(), self.headers)
+        # TS 29.514 terminates an AF session with POST .../{id}/delete.
+        path = f"{APP_SESSION_PATH}/{app_session_id}/delete"
+        status, headers, body = self.transport("POST", path, None, self.headers)
         return parse_response(status, headers, body)

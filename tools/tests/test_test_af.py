@@ -133,7 +133,16 @@ class N5Tests(unittest.TestCase):
         self.assertEqual(asc["ueIpv4"], "10.45.0.33")
         component = asc["medComponents"]["1"]
         self.assertEqual(component["qosReference"], "standard-data")
-        self.assertEqual(component["fDescs"], ["permit out 17 to 10.45.0.1 42009"])
+        # TS 29.514: flow descriptions live in medSubComps, not the component.
+        self.assertEqual(component["medSubComps"]["1"]["fDescs"],
+                         ["permit out 17 to 10.45.0.1 42009"])
+        self.assertNotIn("fDescs", component)
+
+    def test_update_and_delete_shapes(self):
+        request = self.request()
+        self.assertEqual(json.loads(request.update_body(flows=["permit out 17 to 10.45.0.1 42019"]))
+                         ["ascReqData"]["medComponents"]["1"]["medSubComps"]["1"]["fDescs"],
+                         ["permit out 17 to 10.45.0.1 42019"])
 
     def test_lifecycle_with_fake_transport(self):
         calls = []
@@ -156,8 +165,9 @@ class N5Tests(unittest.TestCase):
         self.assertTrue(updated["ok"])
         removed = client.delete("app-7")
         self.assertTrue(removed["ok"])
-        self.assertEqual([c["method"] for c in calls], ["POST", "PATCH", "DELETE"])
+        self.assertEqual([c["method"] for c in calls], ["POST", "PATCH", "POST"])
         self.assertTrue(calls[1]["path"].endswith("/app-7"))
+        self.assertTrue(calls[2]["path"].endswith("/app-7/delete"))
         self.assertEqual(json.loads(calls[1]["body"])["ascReqData"]["medComponents"]["1"]["qosReference"],
                          "low-latency")
 
@@ -327,7 +337,8 @@ class OperationalN5Tests(unittest.TestCase):
         result = operational.run_n5(_nr_config("http://127.0.0.1:7777"), transport=transport)
         self.assertEqual([step["ok"] for step in result["steps"]], [True, True])
         self.assertTrue(result["delete"]["ok"])
-        self.assertEqual([c["method"] for c in transport.calls], ["POST", "PATCH", "DELETE"])
+        self.assertEqual([c["method"] for c in transport.calls], ["POST", "PATCH", "POST"])
+        self.assertTrue(transport.calls[2]["path"].endswith("/delete"))
 
     def test_n5_delete_runs_when_update_fails(self):
         from tools.test_af import operational
@@ -338,7 +349,8 @@ class OperationalN5Tests(unittest.TestCase):
         ])
         with self.assertRaises(operational.OperationalError):
             operational.run_n5(_nr_config("http://127.0.0.1:7777"), transport=transport)
-        self.assertEqual([c["method"] for c in transport.calls], ["POST", "PATCH", "DELETE"])
+        self.assertEqual([c["method"] for c in transport.calls], ["POST", "PATCH", "POST"])
+        self.assertTrue(transport.calls[2]["path"].endswith("/delete"))
 
     def test_n5_create_failure_skips_delete(self):
         from tools.test_af import operational
