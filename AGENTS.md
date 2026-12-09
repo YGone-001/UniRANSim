@@ -1808,3 +1808,12 @@ sets one. Current values:
   NRF and both PFCP peers, and a prepared same-workflow rollback. The authorized
   SMF CP2UP QER correction (`fad69d…` to `04241e…`) is the worked example; the
   corrected image stays active after acceptance.
+
+## Reports and stage deliverables
+
+- A new development stage gets its own stage-themed final report under
+  `reports/` (for example `reports/<stage-topic>-final-report.md`). Do not write
+  every stage's final report into one fixed filename; preserve the previous
+  stage's report instead of overwriting it.
+- Final report Markdown files under `reports/` are never committed to Git. Keep
+  reports and raw evidence local, and never force-add them.
