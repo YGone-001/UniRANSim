@@ -119,11 +119,13 @@ def parse_answer(message: d.Message) -> dict:
 class RxClient:
     """Blocking Diameter client for one Rx peer (test AF only)."""
 
-    def __init__(self, request: RxRequest, peer: tuple[str, int], timeout: float = 5.0):
+    def __init__(self, request: RxRequest, peer: tuple[str, int], timeout: float = 5.0,
+                 host_ip: str = "127.0.0.1"):
         self.request = request
         self.peer = peer
         self.timeout = timeout
         self.hop = 0
+        self.host_ip = host_ip
 
     def _next(self) -> int:
         self.hop += 1
@@ -141,7 +143,8 @@ class RxClient:
             cer = d.encode_message(d.CMD_CAPABILITIES, d.BASE_APPLICATION_ID, [
                 d.encode_utf8(d.ORIGIN_HOST, self.request.origin_host),
                 d.encode_utf8(d.ORIGIN_REALM, self.request.origin_realm),
-                d.encode_uint32(d.VENDOR_ID, 0),
+                d.encode_host_ip(d.HOST_IP_ADDRESS, self.host_ip),
+                d.encode_uint32(d.VENDOR_ID, 10415),
                 d.encode_utf8(d.PRODUCT_NAME, "uniransim-test-af"),
                 d.encode_uint32(d.ORIGIN_STATE_ID, 1),
             ], request=True, hop_by_hop=self._next(), end_to_end=self._next())

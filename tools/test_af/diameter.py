@@ -41,6 +41,7 @@ VENDOR_SPECIFIC_APPLICATION_ID = 260
 VENDOR_ID = 266
 ORIGIN_STATE_ID = 278
 PRODUCT_NAME = 269
+HOST_IP_ADDRESS = 257
 TERMINATION_CAUSE = 295
 USER_NAME = 1
 FRAMED_IP_ADDRESS = 8
@@ -122,6 +123,15 @@ def encode_uint32(code: int, value: int) -> bytes:
 
 def encode_utf8(code: int, value: str) -> bytes:
     return encode_avp(code, value.encode())
+
+
+def encode_host_ip(code: int, address: str) -> bytes:
+    """Encode a Diameter Address-type AVP (Host-IP-Address, AVP 257)."""
+    import ipaddress
+
+    ip = ipaddress.ip_address(address)
+    family = b"\x00\x01" if ip.version == 4 else b"\x00\x02"
+    return encode_avp(code, family + ip.packed)
 
 
 def encode_address(code: int, address: str) -> bytes:
