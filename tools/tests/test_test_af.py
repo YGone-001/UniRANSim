@@ -224,5 +224,156 @@ class ProductionIsolationTests(unittest.TestCase):
             self.assertNotIn("test_af", handle.read())
 
 
+class _SilentHandler(socketserver.BaseRequestHandler):
+    def handle(self):
+        import time
+        time.sleep(2)
+
+
+def _lte_config(port: int, allow: list[str] | None = None) -> dict:
+    return {
+        "mode": "live", "lab": True, "rat": "lte",
+        "peer": {"host": "127.0.0.1", "port": port},
+        "allow_peers": allow if allow is not None else [f"127.0.0.1:{port}"],
+        "origin_host": "af.example.org", "origin_realm": "example.org",
+        "destination_realm": "example.org", "af_application_id": "uniransim-test-af",
+        "session_id": "uniransim-test-af;op1", "imsi": "460020000000007",
+        "ue_address": "10.45.0.33", "destination": "10.45.0.1", "port": 42009,
+        "qos_reference": "standard-data", "subscriber_label": "lte-designated", "timeout": 3.0,
+    }
+
+
+def _nr_config(base_url: str, allow: list[str] | None = None) -> dict:
+    return {
+        "mode": "live", "lab": True, "rat": "nr", "base_url": base_url,
+        "allow_peers": allow if allow is not None else [base_url],
+        "af_app_id": "uniransim-test-af", "dnn": "cmnet",
+        "notif_uri": "http://127.0.0.1:9999/notify", "ue_ipv4": "10.45.0.33",
+        "flow": "permit out 17 to 10.45.0.1 42009", "qos_reference": "standard-data",
+        "update_qos_reference": "low-latency", "subscriber_label": "nr-designated",
+        "session_id": "nr-op", "timeout": 3.0,
+    }
+
+
+class OperationalConfigTests(unittest.TestCase):
+    def test_rejects_non_live_or_non_lab(self):
+        from tools.test_af import operational
+        base = _lte_config(3868)
+        for mutate in ({"mode": "offline"}, {"lab": False}):
+            data = dict(base); data.update(mutate)
+            with self.assertRaises(operational.OperationalConfigError):
+                operational.validate_config(data)
+
+    def test_rejects_unlisted_peer_and_missing_fields(self):
+        from tools.test_af import operational
+        with self.assertRaises(operational.OperationalConfigError):
+            operational.validate_config(_lte_config(3868, allow=["10.0.0.1:3868"]))
+        broken = _lte_config(3868); broken.pop("imsi")
+        with self.assertRaises(operational.OperationalConfigError):
+            operational.validate_config(broken)
+
+    def test_nr_requires_allowlisted_endpoint(self):
+        from tools.test_af import operational
+        with self.assertRaises(operational.OperationalConfigError):
+            operational.validate_config(_nr_config("http://127.0.0.1:7777", allow=["10.0.0.9"]))
+
+
+class OperationalRxTests(unittest.TestCase):
+    def test_rx_lifecycle_success_and_cleanup(self):
+        from tools.test_af import operational
+        server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _MockDiameterHandler)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            result = operational.run_rx(_lte_config(server.server_address[1]))
+        finally:
+            server.shutdown(); server.server_close()
+        self.assertTrue(result["success"])
+        self.assertEqual(result["outcome"]["aa"]["session_id"], "uniransim-test-af;op1")
+        state = result["sessions"]["uniransim-test-af;op1"]
+        self.assertEqual(state["state"], "removed")
+
+    def test_rx_timeout_is_bounded(self):
+        from tools.test_af import operational
+        server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _SilentHandler)
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        config = _lte_config(server.server_address[1]); config["timeout"] = 0.5
+        try:
+            with self.assertRaises(OSError):
+                operational.run_rx(config)
+        finally:
+            server.shutdown(); server.server_close()
+
+
+class _RecordingTransport:
+    def __init__(self, responses):
+        self.calls = []
+        self.responses = responses
+
+    def __call__(self, method, path, body, headers):
+        self.calls.append({"method": method, "path": path, "body": body})
+        return self.responses[len(self.calls) - 1]
+
+
+class OperationalN5Tests(unittest.TestCase):
+    def test_n5_lifecycle_with_update(self):
+        from tools.test_af import operational
+        transport = _RecordingTransport([
+            (201, {"location": "http://pcf/x/app-sessions/app-9"}, b""),
+            (200, {}, b'{"appSessionId":"app-9"}'),
+            (204, {}, b""),
+        ])
+        result = operational.run_n5(_nr_config("http://127.0.0.1:7777"), transport=transport)
+        self.assertEqual([step["ok"] for step in result["steps"]], [True, True])
+        self.assertTrue(result["delete"]["ok"])
+        self.assertEqual([c["method"] for c in transport.calls], ["POST", "PATCH", "DELETE"])
+
+    def test_n5_delete_runs_when_update_fails(self):
+        from tools.test_af import operational
+        transport = _RecordingTransport([
+            (201, {"location": "http://pcf/x/app-sessions/app-9"}, b""),
+            (400, {}, b"{}"),
+            (204, {}, b""),
+        ])
+        with self.assertRaises(operational.OperationalError):
+            operational.run_n5(_nr_config("http://127.0.0.1:7777"), transport=transport)
+        self.assertEqual([c["method"] for c in transport.calls], ["POST", "PATCH", "DELETE"])
+
+    def test_n5_create_failure_skips_delete(self):
+        from tools.test_af import operational
+        transport = _RecordingTransport([(403, {}, b"{}")])
+        with self.assertRaises(operational.OperationalError):
+            operational.run_n5(_nr_config("http://127.0.0.1:7777"), transport=transport)
+        self.assertEqual([c["method"] for c in transport.calls], ["POST"])
+
+
+class NotificationSinkTests(unittest.TestCase):
+    def test_records_notification_body(self):
+        import urllib.request
+        from tools.test_af import operational
+        sink = operational.NotificationSink()
+        try:
+            host, port = sink.address
+            req = urllib.request.Request(f"http://{host}:{port}/notify",
+                                         data=json.dumps({"ascRespData": {}}).encode(),
+                                         headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=3).read()
+            records = sink.records()
+        finally:
+            sink.stop()
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["path"], "/notify")
+
+
+class CliOperationalTests(unittest.TestCase):
+    def test_cli_requires_enable_live(self):
+        from tools.test_af import __main__ as cli
+        with self.assertRaises(SystemExit):
+            cli.main(["run-rx", "--config", "/nonexistent.json"])
+        with self.assertRaises(SystemExit):
+            cli.main(["run-n5", "--config", "/nonexistent.json"])
+
+
 if __name__ == "__main__":
     unittest.main()

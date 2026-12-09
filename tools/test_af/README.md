@@ -13,7 +13,32 @@ compiled or linked into `lte-enb`, `lte-ue`, `nr-gnb`, `nr-ue` or `nr-cli`.
 | `rx.py` | Rx AAR/AAA and STR/STA builders, IPFilterRule rendering, BER-style client (CER/CEA first). |
 | `n5.py` | AppSessionContext builders (create/update/delete), response and notification parsing, optional HTTP/2 transport. |
 | `session.py` | Attributable AF session manager with bounded lifecycle evidence. |
-| `__main__.py` | Offline encoder CLI (`python3 -m tools.test_af encode-rx|encode-n5`). |
+| `operational.py` | Explicitly-gated live runners, notification sink, config validation. |
+| `__main__.py` | Offline encoder CLI and gated `run-rx`/`run-n5`. |
+
+## Operational mode (disabled by default)
+
+Live execution needs both `--enable-live` and a local JSON config that passes
+`operational.validate_config`: `mode: "live"`, `lab: true`, `rat` of `lte` or
+`nr`, and the peer in an explicit `allow_peers` list. Nothing live runs by
+default and the CLI refuses without the flag.
+
+```bash
+python3 -m tools.test_af run-rx --enable-live --config <local-config.json> --out result.json
+python3 -m tools.test_af run-n5 --enable-live --config <local-config.json> --out result.json
+```
+
+- LTE (`run-rx`): CER/CEA, AAR/AAA, STR/STA against the allowed Diameter peer,
+  recording the session lifecycle and marking it removed on exit.
+- NR (`run-n5`): create → optional PATCH → DELETE, with the DELETE attempted
+  even if an earlier step fails; an optional `NotificationSink` records N5
+  callback bodies.
+- Failures raise `OperationalConfigError` (not authorized / malformed) or
+  `OperationalError` (rejected step); socket timeouts are bounded by `timeout`.
+
+Keep the operational config local (do not commit peers, credentials or
+subscriber material). Real-core use still requires the owner authorization in
+`reports/dual-rat-real-core-additional-policy-authorization.md`.
 
 ## Supported operations
 
@@ -34,8 +59,10 @@ N5 (`n5.N5Request` / `n5.N5Client`):
 
 `tools/tests/test_test_af.py` covers codec round-trips, AAR/STR field decoding,
 a loopback Diameter CER/CEA + AAR/AAA + STR/STA handshake, N5 payload shape and
-lifecycle against a fake transport, notification parsing and production
-isolation. Run:
+lifecycle against a fake transport, notification parsing, the gated operational
+lifecycle (success, bounded timeout, delete-on-failure, create-failure),
+notification sink, invalid/unauthorized config rejection, CLI gating and
+production isolation. Run:
 
 ```bash
 python3 -m unittest tools.tests.test_test_af -v
