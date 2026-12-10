@@ -128,6 +128,10 @@ void DefaultBearerContext::establish(const BearerParameters &parameters, bool re
     m_parameters = parameters;
     m_established = true;
     m_ueReady = false;
+    // A dedicated bearer carries its negotiated MBR from setup, not only from
+    // a later E-RAB Modify. Install the bucket here so the first GBR packet is
+    // already subject to the rate the network signalled.
+    updateMbr(qos::Now());
 }
 
 void DefaultBearerContext::activateUe(uint32_t ueId, uint8_t epsBearerIdentity,

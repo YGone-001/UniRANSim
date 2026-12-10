@@ -243,6 +243,24 @@ TEST_CASE("lte/modify: NAS malformed unknown optional duplicate and QoS failures
     }
 }
 
+TEST_CASE("lte/modify: dedicated setup installs the negotiated MBR bucket")
+{
+    BearerContext b(BearerKind::DEDICATED);
+    b.establish({6, 1, 8, {0, 0, 0, 0}, 0x11, 0x22, 5,
+                 {1, 8, true, false, GbrQos{64000, 64000, 32000, 32000}}}, false);
+    const auto &ul = b.mbr(true);
+    const auto &dl = b.mbr(false);
+    REQUIRE(ul.policy().kind() == qos::Policy::Kind::Finite);
+    REQUIRE(dl.policy().kind() == qos::Policy::Kind::Finite);
+    CHECK(ul.policy().rate() == 64000);
+    CHECK(dl.policy().rate() == 64000);
+
+    BearerContext plain(BearerKind::DEDICATED);
+    plain.establish({6, 5, 8, {0, 0, 0, 0}, 0x11, 0x22, 5,
+                     {5, 8, true, false, {}}}, false);
+    CHECK(plain.mbr(true).policy().kind() != qos::Policy::Kind::Finite);
+}
+
 TEST_CASE("lte/modify: EPS QoS extensions are retained without throughput enforcement")
 {
     for (size_t length : {size_t(1), size_t(5), size_t(9), size_t(13)})
