@@ -345,7 +345,7 @@ void GtpTask::handleUplinkData(int ueId, int psi, OctetString &&pdu, const beare
     const auto size = static_cast<uint64_t>(pdu.length());
     auto *ueRate = m_rateLimiter.ue(ueId, true);
     auto *sessionRate = m_rateLimiter.session(sessionInd, true);
-    if (qos::Admit(size, m_now(), ueRate, sessionRate) == qos::Admission::Accepted)
+    if (qos::Admit(size, m_now(), ueRate, sessionRate, "ul") == qos::Admission::Accepted)
     {
         gtp::GtpMessage gtp{};
         gtp.payload = std::move(pdu);
@@ -425,7 +425,7 @@ void GtpTask::handleUdpReceive(const udp::NwUdpServerReceive &msg)
         const auto size = static_cast<uint64_t>(gtp->payload.length());
         auto *ueRate = m_rateLimiter.ue(GetUeId(sessionInd), false);
         auto *sessionRate = m_rateLimiter.session(sessionInd, false);
-        if (qos::Admit(size, m_now(), ueRate, sessionRate) == qos::Admission::Accepted)
+        if (qos::Admit(size, m_now(), ueRate, sessionRate, "dl") == qos::Admission::Accepted)
         {
             auto w = std::make_unique<NmGnbGtpToRls>(NmGnbGtpToRls::DATA_PDU_DELIVERY);
             w->ueId = GetUeId(sessionInd);

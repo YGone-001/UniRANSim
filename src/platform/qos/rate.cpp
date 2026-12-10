@@ -11,11 +11,18 @@ namespace
 constexpr uint64_t ByteCost = 8'000'000;
 static_assert(MaximumBurst <= std::numeric_limits<uint64_t>::max() / ByteCost);
 
+DecisionSink g_decisionSink = nullptr;
+
 void SaturatingAdd(uint64_t &counter, uint64_t amount)
 {
     counter += std::min(amount, std::numeric_limits<uint64_t>::max() - counter);
 }
 } // namespace
+
+void SetDecisionSink(DecisionSink sink)
+{
+    g_decisionSink = sink;
+}
 
 Tick Now()
 {
@@ -121,32 +128,53 @@ std::string Bucket::summary() const
            " forwarding-failed=" + traffic(m_counters.forwardingFailed);
 }
 
-Admission Admit(uint64_t bytes, Tick now, Bucket *first, Bucket *second)
+Admission Admit(uint64_t bytes, Tick now, Bucket *first, Bucket *second, const char *tag)
 {
     if (first == second)
         second = nullptr;
-    for (auto *bucket : {first, second})
+    uint64_t before1 = 0, afterRefill1 = 0, before2 = 0, afterRefill2 = 0;
+    if (first)
     {
-        if (bucket)
-        {
-            bucket->refill(now);
-            bucket->m_counters.offered.record(bytes);
-        }
+        before1 = first->m_credit;
+        first->refill(now);
+        afterRefill1 = first->m_credit;
+        first->m_counters.offered.record(bytes);
     }
+    if (second)
+    {
+        before2 = second->m_credit;
+        second->refill(now);
+        afterRefill2 = second->m_credit;
+        second->m_counters.offered.record(bytes);
+    }
+    const auto emit = [&](Bucket *bucket, int index, uint64_t before, uint64_t afterRefill, bool admitted,
+                          Admission admission, uint64_t after) {
+        if (g_decisionSink)
+            g_decisionSink(Decision{now, bytes, before, afterRefill, after, bucket->policy().rate(),
+                                    bucket->policy().burst(), index, tag, admitted, admission});
+    };
     if (first && !first->allows(bytes))
     {
         first->m_counters.rejected.record(bytes);
+        emit(first, 0, before1, afterRefill1, false, Admission::FirstLimit, afterRefill1);
         return Admission::FirstLimit;
     }
     if (second && !second->allows(bytes))
     {
         second->m_counters.rejected.record(bytes);
+        emit(second, 1, before2, afterRefill2, false, Admission::SecondLimit, afterRefill2);
         return Admission::SecondLimit;
     }
     if (first)
+    {
         first->consume(bytes);
+        emit(first, 0, before1, afterRefill1, true, Admission::Accepted, first->m_credit);
+    }
     if (second)
+    {
         second->consume(bytes);
+        emit(second, 1, before2, afterRefill2, true, Admission::Accepted, second->m_credit);
+    }
     return Admission::Accepted;
 }
 

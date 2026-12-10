@@ -6,6 +6,8 @@
 // See README, LICENSE, and CONTRIBUTING files for licensing details.
 //
 
+#include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 #include <unordered_map>
@@ -18,6 +20,7 @@
 #include <lib/app/cli_cmd.hpp>
 #include <lib/app/proc_table.hpp>
 #include <utils/constants.hpp>
+#include <platform/qos/rate.hpp>
 #include <utils/io.hpp>
 #include <utils/options.hpp>
 #include <utils/yaml_utils.hpp>
@@ -225,6 +228,16 @@ static void Loop()
 
 int main(int argc, char **argv)
 {
+    if (std::getenv("UNIRANSIM_QOS_TRACE") != nullptr)
+        qos::SetDecisionSink(+[](const qos::Decision &d) {
+            std::fprintf(stderr,
+                "QOSDEC tag=%s bucket=%d now=%llu bytes=%llu rate=%llu burst=%llu cb=%llu car=%llu ca=%llu "
+                "admitted=%d admission=%d\n",
+                d.tag ? d.tag : "-", d.bucket, (unsigned long long)d.now, (unsigned long long)d.bytes,
+                (unsigned long long)d.rate, (unsigned long long)d.burst, (unsigned long long)d.creditBeforeRefill,
+                (unsigned long long)d.creditAfterRefill, (unsigned long long)d.creditAfter, d.admitted ? 1 : 0,
+                static_cast<int>(d.admission));
+        });
     app::Initialize();
     ReadOptions(argc, argv);
 

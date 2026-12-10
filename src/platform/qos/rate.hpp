@@ -71,6 +71,26 @@ struct Counters
 
 enum class Admission { Accepted, FirstLimit, SecondLimit };
 
+// Bounded, opt-in per-decision diagnostic record. Disabled unless a sink is
+// installed (for example from an application under a test environment flag).
+struct Decision
+{
+    Tick now{};
+    uint64_t bytes{};
+    uint64_t creditBeforeRefill{};
+    uint64_t creditAfterRefill{};
+    uint64_t creditAfter{};
+    uint64_t rate{};
+    uint64_t burst{};
+    int bucket{};
+    const char *tag{};
+    bool admitted{};
+    Admission admission{Admission::Accepted};
+};
+
+using DecisionSink = void (*)(const Decision &);
+void SetDecisionSink(DecisionSink sink);
+
 class Bucket
 {
   public:
@@ -83,7 +103,7 @@ class Bucket
     std::string summary() const;
 
   private:
-    friend Admission Admit(uint64_t bytes, Tick now, Bucket *first, Bucket *second);
+    friend Admission Admit(uint64_t bytes, Tick now, Bucket *first, Bucket *second, const char *tag);
 
     Policy m_policy;
     Counters m_counters;
@@ -99,7 +119,7 @@ class Bucket
 
 // Resolve constraints in order. Report only the first refusal, and debit
 // each distinct bucket exactly once, after both constraints pass.
-Admission Admit(uint64_t bytes, Tick now, Bucket *first, Bucket *second = nullptr);
+Admission Admit(uint64_t bytes, Tick now, Bucket *first, Bucket *second = nullptr, const char *tag = nullptr);
 
 struct Directions
 {

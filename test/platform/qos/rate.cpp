@@ -1,6 +1,9 @@
 #include <ext/doctest/doctest.h>
 #include <platform/qos/rate.hpp>
 
+#include <string>
+#include <vector>
+
 #include <algorithm>
 #include <array>
 #include <limits>
@@ -128,4 +131,40 @@ TEST_CASE("platform/qos: atomic hierarchy agrees with independent cumulative ref
         CHECK(buckets[i].counters().admitted.bytes == reference[i].admitted);
         CHECK(buckets[i].counters().rejected.bytes == reference[i].rejected);
     }
+}
+
+
+namespace
+{
+std::vector<qos::Decision> g_decisions;
+void CollectDecision(const qos::Decision &decision)
+{
+    g_decisions.push_back(decision);
+}
+} // namespace
+
+TEST_CASE("platform/qos: optional decision sink reports refill, credit and admission")
+{
+    qos::SetDecisionSink(CollectDecision);
+    g_decisions.clear();
+    qos::Bucket bucket;
+    const auto policy = qos::Policy::Finite(8000, 1000, 1000);
+    REQUIRE(policy);
+    REQUIRE(bucket.replace(*policy, 1, 0));
+    CHECK(qos::Admit(400, 0, &bucket, nullptr, "ul") == qos::Admission::Accepted);
+    CHECK(qos::Admit(700, 0, &bucket, nullptr, "ul") == qos::Admission::FirstLimit);
+    qos::SetDecisionSink(nullptr);
+    REQUIRE(g_decisions.size() == 2);
+    const auto &first = g_decisions[0];
+    CHECK(first.admitted);
+    REQUIRE(first.tag != nullptr);
+    CHECK(std::string(first.tag) == "ul");
+    CHECK(first.bucket == 0);
+    CHECK(first.creditBeforeRefill == 1000ull * 8'000'000);
+    CHECK(first.creditAfterRefill == first.creditBeforeRefill);
+    CHECK(first.creditAfter == first.creditAfterRefill - 400ull * 8'000'000);
+    const auto &second = g_decisions[1];
+    CHECK_FALSE(second.admitted);
+    CHECK(second.admission == qos::Admission::FirstLimit);
+    CHECK(second.bytes == 700);
 }
