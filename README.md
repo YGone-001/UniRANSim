@@ -87,7 +87,7 @@ recreation and two sessions using one authorized DNN.
 | NR PDCP/RLC composition | Deterministically verified in isolation | Bidirectional AM, UM loss and reordering, protected retransmission, backpressure and generation fencing |
 | LTE Attach/Detach/Service Request over SRB1 | Real EPC IPv4 Attach and Detach verified | Current live regression covers the production simulated Uu path. Service Request has separate multiprocess evidence. |
 | LTE default and dedicated bearers | Multiprocess verified | Protected NAS and E-RAB Modify exercise TFT changes, S1-U replacement and continuity on IPv4 and IPv4v6. |
-| LTE and NR rate enforcement | Bounded profile | LTE non-GBR UE-AMBR, UE APN-AMBR uplink and dedicated GBR bearer MBR. NR Profile 2 uses atomic UE/PSI admission across both supported non-GBR QFIs. |
+| LTE and NR rate enforcement | Real-core hierarchical QoS qualified | LTE non-GBR UE-AMBR, APN-AMBR and dedicated GBR MBR; NR Profile 2 atomic UE/PSI admission. Real EPC GBR/MBR on a dedicated bearer and real 5GC shared Session-AMBR (default + dynamic QFI) and shared UE-AMBR (two PDU sessions) are qualified with bounded traffic; see [harness](docs/operations/hierarchical-qos-acceptance-harness.md). |
 | NR QoS flow modification | Multiprocess verified (Profile 2) | One added non-GBR QFI shares the established DRB. Protected NAS, RRC and NGAP cover add, update and release. |
 | LTE DRB user plane (PDCP/RLC AM/GTP-U/TUN) | Real EPC IPv4, IPv6 and IPv4v6 verified | Simulated Uu and IPv4 S1-U. The lab IPv6 prefix is acquired over the bearer and routed within the lab. |
 | LTE ECM-IDLE paging restoration | Accepted | Real PCCH paging and Service Request (multi-process verified) |

@@ -1831,3 +1831,21 @@ sets one. Current values:
 - This is the only exception to the local-only `reports/` rule: the four assets
   are copied into the tracked repository by explicit owner instruction. Do not
   commit any other file from `reports/`.
+
+## Hierarchical QoS acceptance tooling
+
+- `tools/qos_acceptance/` is offline analysis and lifecycle tooling: envelope
+  reconciliation that mirrors `qos::Bucket`, `QOSDEC` and LTE bucket-summary
+  parsing, bounded traffic plans, non-overwriting run directories and cleanup,
+  Rx/N5 AF-session lifecycles, and CAS subscriber policy with a `wx` backup and
+  a drift-refusing restore. It never starts a core, carries no subscriber
+  identity, and is never linked into a simulator binary.
+- Live orchestration stays in local `reports/evidence/` scripts and supplies
+  explicit configuration. Production runs stay free of `QOSDEC`; record
+  diagnostic runs separately.
+- A dedicated bearer's negotiated MBR is installed when the bearer is
+  established, not only by a later E-RAB Modify. The negotiated values remain
+  the network's; never substitute test values for what S1AP signalled.
+- Cleanup failures are reported in the run result; never mask them by
+  restarting a core network. See
+  `docs/operations/hierarchical-qos-acceptance-harness.md`.

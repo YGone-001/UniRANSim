@@ -6,10 +6,15 @@ used by the test AF; it is never linked into the eNB, gNB or UE binaries.
 """
 from __future__ import annotations
 
+import secrets
 import socket
 from dataclasses import dataclass, field
 
 from . import diameter as d
+
+def _message_id(value: int | None) -> int:
+    return secrets.randbits(32) if value is None else value
+
 
 @dataclass
 class Flow:
@@ -47,11 +52,21 @@ class MediaComponent:
     qos_reference: str = ""
     flows: list[Flow] = field(default_factory=list)
     af_charging_id: str = "uniransim-test-af"
+    max_bandwidth_ul: int = 0
+    max_bandwidth_dl: int = 0
+    min_bandwidth_ul: int = 0
+    min_bandwidth_dl: int = 0
 
     def avps(self) -> bytes:
         vendor = d.THREEGPP_VENDOR
         children = [d.encode_uint32(d.MEDIA_COMPONENT_NUMBER, self.number, vendor=vendor),
                     d.encode_uint32(d.MEDIA_TYPE, self.media_type, vendor=vendor)]
+        for code, value in ((d.MAX_REQUESTED_BANDWIDTH_UL, self.max_bandwidth_ul),
+                            (d.MAX_REQUESTED_BANDWIDTH_DL, self.max_bandwidth_dl),
+                            (d.MIN_REQUESTED_BANDWIDTH_UL, self.min_bandwidth_ul),
+                            (d.MIN_REQUESTED_BANDWIDTH_DL, self.min_bandwidth_dl)):
+            if value:
+                children.append(d.encode_uint32(code, value, vendor=vendor))
         for index, flow in enumerate(self.flows, start=1):
             children.append(d.encode_grouped(
                 d.MEDIA_SUB_COMPONENT,
@@ -73,6 +88,8 @@ class RxRequest:
     destination_host: str = ""
     media: list[MediaComponent] = field(default_factory=list)
     subscription_id_type: int = d.SUBSCRIPTION_ID_END_USER_IMSI
+    hop_by_hop: int | None = None
+    end_to_end: int | None = None
 
     def aar(self) -> bytes:
         avps = [
@@ -93,7 +110,9 @@ class RxRequest:
         avps.append(d.encode_address(address_code, self.ue_address))
         for component in self.media:
             avps.append(component.avps())
-        return d.encode_message(d.CMD_AA, d.RX_APPLICATION_ID, avps, request=True)
+        return d.encode_message(d.CMD_AA, d.RX_APPLICATION_ID, avps, request=True,
+                                hop_by_hop=_message_id(self.hop_by_hop),
+                                end_to_end=_message_id(self.end_to_end))
 
     def str_message(self, cause: int = 1) -> bytes:
         avps = [
@@ -104,7 +123,9 @@ class RxRequest:
             d.encode_uint32(d.AUTH_APPLICATION_ID, d.RX_APPLICATION_ID),
             d.encode_uint32(d.TERMINATION_CAUSE, cause),
         ]
-        return d.encode_message(d.CMD_SESSION_TERMINATION, d.RX_APPLICATION_ID, avps, request=True)
+        return d.encode_message(d.CMD_SESSION_TERMINATION, d.RX_APPLICATION_ID, avps, request=True,
+                                hop_by_hop=_message_id(self.hop_by_hop),
+                                end_to_end=_message_id(self.end_to_end))
 
 
 def parse_answer(message: d.Message) -> dict:
