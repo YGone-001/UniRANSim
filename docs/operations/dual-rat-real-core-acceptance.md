@@ -65,7 +65,7 @@ by an S1 association loss during Create Bearer (PGW-C GTP timeout); the first
 abnormal event and owning layer are tracked in the final report. Real-core AF
 use — a new PCRF Diameter peer, PCF AF permissions/BSF binding and any shared
 `cmnet` policy mutation — is not in the standing authorization. It is scoped in
-`reports/dual-rat-real-core-additional-policy-authorization.md`. The deployed PCF
+`reports/documents/dual-rat-real-core-additional-policy-authorization.md`. The deployed PCF
 also ignores `qos_profiles` placed at the YAML root (the parser reads it under
 `pcf:`), so a `qosReference` mapping is not effective until that is corrected;
 this is a source-confirmed configuration defect, not a simulator issue.

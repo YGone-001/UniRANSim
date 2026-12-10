@@ -1799,7 +1799,7 @@ sets one. Current values:
   allowlisted peer; the CLI refuses live execution by default.
 - Real-core AF operations — a new PCRF Diameter peer, PCF AF permission or BSF
   binding, or a shared `cmnet` policy mutation — stay behind
-  `reports/dual-rat-real-core-additional-policy-authorization.md`. The deployed
+  `reports/documents/dual-rat-real-core-additional-policy-authorization.md`. The deployed
   PCF parses `qos_profiles` only under the `pcf:` mapping; a YAML root-level list
   is ignored, so a `qosReference` mapping is ineffective until corrected.
 - A shared NF image change needs explicit owner authorization, a byte-identical
@@ -1812,7 +1812,7 @@ sets one. Current values:
 ## Reports and stage deliverables
 
 - A new development stage gets its own stage-themed final report under
-  `reports/` (for example `reports/<stage-topic>-final-report.md`). Do not write
+  `reports/documents/` (for example `reports/documents/<stage-topic>-final-report.md`). Do not write
   every stage's final report into one fixed filename; preserve the previous
   stage's report instead of overwriting it.
 - Final report Markdown files under `reports/` are never committed to Git. Keep
