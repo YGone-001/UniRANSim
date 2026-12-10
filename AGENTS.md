@@ -1817,3 +1817,17 @@ sets one. Current values:
   stage's report instead of overwriting it.
 - Final report Markdown files under `reports/` are never committed to Git. Keep
   reports and raw evidence local, and never force-add them.
+
+## Branding assets
+
+- Canonical tracked branding lives in `assets/branding/`:
+  `uniransim-banner.svg`/`.png`, `uniransim-logo.svg`/`.png`, and a short
+  `README.md`. These are documentation resources only: never add them to a
+  CMake target or runtime installation.
+- Preserve the owner-approved artwork byte-identically; do not regenerate,
+  recolor, crop or convert it, and keep the SVGs free of scripts and external
+  references. Reference them with repository-relative paths and never from
+  `reports/`.
+- This is the only exception to the local-only `reports/` rule: the four assets
+  are copied into the tracked repository by explicit owner instruction. Do not
+  commit any other file from `reports/`.

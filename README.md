@@ -1,4 +1,12 @@
 <p align="center">
+  <img
+    src="assets/branding/uniransim-banner.svg"
+    alt="UniRANSim — LTE + 5G NR Radio Access Network Simulator"
+    width="850"
+  />
+</p>
+
+<p align="center">
 <img src="https://img.shields.io/badge/UniRANSim-LTE%20%2B%205G%20NR-blue" />
 <img src="https://img.shields.io/badge/3GPP-R15-orange" />
 <img src="https://img.shields.io/badge/License-AGPL--3.0-green"/>
