@@ -15,6 +15,7 @@ compiled or linked into `lte-enb`, `lte-ue`, `nr-gnb`, `nr-ue` or `nr-cli`.
 | `session.py` | Attributable AF session manager with bounded lifecycle evidence. |
 | `operational.py` | Explicitly-gated live runners, notification sink, config validation. |
 | `rx_server.py` | Listening Rx peer: accepts the PCRF's connection, answers CER/CEA, drives AAR/STR, answers DWR. |
+| `flows.py` | Canonical TS 29.214 uplink (`permit in`) / downlink (`permit out`) Flow-Description builders. |
 | `__main__.py` | Offline encoder CLI and gated `run-rx`/`run-n5`. |
 
 ## Rx peer modes
@@ -40,7 +41,9 @@ Flow-Description direction follows TS 29.214: **`in` is uplink**
 backwards makes the core compile the server port as a local port, so uplink
 traffic fails QoS-rule classification. Build uplink rules as
 `permit in <proto> from <ue> to <server> <port>` and downlink rules as
-`permit out <proto> from <server> <port> to <ue>`.
+`permit out <proto> from <server> <port> to <ue>`, or use
+`flows.uplink()` / `flows.downlink()` / `flows.media_flows()`; deterministic
+tests cover the reversed-direction regression.
 
 N5 termination is `POST /npcf-policyauthorization/v1/app-sessions/{id}/delete`
 (not HTTP DELETE); the adapter uses that operation. |

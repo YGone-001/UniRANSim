@@ -12,7 +12,7 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from tools.test_af import diameter as d
-from tools.test_af import n5
+from tools.test_af import flows, n5
 from tools.test_af.rx import Flow, MediaComponent as RxMedia, RxClient, RxRequest
 from tools.test_af.rx_server import RxPeerListener
 from tools.test_af.session import AfSessionManager
@@ -463,6 +463,47 @@ class RxPeerListenerTests(unittest.TestCase):
         listener.accept()
         self.assertEqual(listener.aar(sample_rx_request()).result_code(), 5001)
         listener.close()
+
+
+class FlowDirectionTests(unittest.TestCase):
+    """Regression for the confirmed TS 29.214 direction defect."""
+
+    def test_uplink_is_in_and_downlink_is_out(self):
+        up = flows.uplink("10.0.0.2", "10.45.0.1", 42009)
+        down = flows.downlink("10.0.0.2", "10.45.0.1", 42009)
+        self.assertEqual(up.ip_filter_rule(), "permit in 17 from 10.0.0.2 to 10.45.0.1 42009")
+        self.assertEqual(down.ip_filter_rule(), "permit out 17 from 10.45.0.1 42009 to 10.0.0.2")
+        self.assertTrue(flows.is_uplink(up))
+        self.assertTrue(flows.is_downlink(down))
+        self.assertFalse(flows.is_uplink(down))
+
+    def test_media_flows_pair(self):
+        pair = flows.media_flows("10.0.0.2", "10.45.0.1", 42009)
+        self.assertEqual([flows.is_uplink(f) for f in pair], [True, False])
+        self.assertIn("permit in", pair[0].ip_filter_rule())
+        self.assertIn("permit out", pair[1].ip_filter_rule())
+
+    def test_reversed_direction_is_regression(self):
+        # The previous defect: uplink written as "permit out ... from ue to server".
+        wrong = Flow("out", rule="permit out 17 from 10.0.0.2 to 10.45.0.1 42009")
+        self.assertFalse(flows.is_uplink(wrong))
+        self.assertNotEqual(wrong.ip_filter_rule(), flows.uplink("10.0.0.2", "10.45.0.1", 42009).ip_filter_rule())
+
+    def test_server_port_required(self):
+        with self.assertRaises(ValueError):
+            flows.uplink("10.0.0.2", "10.45.0.1", 0)
+        with self.assertRaises(ValueError):
+            flows.downlink("10.0.0.2", "10.45.0.1", -1)
+
+    def test_flows_nest_under_med_sub_comps(self):
+        media = n5.MediaComponent(med_comp_n=1, med_type="DATA",
+                                  flows=[f.ip_filter_rule() for f in flows.media_flows("10.0.0.2", "10.45.0.1", 42009)])
+        request = n5.N5Request(af_app_id="uniransim-test-af", dnn="cmnet",
+                                notif_uri="http://127.0.0.1:1/notify", ue_ipv4="10.0.0.2", media=[media])
+        body = json.loads(request.create_body())["ascReqData"]["medComponents"]["1"]
+        self.assertEqual(body["medSubComps"]["1"]["fDescs"],
+                         ["permit in 17 from 10.0.0.2 to 10.45.0.1 42009",
+                          "permit out 17 from 10.45.0.1 42009 to 10.0.0.2"])
 
 
 if __name__ == "__main__":
