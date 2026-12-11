@@ -1863,3 +1863,16 @@ sets one. Current values:
 - Historical reanalysis is labelled `NEW_EVIDENCE_REANALYSIS` over
   `HISTORICAL_RUNTIME_RESULT`; it is never described as a new live execution.
   An LTE run without `QOSDEC` cannot satisfy the per-decision replay bar.
+
+## Lifecycle stability and acceptance completeness
+
+- `qos_acceptance.acceptance` full-delivery compares offered, admitted and
+  delivered packet counts and bytes; declared policy rate/burst and credit
+  capacity are checked, run identity cannot be mixed, byte conversion needs an
+  explicit protocol overhead, and FAILED outranks INSUFFICIENT. A required
+  subset yields PARTIAL_ACCEPTANCE, never full scenario ACCEPTED.
+- Repeated lifecycle and bounded soak use the production binaries in private
+  namespaces: `tools/lte-dual-stack-integration.py --repeat` and
+  `tools/nr-deterministic-integration.py --full-bearer --repeat`, plus
+  `--soak-seconds/--soak-interval`. Evidence per cycle and `*-soak.json` remain
+  local. See `docs/operations/lifecycle-stability-testing.md`.

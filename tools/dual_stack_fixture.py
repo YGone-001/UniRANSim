@@ -3,6 +3,8 @@
 from contextlib import ExitStack
 import ipaddress
 import json
+import os
+from pathlib import Path
 import socket
 import struct
 import subprocess
@@ -293,3 +295,35 @@ def verify_rate_window(window, indices, bps, *, initial_bytes=None, limited):
                     f"{window['window']} {direction}: control lost packets ({delivered}/{offered})")
     window.setdefault("envelopes", []).append({"flows": indices, "bps": bps, "initial_credit_upper_bytes": initial,
                                                "delivery_envelope_bytes": envelope, "limited": limited})
+
+
+def process_sample(pid):
+    """Bounded resource sample for a long-running production process."""
+    status = Path(f"/proc/{pid}/status").read_text()
+    values = {}
+    for line in status.splitlines():
+        if line.startswith(("VmRSS:", "VmHWM:", "Threads:")):
+            key, value = line.split(":", 1)
+            values[key] = int(value.strip().split()[0])
+    fd_dir = Path(f"/proc/{pid}/fd")
+    fds = list(fd_dir.iterdir())
+    sockets = 0
+    for fd in fds:
+        try:
+            if "socket:" in os.readlink(fd):
+                sockets += 1
+        except OSError:
+            pass
+    values["fds"] = len(fds)
+    values["sockets"] = sockets
+    return values
+
+
+def soak_windows(seconds, interval):
+    start = time.monotonic()
+    end = start + seconds
+    while time.monotonic() < end:
+        yield time.monotonic()
+        delay = min(interval, end - time.monotonic())
+        if delay > 0:
+            time.sleep(delay)

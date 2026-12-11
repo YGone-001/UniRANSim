@@ -996,7 +996,12 @@ int main(int argc, char **argv)
             };
             const auto first = alpha();
             nas.establish(2, nas.receiveEstablishment(2, "beta"), "beta", OctetString::FromHex("0a460202"), true);
-            require(readable(STDIN_FILENO, 15000) && std::cin.get() == 'r', "initial IP test did not request release");
+            {
+                const auto *soak_env = std::getenv("UNIRANSIM_SOAK_SECONDS");
+                const int soak_ms = soak_env ? std::atoi(soak_env) * 1000 : 0;
+                require(readable(STDIN_FILENO, 15000 + soak_ms) && std::cin.get() == 'r',
+                        "initial IP test did not request release");
+            }
             nas.release(1, true);
             std::cout << "NR-IP-ALPHA-RELEASED" << std::endl;
             require(alpha() != first, "recreated IPv6 session reused a DL TEID");

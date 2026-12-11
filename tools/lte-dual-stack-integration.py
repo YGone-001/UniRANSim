@@ -15,7 +15,7 @@ import tempfile
 import threading
 import time
 
-from dual_stack_fixture import Tunnel, rate_window, record_wire, require, tun_for, udp_packet, verify_rate_window
+from dual_stack_fixture import Tunnel, process_sample, rate_window, record_wire, require, soak_windows, tun_for, udp_packet, verify_rate_window
 
 
 # Linux SO_TIMESTAMPNS_NEW sends two signed 64-bit fields on all architectures.
@@ -150,7 +150,7 @@ pdnType: { {'ipv4':'IPv4', 'ipv6':'IPv6', 'ipv4v6':'IPv4v6'}[scenario] }
 enbLink: {{localAddress: 127.0.0.1, localPort: 4999, address: 127.0.0.2, port: 4998, tac: 1, timeoutMs: 15000}}
 uu: {{localAddress: 127.0.0.1, localPort: 4996, address: 127.0.0.2, port: 4997}}
 tun: {{required: true, namePrefix: iptest, mtu: 1400, routes: [10.70.1.9/32, 10.70.1.10/32, 10.70.1.11/32]}}
-lifecycle: {{scenario: detach, triggerAfterMs: {23000 if rates else 15000 if modify else 6500}, procedureTimeoutMs: 5000}}
+lifecycle: {{scenario: detach, triggerAfterMs: {max(23000 if rates else 15000 if modify else 6500, int(os.environ.get("UNIRANSIM_SOAK_SECONDS", "0")) * 1000 + 12000)}, procedureTimeoutMs: 5000}}
 """)
         sock = owned.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
         sock.bind(("127.0.0.3", 2152))
@@ -191,7 +191,16 @@ lifecycle: {{scenario: detach, triggerAfterMs: {23000 if rates else 15000 if mod
                 tun_for("10.70.1.2", present=False)
             tunnel.probe_flows(device, flows)
             record_wire(output, tunnel)
-        require(ue.wait(timeout=26 if rates else 18) == 0, "production UE did not complete EPS detach")
+            soak = int(os.environ.get("UNIRANSIM_SOAK_SECONDS", "0"))
+            if soak:
+                samples = []
+                for _ in soak_windows(soak, int(os.environ.get("UNIRANSIM_SOAK_INTERVAL", "20"))):
+                    tunnel.probe_flows(device, flows)
+                    samples.append({"timestamp_ns": time.monotonic_ns(),
+                                    "enb": process_sample(enb.pid), "ue": process_sample(ue.pid),
+                                    "interfaces": [name for _, name in socket.if_nameindex()]})
+                (output / "lte-soak.json").write_text(json.dumps(samples, indent=2) + "\n")
+        require(ue.wait(timeout=(26 if rates else 60) + int(os.environ.get("UNIRANSIM_SOAK_SECONDS", "0")) + 20) == 0, "production UE did not complete EPS detach")
         wait_marker(mme, mmelog, "release_complete=1")
         wait_marker(ue, logs["lte-ue"], "EPS Detach accepted")
         tun_for(assigned, present=False)
@@ -361,12 +370,16 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--modify", action="store_true")
     mode.add_argument("--rates", action="store_true")
-    parser.add_argument("--repeat", type=int, choices=(1, 3), default=3)
+    parser.add_argument("--repeat", type=int, choices=tuple(range(1, 21)), default=3)
     parser.add_argument("--isolated-from", help=argparse.SUPPRESS)
+    parser.add_argument("--soak-seconds", type=int, default=0, help=argparse.SUPPRESS)
+    parser.add_argument("--soak-interval", type=int, default=20, help=argparse.SUPPRESS)
     args = parser.parse_args()
     modify = args.modify or args.rates
     if (modify and args.scenario == "ipv6") or (not modify and args.scenario == "ipv4"):
         parser.error("use IPv4 or IPv4v6 for --modify, or IPv6/IPv4v6 for the dual-stack regression")
+    os.environ["UNIRANSIM_SOAK_SECONDS"] = str(args.soak_seconds)
+    os.environ["UNIRANSIM_SOAK_INTERVAL"] = str(args.soak_interval)
     if args.isolated_from:
         run_isolated(args.build, args.output, args.scenario, args.isolated_from, modify, args.rates)
         return
@@ -377,8 +390,9 @@ def main():
         subprocess.run(["unshare", "--net", "--pid", "--fork", "--kill-child", "--mount-proc", "--",
                         sys.executable, Path(__file__).resolve(), args.build, out,
                         "--scenario", args.scenario, "--isolated-from", os.readlink("/proc/self/ns/net"),
+                        "--soak-seconds", str(args.soak_seconds), "--soak-interval", str(args.soak_interval),
                         *(("--rates",) if args.rates else ("--modify",) if args.modify else ())],
-                       check=True, timeout=40)
+                       check=True, timeout=40 + args.soak_seconds + 60)
 
 
 if __name__ == "__main__":

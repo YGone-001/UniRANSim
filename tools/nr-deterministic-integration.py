@@ -17,7 +17,8 @@ import tempfile
 import time
 
 from nr_fixture_bearer import RRC_CONFIG_FAULTS, Relay, verify_barred
-from dual_stack_fixture import Tunnel, rate_window, record_wire, require, tun_for, udp_packet, v6_packet, verify_rate_window
+from dual_stack_fixture import (Tunnel, process_sample, rate_window, record_wire, require, soak_windows,
+                                tun_for, udp_packet, v6_packet, verify_rate_window)
 
 GNB = """mcc: '999'
 mnc: '70'
@@ -400,6 +401,16 @@ def verify_ipv6_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, r
         first.send(wrong_v4, evidence=False)
         rejected.append((first.qfi, wrong_v4))
     sibling.probe(sibling_name, "10.70.2.2", "10.70.2.9", "sibling-initial", wrong_tunnel=first)
+    soak = int(os.environ.get("UNIRANSIM_SOAK_SECONDS", "0"))
+    if soak:
+        samples = []
+        for _ in soak_windows(soak, int(os.environ.get("UNIRANSIM_SOAK_INTERVAL", "20"))):
+            first.probe_flows(first_tun, flows)
+            sibling.probe(sibling_name, "10.70.2.2", "10.70.2.9", "sibling-soak")
+            samples.append({"timestamp_ns": time.monotonic_ns(),
+                            "gnb": process_sample(gnb.pid), "ue": process_sample(ue.pid),
+                            "interfaces": [name for _, name in socket.if_nameindex()]})
+        (output / "nr-soak.json").write_text(json.dumps(samples, indent=2) + "\n")
 
     release()
     wait_for(peer, peer_log, "NR-IP-ALPHA-RELEASED", 8)
@@ -855,7 +866,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--repeat", type=int, choices=(1, 3), default=3)
+    parser.add_argument("--repeat", type=int, choices=tuple(range(1, 21)), default=3)
     profiles = parser.add_mutually_exclusive_group()
     profiles.add_argument("--bearer-aware", action="store_true")
     profiles.add_argument("--full-bearer", action="store_true")
@@ -864,6 +875,8 @@ def main():
                         "missing-key", "capability", "release-pending", "protected-mac", "barred") + DATA_FAULTS + IP_SCENARIOS + QOS_SCENARIOS)
     parser.add_argument("--isolated-from", help=argparse.SUPPRESS)
     parser.add_argument("--runtime-dir", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--soak-seconds", type=int, default=0, help=argparse.SUPPRESS)
+    parser.add_argument("--soak-interval", type=int, default=20, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.full_bearer and args.scenario not in ("success", *DATA_FAULTS, *IP_SCENARIOS, *QOS_SCENARIOS):
         parser.error("this scenario belongs to the SRB-aware profile")
@@ -872,6 +885,8 @@ def main():
     if args.scenario != "success" and not (args.bearer_aware or args.full_bearer):
         parser.error("fault scenarios require bearer-aware profile")
     build, output = args.build.resolve(), args.output.resolve()
+    os.environ["UNIRANSIM_SOAK_SECONDS"] = str(args.soak_seconds)
+    os.environ["UNIRANSIM_SOAK_INTERVAL"] = str(args.soak_interval)
     if args.isolated_from:
         if args.runtime_dir is None:
             parser.error("isolated run requires its parent-owned runtime directory")
@@ -896,12 +911,13 @@ def main():
         with tempfile.TemporaryDirectory(prefix="uniransim-nr-") as runtime:
             command = ["unshare", "--net", "--pid", "--fork", "--kill-child", "--mount-proc", "--",
                        sys.executable, Path(__file__).resolve(), build, run, "--runtime-dir", runtime,
-                       "--isolated-from", os.readlink("/proc/self/ns/net")]
+                       "--isolated-from", os.readlink("/proc/self/ns/net"),
+                       "--soak-seconds", str(args.soak_seconds), "--soak-interval", str(args.soak_interval)]
             if args.full_bearer:
                 command += ["--full-bearer", "--scenario", args.scenario]
             elif args.bearer_aware:
                 command += ["--bearer-aware", "--scenario", args.scenario]
-            subprocess.run(command, check=True, timeout=75)
+            subprocess.run(command, check=True, timeout=120 + args.soak_seconds + 60)
 
 
 if __name__ == "__main__":
