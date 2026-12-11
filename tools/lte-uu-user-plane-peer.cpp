@@ -909,7 +909,9 @@ int main(int argc, char **argv)
 
         if (wire)
             wire->acceptSetup();
-        const auto deadline = Clock::now() + std::chrono::seconds(120);
+        const auto *soakEnv = std::getenv("UNIRANSIM_SOAK_SECONDS");
+        const auto lifecycleSeconds = 120 + (soakEnv ? std::atoi(soakEnv) : 0);
+        const auto deadline = Clock::now() + std::chrono::seconds(lifecycleSeconds);
         auto drbTraceNext = Clock::now() + std::chrono::seconds(1);
         while (!g_stop && Clock::now() < deadline)
         {
