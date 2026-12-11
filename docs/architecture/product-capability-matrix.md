@@ -191,3 +191,48 @@ pending the consolidated proposal.
 - **Single-UE throughput**: kept strictly separated between legacy radio path on shared EPC (941.4 Mbps UL / 947.24 Mbps DL over 60 s, 999.71 Mbps 1 s peak, bottleneck PGW-U single thread) and production Uu+PDCP+RLC AM on isolated EPC (144.12 Mbps UL / 153.72 Mbps DL over 10 s).
 - **Deferred UE TUN scheduling candidate**: remains `BLOCKED` (`BLOCKED_HOST_CO_TENANCY`), preserved verbatim under `docs/history/evidence/tun-scheduling-candidate/` (not in production source).
 - **CI assertion count note**: Release full build runs `145,529` assertions while ASan/Coverage `--target nr-tests` builds run `145,506` assertions because `lte/fleet: the launcher starts and cleans up real lte ue processes` (`test/lte/process_fleet.cpp`) executes 23 child-process assertions only when sibling `lte-ue` exists.
+
+## Current audit: `14b23201` (2026-12-11)
+
+This section rebaselines the current tree without replacing the detailed
+records above. Audit basis: source entrypoints, deterministic case names,
+isolated harnesses and the documented live records. No live result was re-run
+on this SHA for the legacy performance/scale claims.
+
+Status vocabulary: `PRODUCTION` (wired into a production entrypoint),
+`DETERMINISTIC`, `ISOLATED`, `LIVE`, `SOURCE_ONLY`, `NOT_IMPLEMENTED`,
+`DEFERRED`, `BLOCKED_EXTERNAL`, `HISTORICAL`.
+
+| Area | LTE | NR | Evidence / boundary |
+|---|---|---|---|
+| RAN control (S1AP/NGAP, SCTP) | PRODUCTION, DETERMINISTIC, ISOLATED, LIVE | PRODUCTION, DETERMINISTIC, ISOLATED, LIVE | LTE `src/lte/enb/{app,multiplexer,codec}.cpp`; NR `src/nr/gnb/{sctp,ngap}`. NR has no NG Reset/reconnect tests |
+| NAS + AKA/security | PRODUCTION, DETERMINISTIC, LIVE | PRODUCTION, DETERMINISTIC, LIVE | LTE EIA/EEA; NR NIA/NEA. NR live NAS observed NIA2/NEA0; SUCI-B/EAP-AKA' are codec/unit-only |
+| Registration/Attach/Detach | PRODUCTION, DETERMINISTIC, ISOLATED, LIVE | PRODUCTION, DETERMINISTIC, ISOLATED, LIVE | repeated lifecycle below |
+| TAU / Registration Update | PRODUCTION, DETERMINISTIC; live periodic/inter-TA open | SOURCE_ONLY (no test) | keep distinct from attach |
+| Service Request / Paging | PRODUCTION, DETERMINISTIC, ISOLATED; live idle-release open | PRODUCTION, PAGING FIXTURE; restoration unverified | do not equate paging delivery with restoration |
+| Default/dedicated bearers and sessions | PRODUCTION; dedicated TFT/MBR isolated + live GBR/MBR | PRODUCTION; default + one non-GBR QFI; multi-session isolated + live | no GBR guarantee; NR no GBR flow |
+| E-RAB/PDU session modify/release | PRODUCTION, DETERMINISTIC, ISOLATED, LIVE (MBR) | PRODUCTION, DETERMINISTIC, ISOLATED; live flow modification open | QT: MBR modification is not aggregate AMBR modification |
+| IPv4/IPv6/IPv4v6 | PRODUCTION, ISOLATED (D7) | PRODUCTION, ISOLATED (Profile 2); LIVE IPv6/IPv4v6 depends on SMF CP2UP correction | GTP-U outer transport IPv4 |
+| RRC/SRB | PRODUCTION; SRB0 TM, SRB1 PDCP/RLC, AS SMC over simulated Uu | PRODUCTION in SRB-aware/Profile 2; legacy has raw RRC | NR reestablishment/resume/SRB2 NOT_IMPLEMENTED |
+| RLC/PDCP | PRODUCTION TM/AM10/AM12, DRB ciphering; no UM/UP integrity | PRODUCTION TM/AM12; UM/AM18 deterministic-only | component tests do not imply every profile uses them |
+| DRB/SDAP + N3/TUN | PRODUCTION over simulated Uu | PRODUCTION in Profile 2 only | legacy/SRB-aware keep raw IPv4 DATA |
+| Handover / mobility | RAN prep + isolated core path; live ingress refused | NOT_IMPLEMENTED (no N2/Xn) | historical evidence only |
+| Error/recovery | PRODUCTION SCTP loss/backoff/stale isolation; no S1 Reset/Error Indication | Limited NGAP/SCTP cleanup; no reconnect/T310-T311 | fault fixtures are isolated |
+| Multi-UE lifecycle | 512 isolated HISTORICAL at 5fe0334f; 256 real at 03c09aa9 | `-n` production option; scale/isolation NOT_ESTABLISHED | 512 online, 64 active concurrency, not 512-flow throughput |
+| Performance | legacy 941/947 Mbps shared EPC (60 s TCP, PGW-U bound); Uu+PDCP/RLC 144/154 (10 s diagnostic) HISTORICAL | no throughput/scale benchmark | current SHA not re-run |
+| QoS | UE-AMBR/APN-AMBR(UL)/GBR MBR live-qualified; APN-AMBR DL and UPF QER blocked by core | Session/UE-AMBR live-qualified; UPF QER not enforced by deployed data path | external UPF limitation, not simulator ownership |
+
+NR radio profiles must stay distinct: legacy raw, SRB-aware, and full
+bearer-aware Profile 2. Passing RLC/PDCP component tests or legacy-path
+results do not establish Profile 2 behaviour.
+
+### Corrected stale statements
+
+- `docs/architecture/lte-s1-setup.md` early text saying NAS/attach/bearer/RRC
+  are unsupported describes an old milestone, not the current tree.
+- The archived rebaseline report saying LTE user plane is IPv4-only and
+  protected NAS modification is unwired is obsolete.
+- Early NR protocol-doc scope statements for raw RRC/profile-1 do not apply to
+  the current SRB-aware/Profile 2 live results.
+- README previously merged the isolated and shared-EPC 512 records and dropped
+  the 10 s/SRTT and EPC-build qualifiers from the throughput claims; corrected.

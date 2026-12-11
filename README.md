@@ -90,12 +90,12 @@ recreation and two sessions using one authorized DNN.
 | LTE and NR rate enforcement | Real-core hierarchical QoS qualified | LTE non-GBR UE-AMBR, APN-AMBR and dedicated GBR MBR; NR Profile 2 atomic UE/PSI admission. Real EPC GBR/MBR on a dedicated bearer and real 5GC shared Session-AMBR (default + dynamic QFI) and shared UE-AMBR (two PDU sessions) are qualified with bounded traffic; see [harness](docs/operations/hierarchical-qos-acceptance-harness.md). |
 | NR QoS flow modification | Multiprocess verified (Profile 2) | One added non-GBR QFI shares the established DRB. Protected NAS, RRC and NGAP cover add, update and release. |
 | LTE DRB user plane (PDCP/RLC AM/GTP-U/TUN) | Real EPC IPv4, IPv6 and IPv4v6 verified | Simulated Uu and IPv4 S1-U. The lab IPv6 prefix is acquired over the bearer and routed within the lab. |
-| LTE ECM-IDLE paging restoration | Accepted | Real PCCH paging and Service Request (multi-process verified) |
-| LTE 512-UE isolated scalability | Accepted (historical SHA) | Accepted on isolated EPC prior to library split; not re-run after refactorings |
+| LTE ECM-IDLE paging restoration | Accepted (multi-process/privileged) | PCCH paging and Service Request are verified in the isolated production Uu path; a live-EPC idle-release cycle is not part of the accepted record. |
+| LTE 512-UE isolated scalability | Accepted (historical SHA) | 512 UEs online on a private isolated EPC at `5fe0334f` (concurrency gate 64 active, 70.2 Mbps at 8 active). A separate legacy-radio, registration-only 512 record against the shared EPC has no date/SHA and is not merged with this result. |
 | LTE S1 handover (isolated simulator) | Implemented, bounded | Stops at the isolated core-path boundary |
 | Live S1 handover with a real MME/eNB | Deferred | Capability flags remain false |
 | AS security mode activation in a live carrier | Partial | Codec and procedure present; no live RRC carrier |
-| Single-UE 1 Gbps | Not achieved | Legacy shared-EPC path reached 941/947 Mbps (PGW-U ceiling); Uu+PDCP+RLC isolated 144/154 Mbps |
+| Single-UE 1 Gbps | Not achieved | Legacy shared-EPC TCP/4-stream UL4/DL4 reached 941/947 Mbps with different EPC builds and host socket buffers (PGW-U ceiling); the Uu+PDCP+RLC isolated result is a 10 s, SRTT/TUN-limited 144/154 Mbps diagnostic. Neither is a current-SHA full-stack 1 Gbps claim. |
 | UE TUN scheduling runtime validation | Deferred | Blocked on host co-tenancy, not hardware capacity |
 | Physical layer | Not implemented | Radio is simulated, never RF |
 
