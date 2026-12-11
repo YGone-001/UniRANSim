@@ -34,16 +34,11 @@ LEVELS = (
     "CLASSIFICATION_VERIFICATION",
 )
 ACCEPTED = "ACCEPTED"
+PARTIAL_ACCEPTANCE = "PARTIAL_ACCEPTANCE"
 FAILED = "FAILED"
 INSUFFICIENT = "INSUFFICIENT"
 
 UNITS = ("application_payload", "inner_ip", "gtp_outer")
-UNIT_OVERHEAD = {
-    # (from, to): bytes added per packet; callers must pass explicitly unless
-    # the pair has an unambiguous IPv4/UDP default.
-    ("application_payload", "inner_ip"): 28,
-    ("inner_ip", "gtp_outer"): 36,
-}
 
 
 @dataclass(frozen=True)
@@ -91,6 +86,7 @@ class BucketEvidence:
     expect_full_delivery: bool = False
     unlimited: bool = False
     delivered_overhead_per_packet: int | None = None
+    offered_overhead_per_packet: int | None = None
     run_id: str = ""
     notes: list[str] = field(default_factory=list)
 
@@ -109,21 +105,11 @@ def _result(status: str, detail: str) -> LevelResult:
 
 
 def _convert(pb: PacketBytes, target: str, overhead: int | None) -> tuple[PacketBytes | None, str]:
+    """Convert only with an explicit per-packet overhead for the real protocol."""
     if pb.unit == target:
         return pb, ""
-    pair = (pb.unit, target)
-    if overhead is not None and pair != ("application_payload", "inner_ip"):
-        overhead = None
-    if overhead is None:
-        overhead = UNIT_OVERHEAD.get(pair)
-    if overhead is None:
-        reverse = (target, pb.unit)
-        base = UNIT_OVERHEAD.get(reverse)
-        if base is None:
-            return None, f"no declared conversion {pb.unit}->{target}"
-        if pb.bytes < pb.packets * base:
-            return None, "converted bytes would be negative"
-        return PacketBytes(pb.packets, pb.bytes - pb.packets * base, target), ""
+    if overhead is None or overhead < 0:
+        return None, f"no explicit per-packet overhead for {pb.unit}->{target}"
     return PacketBytes(pb.packets, pb.bytes + pb.packets * overhead, target), ""
 
 
@@ -152,15 +138,22 @@ def replay(bucket: BucketEvidence) -> LevelResult:
     if len(rates) > 1:
         return _result(FAILED, "dynamic rate change without explicit policy segments")
     policy = bucket.policy
+    for decision in decisions:
+        if decision.rate_bps is not None and decision.rate_bps != policy.rate_bps:
+            return _result(FAILED, "recorded rate differs from the declared policy")
+        if decision.burst_bytes is not None and decision.burst_bytes != policy.burst_bytes:
+            return _result(FAILED, "recorded burst differs from the declared policy")
     if bucket.unlimited:
         for index, decision in enumerate(decisions):
             if not decision.admitted:
                 return _result(FAILED, f"unlimited bucket rejected decision {index}")
         return _result(ACCEPTED, f"{len(decisions)} unlimited decisions")
+    if first.credit_before is not None and first.credit_before > policy.capacity:
+        return _result(FAILED, "first decision credit exceeds the policy capacity")
+    if first.credit_after_refill > policy.capacity or (first.credit_after or 0) > policy.capacity:
+        return _result(FAILED, "recorded credit exceeds the policy capacity")
     credit = first.credit_after_refill
     last = first.now_us
-    if first.credit_before is not None and first.credit_before > credit:
-        return _result(FAILED, "first decision refill exceeds credit")
     for index, decision in enumerate(decisions):
         if index:
             gained = (decision.now_us - last) * policy.rate_bps
@@ -210,7 +203,7 @@ def accounting_level(bucket: BucketEvidence) -> LevelResult:
                            sum(d.nbytes for d in decisions if not d.admitted), "inner_ip")
     total = PacketBytes(admitted.packets + rejected.packets, admitted.bytes + rejected.bytes, "inner_ip")
     if bucket.offered.unit != "inner_ip":
-        offered, error = _convert(bucket.offered, "inner_ip", None)
+        offered, error = _convert(bucket.offered, "inner_ip", bucket.offered_overhead_per_packet)
         if offered is None:
             return _result(FAILED, f"offered unit mismatch: {error}")
     else:
@@ -245,10 +238,20 @@ def delivery_level(bucket: BucketEvidence) -> LevelResult:
     delivered, error = _convert(bucket.receiver, "inner_ip", bucket.delivered_overhead_per_packet)
     if delivered is None:
         return _result(FAILED, f"receiver unit mismatch: {error}")
-    if admitted.packets and delivered.packets == 0:
+    if bucket.expect_full_delivery:
+        if bucket.offered.unit != "inner_ip":
+            offered, error = _convert(bucket.offered, "inner_ip", bucket.offered_overhead_per_packet)
+            if offered is None:
+                return _result(FAILED, f"offered unit mismatch: {error}")
+        else:
+            offered = bucket.offered
+        if (admitted.packets, admitted.bytes) != (offered.packets, offered.bytes):
+            return _result(FAILED, "expected full delivery but the limiter rejected offered traffic")
+        if (delivered.packets, delivered.bytes) != (offered.packets, offered.bytes):
+            return _result(FAILED, f"expected full delivery of {offered.packets}/{offered.bytes}, "
+                                   f"saw {delivered.packets}/{delivered.bytes}")
+    elif admitted.packets and delivered.packets == 0:
         return _result(FAILED, "every admitted packet is missing at the receiver")
-    if bucket.expect_full_delivery and delivered.packets != admitted.packets:
-        return _result(FAILED, f"expected full delivery of {admitted.packets}, saw {delivered.packets}")
     return _result(ACCEPTED, f"receiver source={bucket.receiver_source} "
                              f"delivered={delivered.packets}/{delivered.bytes}")
 
@@ -280,20 +283,26 @@ def evaluate_bucket(bucket: BucketEvidence, required: set[str] | None = None) ->
     levels = {}
     for name, result in results.items():
         levels[name] = result.as_dict()
-    scenario = ACCEPTED
-    failing = []
-    for name in required:
-        if results[name].status != ACCEPTED:
-            scenario = results[name].status
-            failing.append(name)
+    failing = [name for name in required if results[name].status != ACCEPTED]
+    failing_all = [name for name in LEVELS if results[name].status == FAILED]
+    insufficient = [name for name in LEVELS if results[name].status == INSUFFICIENT]
+    if failing_all:
+        scenario = FAILED
+    elif insufficient:
+        scenario = INSUFFICIENT
+    elif set(required) != set(LEVELS):
+        scenario = PARTIAL_ACCEPTANCE
+    else:
+        scenario = ACCEPTED
     return {
         "identity": bucket.identity,
         "direction": bucket.direction,
         "run_id": bucket.run_id,
         "levels": levels,
         "required": sorted(required),
+        "complete_required": set(required) == set(LEVELS),
         "scenario_status": scenario,
-        "failing": failing,
+        "failing": sorted(failing),
         "notes": list(bucket.notes),
     }
 
@@ -304,12 +313,21 @@ def evaluate_scenario(buckets: list[BucketEvidence], required: set[str] | None =
     identities = [(b.identity, b.direction) for b in buckets]
     if len(set(identities)) != len(identities):
         return {"scenario_status": FAILED, "detail": "duplicate bucket identity/direction", "buckets": []}
-    evaluated = [evaluate_bucket(b, required) for b in buckets]
-    status = ACCEPTED
-    for item in evaluated:
-        if item["scenario_status"] == FAILED:
-            status = FAILED
-            break
-        if item["scenario_status"] != ACCEPTED and status == ACCEPTED:
-            status = item["scenario_status"]
-    return {"scenario_status": status, "required": sorted(required or LEVELS), "buckets": evaluated}
+    run_ids = {b.run_id for b in buckets}
+    if "" in run_ids:
+        return {"scenario_status": INSUFFICIENT, "detail": "missing run identity", "buckets": []}
+    if len(run_ids) != 1:
+        return {"scenario_status": FAILED, "detail": "buckets from different runs were mixed", "buckets": []}
+    selected = set(LEVELS if required is None else required)
+    evaluated = [evaluate_bucket(b, selected) for b in buckets]
+    statuses = [item["scenario_status"] for item in evaluated]
+    if FAILED in statuses:
+        status = FAILED
+    elif INSUFFICIENT in statuses:
+        status = INSUFFICIENT
+    elif set(selected) != set(LEVELS):
+        status = PARTIAL_ACCEPTANCE
+    else:
+        status = ACCEPTED
+    return {"scenario_status": status, "required": sorted(selected),
+            "complete_required": set(selected) == set(LEVELS), "buckets": evaluated}

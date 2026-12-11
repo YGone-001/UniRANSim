@@ -151,6 +151,7 @@ class NegativeEvidenceTest(unittest.TestCase):
     def test_impossible_unit_conversion_fails(self):
         bucket = valid_bucket()
         bucket.receiver = acceptance.PacketBytes(1, 10, "gtp_outer")
+        bucket.delivered_overhead_per_packet = None
         self.assertNotAccepted(bucket, "PACKET_ACCOUNTING_RECONCILIATION", acceptance.FAILED)
 
     def test_delivered_above_admitted_fails(self):
@@ -189,6 +190,91 @@ class NegativeEvidenceTest(unittest.TestCase):
         self.assertEqual(result["scenario_status"], acceptance.INSUFFICIENT)
         # A direct mathematical check can pass while independent delivery is absent.
         self.assertEqual(result["levels"]["ENVELOPE_COMPLIANCE"]["status"], acceptance.INSUFFICIENT)
+
+
+class CorrectedBoundaryTest(unittest.TestCase):
+    def assertNotAccepted(self, bucket, level=None, status=None):
+        result = acceptance.evaluate_bucket(bucket)
+        self.assertNotEqual(result["scenario_status"], acceptance.ACCEPTED)
+        if level:
+            self.assertEqual(result["levels"][level]["status"], status)
+        return result
+
+    def test_all_rejected_with_expect_full_fails(self):
+        policy = envelope.Policy.one_second(64_000, 4_096)
+        decisions = simulate(policy, 5, 25_000)
+        for decision in decisions:
+            decision.now_us = 0
+            decision.admitted = False
+            decision.credit_before = decision.credit_after_refill = decision.credit_after = 0
+            decision.rate_bps = policy.rate_bps
+            decision.burst_bytes = policy.burst_bytes
+        bucket = valid_bucket()
+        bucket.policy = policy
+        bucket.decisions = decisions
+        bucket.offered = acceptance.PacketBytes(5, 5 * 428, "inner_ip")
+        bucket.receiver = acceptance.PacketBytes(0, 0, "application_payload")
+        bucket.expect_full_delivery = True
+        result = acceptance.evaluate_bucket(bucket)
+        self.assertEqual(result["levels"]["INDEPENDENT_DELIVERY_RECONCILIATION"]["status"],
+                         acceptance.FAILED)
+        self.assertEqual(result["scenario_status"], acceptance.FAILED)
+
+    def test_expect_full_compares_offered_not_admitted(self):
+        bucket = valid_bucket(expect_full=True)
+        admitted = sum(1 for d in bucket.decisions if d.admitted)
+        bucket.receiver = acceptance.PacketBytes(admitted, admitted * PAYLOAD, "application_payload")
+        self.assertNotAccepted(bucket, "INDEPENDENT_DELIVERY_RECONCILIATION", acceptance.FAILED)
+
+    def test_full_delivery_checks_bytes_not_only_packets(self):
+        bucket = valid_bucket(packets=40, interval_us=60_000, expect_full=True)
+        bucket.receiver = acceptance.PacketBytes(40, 40 * (PAYLOAD - 1), "application_payload")
+        self.assertNotAccepted(bucket, "INDEPENDENT_DELIVERY_RECONCILIATION", acceptance.FAILED)
+
+    def test_single_decision_rate_must_match_policy(self):
+        bucket = valid_bucket(packets=1)
+        bucket.decisions[0].rate_bps = 128_000
+        self.assertNotAccepted(bucket, "DECISION_REPLAY_MATCH", acceptance.FAILED)
+
+    def test_first_credit_above_capacity_fails(self):
+        bucket = valid_bucket(packets=1)
+        bucket.decisions[0].credit_after_refill = 9_000 * envelope.BITS_US_PER_BYTE
+        self.assertNotAccepted(bucket, "DECISION_REPLAY_MATCH", acceptance.FAILED)
+
+    def test_mixed_run_identity_fails_and_missing_is_insufficient(self):
+        first = valid_bucket()
+        second = valid_bucket(packets=1, identity="flow-dl", direction="dl")
+        second.run_id = "other-run"
+        result = acceptance.evaluate_scenario([first, second])
+        self.assertEqual(result["scenario_status"], acceptance.FAILED)
+        second.run_id = ""
+        result = acceptance.evaluate_scenario([first, second])
+        self.assertEqual(result["scenario_status"], acceptance.INSUFFICIENT)
+
+    def test_required_subset_is_only_partial(self):
+        result = acceptance.evaluate_scenario([valid_bucket()],
+                                              required={"CLASSIFICATION_VERIFICATION"})
+        self.assertEqual(result["scenario_status"], acceptance.PARTIAL_ACCEPTANCE)
+        self.assertFalse(result["complete_required"])
+
+    def test_failed_wins_over_insufficient(self):
+        bucket = valid_bucket()
+        bucket.receiver = None
+        bucket.classification_observed = "wrong"
+        result = acceptance.evaluate_bucket(bucket)
+        self.assertEqual(result["scenario_status"], acceptance.FAILED)
+        self.assertEqual(result["levels"]["CLASSIFICATION_VERIFICATION"]["status"], acceptance.FAILED)
+        self.assertEqual(result["levels"]["INDEPENDENT_DELIVERY_RECONCILIATION"]["status"],
+                         acceptance.INSUFFICIENT)
+
+    def test_payload_conversion_needs_explicit_overhead(self):
+        bucket = valid_bucket()
+        bucket.delivered_overhead_per_packet = None
+        self.assertNotAccepted(bucket, "PACKET_ACCOUNTING_RECONCILIATION", acceptance.FAILED)
+
+    def test_limited_scenario_still_accepted(self):
+        result = acceptance.evaluate_scenario([valid_bucket()])
+        self.assertEqual(result["scenario_status"], acceptance.ACCEPTED)
 
 
 class CliVerifyTest(unittest.TestCase):
