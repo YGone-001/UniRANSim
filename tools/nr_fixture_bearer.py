@@ -4,6 +4,7 @@ import collections
 import hashlib
 import hmac
 import json
+import os
 import socket
 import subprocess
 import threading
@@ -102,7 +103,9 @@ class Relay:
     def record(self, *event):
         # Rate scenarios deliberately offer more IP packets. The 32-octet
         # DRB grants segment each one into multiple recorded AMD events.
-        event_limit = 24000 if self.scenario.startswith("qos-rate-") else 3000
+        soak = int(os.environ.get("UNIRANSIM_SOAK_SECONDS", "0"))
+        event_limit = (24000 if self.scenario.startswith("qos-rate-")
+                       else max(3000, soak * 20) if soak else 3000)
         if len(self.events) >= event_limit:
             raise RuntimeError("RLS fixture event bound exceeded")
         self.events.append(event)
