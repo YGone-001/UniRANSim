@@ -1876,3 +1876,14 @@ sets one. Current values:
   `tools/nr-deterministic-integration.py --full-bearer --repeat`, plus
   `--soak-seconds/--soak-interval`. Evidence per cycle and `*-soak.json` remain
   local. See `docs/operations/lifecycle-stability-testing.md`.
+
+## Acceptance completeness rules
+
+- Expected-full delivery compares offered, admitted and delivered packet
+  counts **and** bytes. A rejecting limiter cannot satisfy an expect-full
+  scenario. Recorded rate/burst must equal the declared policy; the first
+  credit may not exceed capacity; bucket run identity cannot be mixed.
+- A required subset yields PARTIAL_ACCEPTANCE, never full scenario ACCEPTED.
+  FAILED outranks INSUFFICIENT independent of iteration order. Byte conversion
+  requires an explicit protocol per-packet overhead; there is no implicit
+  IPv4/UDP default.
