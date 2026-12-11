@@ -64,7 +64,8 @@ integrityMaxRate: {uplink: 'full', downlink: 'full'}
 DATA_CONTROL_FAULTS = ("drb-timeout", "drb-transaction", "drb-release-config", "drb-nas-qfi") + RRC_CONFIG_FAULTS
 DATA_FAULTS = ("drb-loss", "drb-tamper", "drb-pressure", "drb-profile-mismatch") + DATA_CONTROL_FAULTS
 IP_SCENARIOS = ("ipv6", "ipv4v6")
-RATE_SCENARIOS = ("qos-rate-ipv4", "qos-rate-ipv4v6")
+SAME_RATE_SCENARIOS = ("qos-rate-qfi-128", "qos-rate-dual-128", "qos-rate-dual-rebuild")
+RATE_SCENARIOS = ("qos-rate-ipv4", "qos-rate-ipv4v6") + SAME_RATE_SCENARIOS
 QOS_SCENARIOS = ("qos-ipv4", "qos-ipv4v6", "qos-wrong-transaction", "qos-release-pending") + RATE_SCENARIOS
 BINARIES = ("nr-gnb", "nr-ue", "nr-integration-peer")
 
@@ -463,7 +464,119 @@ def verify_ipv6_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, r
     print(f"UNIRANSIM-NR-DUAL-STACK-COMPLETE {scenario}", flush=True)
 
 
+def verify_same_rate_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, relay, sock):
+    def operation(op, accepted=True):
+        expected = "NR-QOS-MODIFIED" if accepted else "NR-QOS-REJECTED"
+        marker = f"{expected} {op}\n"
+        count = read_log(peer_log).count(marker)
+        peer.stdin.write(op.encode())
+        peer.stdin.flush()
+        deadline = time.monotonic() + 8
+        while read_log(peer_log).count(marker) <= count:
+            require(peer.poll() is None and time.monotonic() < deadline, f"peer did not confirm {marker.strip()}")
+            time.sleep(.02)
+
+    def release_and_continue():
+        peer.stdin.write(b"r")
+        peer.stdin.flush()
+        wait_for(peer, peer_log, "NR-RATE-ALPHA-RELEASED", 10)
+
+    wait_for(peer, peer_log, "NR-PRODUCTION-REGISTRATION", 12)
+    establish_session(build, runtime, "alpha", "IPv4")
+    default = mapped_tunnel(sock, peer, peer_log, 1)
+    establish_session(build, runtime, "beta", "IPv4")
+    sibling = mapped_tunnel(sock, peer, peer_log, 2)
+    t1 = tun_for("10.70.1.2")
+    t2 = tun_for("10.70.2.2")
+    windows = []
+    result = {"scenario": scenario, "windows": windows, "continuity": {}}
+    flow_default = (default, t1, "10.70.1.2", "10.70.1.10")
+    flow_sibling = (sibling, t2, "10.70.2.2", "10.70.2.9")
+    if scenario == "qos-rate-qfi-128":
+        for op in "xugp":
+            operation(op, accepted=False)
+        operation("a")
+        additional = Tunnel(sock, default.peer, default.ul, default.dl, sibling.qfi)
+        flow_additional = (additional, t1, "10.70.1.2", "10.70.1.9")
+        for name, flows, limited in (("qfi-alone-default", [flow_default], False),
+                                     ("qfi-alone-additional", [flow_additional], False),
+                                     ("qfi-combined", [flow_default, flow_additional], True)):
+            window = rate_window(f"same-rate/{name}", flows, rounds=65, interval=.025)
+            verify_rate_window(window, list(range(len(flows))), 128000, limited=limited)
+            windows.append(window)
+        release_and_continue()
+        remaining = rate_window("same-rate/qfi-sibling-remaining", [flow_sibling], rounds=8, interval=.1)
+        verify_rate_window(remaining, [0], 128000, limited=False)
+        windows.append(remaining)
+    else:
+        for name, flows in (("dual-alone-alpha", [flow_default]), ("dual-alone-beta", [flow_sibling])):
+            window = rate_window(f"same-rate/{name}", flows, rounds=65, interval=.025)
+            verify_rate_window(window, [0], 64000, limited=True)
+            windows.append(window)
+        combined = rate_window("same-rate/dual-combined", [flow_default, flow_sibling], rounds=65, interval=.025)
+        verify_rate_window(combined, [0, 1], 64000, limited=True)
+        windows.append(combined)
+        bound_alpha = max(combined["flows"][0][f"delivered_{d}"] for d in ("ul", "dl"))
+        bound_beta = max(combined["flows"][1][f"delivered_{d}"] for d in ("ul", "dl"))
+        result["continuity"]["combined_both_sessions_delivered"] = bound_alpha > 0 and bound_beta > 0
+        release_and_continue()
+        remaining = rate_window("same-rate/dual-beta-remaining", [flow_sibling], rounds=8, interval=.1)
+        verify_rate_window(remaining, [0], 64000, limited=False)
+        windows.append(remaining)
+        if scenario == "qos-rate-dual-rebuild":
+            establish_session(build, runtime, "alpha", "IPv4")
+            wait_for(peer, peer_log, "NR-RATE-ALPHA-REBUILT", 10)
+            rebuilt = mapped_tunnel(sock, peer, peer_log, 1, count=2)
+            rebuilt_tun = tun_for("10.70.1.2")
+            flow_rebuilt = (rebuilt, rebuilt_tun, "10.70.1.2", "10.70.1.10")
+            after = rate_window("same-rate/dual-rebuilt-combined", [flow_sibling, flow_rebuilt],
+                                rounds=65, interval=.025)
+            verify_rate_window(after, [0, 1], 64000, limited=True)
+            windows.append(after)
+            result["continuity"]["rebuilt_and_sibling_delivered"] = all(
+                after["flows"][i][f"delivered_{d}"] > 0 for i in (0, 1) for d in ("ul", "dl"))
+    peer.stdin.write(b"r")
+    peer.stdin.flush()
+    wait_for(peer, peer_log, "NR-UE-CONTEXT-RELEASE", 12)
+    wait_for(ue, output / "ue.log", "RRC Release received", 4)
+    tun_for("10.70.1.2", present=False)
+    tun_for("10.70.2.2", present=False)
+    require(socket.if_nameindex() == [(1, "lo")], "same-rate scenario leaked a TUN")
+    stop(ue)
+    stop(gnb)
+    log = read_log(output / "gnb.log")
+    import re
+    ue_lines = re.findall(r"NR AMBR owner=ue ue=1 psi=0 direction=\w+ rate=(\d+) burst=(\d+) "
+                          r"generation=(\d+).*?rate-rejected=(\d+)/(\d+)", log)
+    session_lines = re.findall(r"NR AMBR owner=session ue=1 psi=\d+ direction=\w+ rate=(\d+) "
+                               r"burst=(\d+) generation=(\d+).*?rate-rejected=(\d+)/(\d+)", log)
+    require(ue_lines and session_lines, "missing AMBR owner summaries")
+    expected_ue_rate = "1000000000" if scenario == "qos-rate-qfi-128" else "64000"
+    require({line[0] for line in ue_lines} == {expected_ue_rate}, "UE-AMBR rate differs from the scenario")
+    require({line[0] for line in session_lines} == {"128000"}, "session AMBR rate differs from the scenario")
+    result["ue_owners"] = {"rate": sorted({line[0] for line in ue_lines}),
+                           "generations": sorted({line[2] for line in ue_lines}),
+                           "rejected": sum(int(line[4]) for line in ue_lines)}
+    result["session_owners"] = {"rate": sorted({line[0] for line in session_lines}),
+                                "rejected": sum(int(line[4]) for line in session_lines)}
+    if scenario == "qos-rate-qfi-128":
+        require(result["session_owners"]["rejected"] > 0, "session bucket recorded no rate rejection")
+    else:
+        require(result["ue_owners"]["rejected"] > 0, "UE bucket recorded no rate rejection")
+        require(len(result["ue_owners"]["generations"]) == 1,
+                "session release/rebuild reset the shared UE bucket generation")
+    (output / "same-rate.json").write_text(json.dumps(result, indent=2) + "\n")
+    (output / "same-rate-windows.json").write_text(json.dumps(windows, indent=2) + "\n")
+    peer.stdin.write(b"q")
+    peer.stdin.close()
+    require(peer.wait(timeout=6) == 0, "same-rate fixture peer cleanup failed")
+    print(f"UNIRANSIM-NR-SAME-RATE-COMPLETE {scenario}", flush=True)
+
+
 def verify_qos_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, relay, sock):
+    if scenario in SAME_RATE_SCENARIOS:
+        verify_same_rate_run(build, runtime, output, scenario, peer, peer_log, ue, gnb, relay, sock)
+        return
     def operation(op, accepted=True):
         expected = "NR-QOS-MODIFIED" if accepted else "NR-QOS-REJECTED"
         marker = f"{expected} {op}\n"

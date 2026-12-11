@@ -1849,3 +1849,17 @@ sets one. Current values:
 - Cleanup failures are reported in the run result; never mask them by
   restarting a core network. See
   `docs/operations/hierarchical-qos-acceptance-harness.md`.
+
+## QoS evidence levels
+
+- `qos_acceptance.envelope` / `reconcile()` answer only the mathematical
+  envelope question; `reconcile_window()` uses admitted bytes and is not
+  independent receiver evidence. The CLI labels them `ENVELOPE_COMPLIANCE_ONLY`.
+- `qos_acceptance.acceptance` is the strict model. Scenario acceptance requires
+  the declared conjunction of envelope, decision replay, accounting,
+  independent delivery and classification. Missing evidence is INSUFFICIENT;
+  contradictory evidence is FAILED. Never compare application payload, inner
+  IP and GTP-U outer bytes without an explicit per-packet conversion.
+- Historical reanalysis is labelled `NEW_EVIDENCE_REANALYSIS` over
+  `HISTORICAL_RUNTIME_RESULT`; it is never described as a new live execution.
+  An LTE run without `QOSDEC` cannot satisfy the per-decision replay bar.

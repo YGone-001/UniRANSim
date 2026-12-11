@@ -74,14 +74,36 @@ static bool standaloneUeRateFixture()
     return scenario && std::strcmp(scenario, "qos-rate-ipv4") == 0;
 }
 
+static bool sameRateFixture()
+{
+    const auto *scenario = std::getenv("UNIRANSIM_NR_FIXTURE_DATA_SCENARIO");
+    return scenario && (std::strcmp(scenario, "qos-rate-qfi-128") == 0 ||
+                        std::strcmp(scenario, "qos-rate-dual-128") == 0 ||
+                        std::strcmp(scenario, "qos-rate-dual-rebuild") == 0);
+}
+
+static bool rebuildFixture()
+{
+    const auto *scenario = std::getenv("UNIRANSIM_NR_FIXTURE_DATA_SCENARIO");
+    return scenario && std::strcmp(scenario, "qos-rate-dual-rebuild") == 0;
+}
+
 static qos::RatePair fixtureUeRate()
 {
+    const auto *scenario = std::getenv("UNIRANSIM_NR_FIXTURE_DATA_SCENARIO");
+    if (scenario && std::strcmp(scenario, "qos-rate-qfi-128") == 0)
+        return qos::RatePair{1000000000, 1000000000};
+    if (scenario && (std::strcmp(scenario, "qos-rate-dual-128") == 0 ||
+                     std::strcmp(scenario, "qos-rate-dual-rebuild") == 0))
+        return qos::RatePair{64000, 64000};
     return rateFixture() ? qos::RatePair{192000, 192000} :
            ipFixture() ? qos::RatePair{65536, 65536} : qos::RatePair{4096, 960};
 }
 
 static qos::RatePair fixtureSessionRate(int psi)
 {
+    if (sameRateFixture())
+        return qos::RatePair{128000, 128000};
     if (rateFixture())
         return psi == 1 ? qos::RatePair{64000, 64000} : qos::RatePair{256000, 256000};
     return ipFixture() ? qos::RatePair{65536, 65536} : qos::RatePair{1024, 4096};
@@ -931,6 +953,8 @@ int main(int argc, char **argv)
                 nas.establish(1, nas.receiveEstablishment(1, "alpha", type), "alpha", address, true, {}, type);
                 nas.establish(2, nas.receiveEstablishment(2, "beta"), "beta", OctetString::FromHex("0a460202"), true);
                 std::string operations = rateFixture() ? "xugpaISLLHTmd" : "xugpamd";
+                if (sameRateFixture())
+                    operations = std::strcmp(dataScenario, "qos-rate-qfi-128") == 0 ? "xugpa" : "";
                 if (!rateFixture())
                     operations += std::strcmp(dataScenario, "qos-wrong-transaction") == 0 ? 't' :
                         std::strcmp(dataScenario, "qos-release-pending") == 0 ? 'c' : 'b';
@@ -942,13 +966,20 @@ int main(int argc, char **argv)
                     else
                         nas.modifyFlow(op, dual);
                 }
-                if (operations.back() == 'c')
+                if (!operations.empty() && operations.back() == 'c')
                     nas.establish(1, nas.receiveEstablishment(1, "alpha"), "alpha", address, true);
                 require(readable(STDIN_FILENO, 10000) && std::cin.get() == 'r', "QoS experiment did not request release");
                 nas.release(1, true, rateFixture());
                 if (rateFixture())
                 {
                     std::cout << "NR-RATE-ALPHA-RELEASED" << std::endl;
+                    if (rebuildFixture())
+                    {
+                        // Re-establish the same PSI without touching the UE bucket.
+                        auto rebuilt = nas.establish(
+                            1, nas.receiveEstablishment(1, "alpha"), "alpha", address, true);
+                        std::cout << "NR-RATE-ALPHA-REBUILT teid=" << rebuilt << std::endl;
+                    }
                     require(readable(STDIN_FILENO, 10000) && std::cin.get() == 'r',
                             "rate fixture did not complete the surviving session probes");
                 }

@@ -12,6 +12,7 @@ configuration.
 | Module | Purpose |
 |---|---|
 | `envelope.py` | Token-bucket model matching `qos::Bucket` and per-run envelope reconciliation from that run's own decisions |
+| `acceptance.py` | Strict six-level evidence model: envelope, decision replay, accounting, independent delivery, classification and scenario acceptance; units, identities and windows are isolated |
 | `trace.py` | `QOSDEC` parser/summariser, default-off guard, LTE `owner=mbr`/`owner=ue` summary parser |
 | `subscriber.py` + `subscriber_policy.js` | Single-record CAS subscriber policy with `wx` backup, verified apply and drift-refusing restore; one or many sessions |
 | `traffic.py` | Bounded UDP plan (payload/interval/packets/ceiling), exact payload markers, ownership classification |
@@ -20,9 +21,13 @@ configuration.
 | `compare.py` | Matched isolated/real comparison with explicit relative and absolute tolerances |
 
 `tools/qos-acceptance.py` exposes the offline commands:
-`analyze-trace`, `reconcile`, `compare`, `plan`, `policy-apply`,
-`policy-restore`. Live directions require a JSON specification; the tool never
-contacts a core by itself.
+`analyze-trace`, `reconcile`, `verify`, `compare`, `plan`, `policy-apply`,
+`policy-restore`. `reconcile` is explicitly labelled
+`ENVELOPE_COMPLIANCE_ONLY` and never means scenario acceptance; `verify`
+evaluates a complete evidence bundle and returns success only when
+`SCENARIO_ACCEPTANCE` passes. Live directions require a JSON specification;
+the tool never contacts a core by itself. `policy-apply`/`policy-restore` are
+explicit state-changing operations, not offline analysis.
 
 ## Envelope model
 
