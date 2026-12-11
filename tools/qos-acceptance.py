@@ -93,6 +93,7 @@ def _bucket_from_dict(data: dict) -> acceptance.BucketEvidence:
         expect_full_delivery=bool(data.get("expect_full_delivery", False)),
         unlimited=bool(data.get("unlimited", False)),
         delivered_overhead_per_packet=data.get("delivered_overhead_per_packet"),
+        offered_overhead_per_packet=data.get("offered_overhead_per_packet"),
         run_id=data.get("run_id", ""),
         notes=list(data.get("notes", [])),
     )
